@@ -2302,17 +2302,29 @@
 
         <div id="retLotSummaryBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-3 text-xs"></div>
 
-        <div class="grid grid-cols-2 gap-2.5 mb-3">
+        <div class="grid grid-cols-2 gap-2.5 mb-2.5">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">જમા બાંધા *</label>
-            <input id="retBandhaInput" type="number" inputmode="numeric" oninput="recalcReturnLot('${w.id}')" placeholder="દા.ત. 3"
+            <input id="retBandhaInput" type="number" inputmode="numeric" oninput="recalcReturnLot('${w.id}')" placeholder="દા.ત. 1"
               class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">જમા વજન (kg) *</label>
-            <input id="retWeightInput" type="number" step="0.001" inputmode="decimal" placeholder="દા.ત. 12.5"
+            <input id="retWeightInput" type="number" step="0.001" inputmode="decimal" placeholder="દા.ત. 9.8 અથવા 9.9"
               class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
           </div>
+        </div>
+
+        <div class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-2.5 mb-3">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-extrabold text-rose-900">📉 ઘટ / ખૂટેલ વજન (kg) <span class="text-[10px] font-bold text-rose-700">(વૈકલ્પિક)</span></label>
+            <span class="text-[10px] font-bold text-rose-700">દા.ત. 0.200 = 200 ગ્રામ</span>
+          </div>
+          <input id="retShortageInput" type="number" step="0.001" min="0" inputmode="decimal" placeholder="0 (જો માલ ખૂટ્યો/ઘટ્યો હોય તો kg માં લખો, દા.ત. 0.200)"
+            class="w-full py-2 px-3 rounded-xl border border-rose-300 bg-white text-sm font-extrabold text-rose-950" />
+          <p class="text-[10px] font-semibold text-rose-800 mt-1">
+            💡 જમા વજન + ઘટ વજન = કુલ વજન ઝીરો (0) થશે, અને ઘટનો હિસાબ અલગ રિપોર્ટમાં નોંધાશે (બીજા દિવસે નવા માલમાં એડ નહીં થાય).
+          </p>
         </div>
 
         <label class="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 mb-3 cursor-pointer">
@@ -2424,27 +2436,32 @@
       const pid = document.getElementById('retProdInput').value;
       const bandha = Number(document.getElementById('retBandhaInput').value) || 0;
       const weight = Number(document.getElementById('retWeightInput').value) || 0;
+      const shortageWeight = Math.max(0, Math.round((Number(document.getElementById('retShortageInput')?.value) || 0) * 1000) / 1000);
       const addWage = document.getElementById('retAddWageChk').checked;
       const paidAmount = Number(document.getElementById('retPayInput').value) || 0;
       const date = document.getElementById('retDateInput').value || getTodayISO();
       const time = document.getElementById('retTimeInput').value || getNowTime24();
       const note = (document.getElementById('retNoteInput').value || '').trim();
 
-      if (bandha <= 0 && paidAmount <= 0) return showToast('કૃપા કરીને જમા બાંધા અથવા ચૂકવેલ રકમ નાખો');
+      if (bandha <= 0 && weight <= 0 && shortageWeight <= 0 && paidAmount <= 0) {
+        return showToast('કૃપા કરીને જમા બાંધા, વજન, ઘટ અથવા ચૂકવેલ રકમ નાખો');
+      }
 
       const rate = getRate(pid);
       const wageAmount = addWage ? Math.round(bandha * rate * 100) / 100 : 0;
 
       db.transactions.push({
         id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        workerId: workerId, type: 'return', product: pid, bandha: bandha, weight: weight, rate: rate, wageAmount: wageAmount, paidAmount: paidAmount,
+        workerId: workerId, type: 'return', product: pid, bandha: bandha, weight: weight, shortageWeight: shortageWeight,
+        rate: rate, wageAmount: wageAmount, paidAmount: paidAmount,
         date: date, time: time, note: note, createdAt: Date.now(), createdBy: (session && session.name) || 'એડમિન'
       });
 
       closeModal();
       await cloudAutoPush();
       renderCurrentView();
-      showToast(`✅ ${bandha} બાંધા જમા થયા${paidAmount > 0 ? ' + ' + fmtRs(paidAmount) + ' ચૂકવ્યા' : ''}!`);
+      const shMsg = shortageWeight > 0 ? ` • ઘટ: ${fmtNum(shortageWeight)} kg` : '';
+      showToast(`✅ ${bandha} બાંધા જમા થયા${shMsg}${paidAmount > 0 ? ' + ' + fmtRs(paidAmount) + ' ચૂકવ્યા' : ''}!`);
     }
 
     function openPayModal(workerId) {
@@ -2539,6 +2556,12 @@
               <input id="editWeightInput" type="number" step="0.001" value="${tx.weight}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
             </div>
           </div>
+          ${tx.type === 'return' ? `
+            <div class="mb-3">
+              <label class="block text-xs font-bold text-rose-800 mb-1">📉 ઘટ / ખૂટેલ વજન (kg)</label>
+              <input id="editShortageInput" type="number" step="0.001" min="0" value="${tx.shortageWeight || 0}" class="w-full py-2 px-3 rounded-xl border border-rose-300 bg-rose-50/40 text-sm font-extrabold text-rose-900" />
+            </div>
+          ` : ''}
         ` : ''}
 
         ${tx.type !== 'give' ? `
@@ -2579,6 +2602,10 @@
         tx.product = newProd;
         tx.bandha = newBandha;
         tx.weight = newWeight;
+        if (tx.type === 'return') {
+          const shEl = document.getElementById('editShortageInput');
+          if (shEl) tx.shortageWeight = Math.max(0, Math.round((Number(shEl.value) || 0) * 1000) / 1000);
+        }
         tx.rate = rate;
         if (tx.type === 'give' || Number(tx.wageAmount) > 0) {
           tx.wageAmount = Math.round(newBandha * rate * 100) / 100;
