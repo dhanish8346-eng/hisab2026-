@@ -718,19 +718,21 @@
 
     function getWorkerSummary(workerId) {
       const byProd = {
-        green: { bandha: 0, weight: 0, earned: 0, paid: 0 },
-        red: { bandha: 0, weight: 0, earned: 0, paid: 0 },
-        redeagle: { bandha: 0, weight: 0, earned: 0, paid: 0 },
-        blue: { bandha: 0, weight: 0, earned: 0, paid: 0 }
+        green: { bandha: 0, weight: 0, shortageWeight: 0, earned: 0, paid: 0 },
+        red: { bandha: 0, weight: 0, shortageWeight: 0, earned: 0, paid: 0 },
+        redeagle: { bandha: 0, weight: 0, shortageWeight: 0, earned: 0, paid: 0 },
+        blue: { bandha: 0, weight: 0, shortageWeight: 0, earned: 0, paid: 0 }
       };
       let totalEarned = 0;
       let totalPaid = 0;
+      let totalShortageWeight = 0;
 
       db.transactions.forEach(tx => {
         if (tx.workerId !== workerId) return;
         const pid = byProd[tx.product] ? tx.product : 'green';
         const b = Number(tx.bandha) || 0;
         const w = Number(tx.weight) || 0;
+        const sh = Number(tx.shortageWeight) || 0;
         const wage = Number(tx.wageAmount) || 0;
         const paid = Number(tx.paidAmount) || 0;
 
@@ -743,7 +745,9 @@
           totalPaid += paid;
         } else if (tx.type === 'return') {
           byProd[pid].bandha -= b;
-          byProd[pid].weight -= w;
+          byProd[pid].weight -= (w + sh);
+          byProd[pid].shortageWeight += sh;
+          totalShortageWeight += sh;
           byProd[pid].earned += wage;
           byProd[pid].paid += paid;
           totalEarned += wage;
@@ -756,16 +760,22 @@
       let totalBandha = 0;
       let totalWeight = 0;
       PRODUCTS.forEach(p => {
+        byProd[p.id].weight = Math.round(byProd[p.id].weight * 1000) / 1000;
+        byProd[p.id].shortageWeight = Math.round(byProd[p.id].shortageWeight * 1000) / 1000;
         totalBandha += byProd[p.id].bandha;
         totalWeight += byProd[p.id].weight;
         byProd[p.id].lotDue = Math.max(0, Math.round((byProd[p.id].earned - byProd[p.id].paid) * 100) / 100);
       });
+
+      totalWeight = Math.round(totalWeight * 1000) / 1000;
+      totalShortageWeight = Math.round(totalShortageWeight * 1000) / 1000;
 
       const netBalance = Math.round((totalEarned - totalPaid) * 100) / 100;
       return {
         byProd: byProd,
         totalBandha: totalBandha,
         totalWeight: totalWeight,
+        totalShortageWeight: totalShortageWeight,
         totalEarned: Math.round(totalEarned * 100) / 100,
         totalPaid: Math.round(totalPaid * 100) / 100,
         netBalance: netBalance,
@@ -783,6 +793,7 @@
       };
       let totalBandha = 0;
       let totalWeight = 0;
+      let totalShortageWeight = 0;
       let totalDueWage = 0;
       let totalAdvance = 0;
 
@@ -790,6 +801,7 @@
         const s = getWorkerSummary(w.id);
         totalBandha += s.totalBandha;
         totalWeight += s.totalWeight;
+        totalShortageWeight += (Number(s.totalShortageWeight) || 0);
         totalDueWage += s.dueWage;
         totalAdvance += s.advanceCredit;
         PRODUCTS.forEach(p => {
@@ -801,7 +813,8 @@
       return {
         byProd: byProd,
         totalBandha: totalBandha,
-        totalWeight: totalWeight,
+        totalWeight: Math.round(totalWeight * 1000) / 1000,
+        totalShortageWeight: Math.round(totalShortageWeight * 1000) / 1000,
         totalDueWage: Math.round(totalDueWage * 100) / 100,
         totalAdvance: Math.round(totalAdvance * 100) / 100
       };
@@ -1141,12 +1154,12 @@
       });
 
       const totals = {
-        giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, wageEarned: 0, wagePaid: 0, txCount: txs.length
+        giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, shortageWeight: 0, wageEarned: 0, wagePaid: 0, txCount: txs.length
       };
 
       const byProduct = {};
       PRODUCTS.forEach(p => {
-        byProduct[p.id] = { product: p, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, wageEarned: 0, wagePaid: 0 };
+        byProduct[p.id] = { product: p, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, shortageWeight: 0, wageEarned: 0, wagePaid: 0 };
       });
 
       const byWorker = {};
@@ -1155,15 +1168,16 @@
         const liveSum = getWorkerSummary(w.id);
         byWorker[w.id] = {
           id: w.id, name: w.name, societyName: soc ? soc.name : '-',
-          giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, wageEarned: 0, wagePaid: 0,
+          giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, shortageWeight: 0, wageEarned: 0, wagePaid: 0,
           livePendingBandha: liveSum.totalBandha, livePendingWeight: liveSum.totalWeight,
+          liveShortageWeight: liveSum.totalShortageWeight || 0,
           liveDueWage: liveSum.dueWage, liveAdvance: liveSum.advanceCredit
         };
       });
 
       const bySociety = {};
       db.societies.forEach(s => {
-        bySociety[s.id] = { id: s.id, name: s.name, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, wageEarned: 0, wagePaid: 0 };
+        bySociety[s.id] = { id: s.id, name: s.name, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, shortageWeight: 0, wageEarned: 0, wagePaid: 0 };
       });
 
       const byStaff = {};
@@ -1173,13 +1187,14 @@
         const pid = byProduct[t.product] ? t.product : 'green';
         const b = Number(t.bandha) || 0;
         const w = Number(t.weight) || 0;
+        const sh = Number(t.shortageWeight) || 0;
         const wage = Number(t.wageAmount) || 0;
         const paid = Number(t.paidAmount) || 0;
         const staffName = (t.createdBy || '👑 એડમિન').trim();
         const dt = t.date || 'અજ્ઞાત';
 
-        if (!byStaff[staffName]) byStaff[staffName] = { name: staffName, entries: 0, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, paid: 0 };
-        if (!byDate[dt]) byDate[dt] = { date: dt, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, wage: 0, paid: 0 };
+        if (!byStaff[staffName]) byStaff[staffName] = { name: staffName, entries: 0, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, shortageWeight: 0, paid: 0 };
+        if (!byDate[dt]) byDate[dt] = { date: dt, giveBandha: 0, giveWeight: 0, retBandha: 0, retWeight: 0, shortageWeight: 0, wage: 0, paid: 0 };
 
         byStaff[staffName].entries += 1;
         const wrk = db.workers.find(x => x.id === t.workerId);
@@ -1193,12 +1208,12 @@
           byStaff[staffName].giveBandha += b; byStaff[staffName].giveWeight += w; byStaff[staffName].paid += paid;
           byDate[dt].giveBandha += b; byDate[dt].giveWeight += w; byDate[dt].wage += wage; byDate[dt].paid += paid;
         } else if (t.type === 'return') {
-          totals.retBandha += b; totals.retWeight += w; totals.wageEarned += wage; totals.wagePaid += paid;
-          byProduct[pid].retBandha += b; byProduct[pid].retWeight += w; byProduct[pid].wageEarned += wage; byProduct[pid].wagePaid += paid;
-          if (byWorker[t.workerId]) { byWorker[t.workerId].retBandha += b; byWorker[t.workerId].retWeight += w; byWorker[t.workerId].wageEarned += wage; byWorker[t.workerId].wagePaid += paid; }
-          if (socId && bySociety[socId]) { bySociety[socId].retBandha += b; bySociety[socId].retWeight += w; bySociety[socId].wageEarned += wage; bySociety[socId].wagePaid += paid; }
-          byStaff[staffName].retBandha += b; byStaff[staffName].retWeight += w; byStaff[staffName].paid += paid;
-          byDate[dt].retBandha += b; byDate[dt].retWeight += w; byDate[dt].wage += wage; byDate[dt].paid += paid;
+          totals.retBandha += b; totals.retWeight += w; totals.shortageWeight += sh; totals.wageEarned += wage; totals.wagePaid += paid;
+          byProduct[pid].retBandha += b; byProduct[pid].retWeight += w; byProduct[pid].shortageWeight += sh; byProduct[pid].wageEarned += wage; byProduct[pid].wagePaid += paid;
+          if (byWorker[t.workerId]) { byWorker[t.workerId].retBandha += b; byWorker[t.workerId].retWeight += w; byWorker[t.workerId].shortageWeight += sh; byWorker[t.workerId].wageEarned += wage; byWorker[t.workerId].wagePaid += paid; }
+          if (socId && bySociety[socId]) { bySociety[socId].retBandha += b; bySociety[socId].retWeight += w; bySociety[socId].shortageWeight += sh; bySociety[socId].wageEarned += wage; bySociety[socId].wagePaid += paid; }
+          byStaff[staffName].retBandha += b; byStaff[staffName].retWeight += w; byStaff[staffName].shortageWeight += sh; byStaff[staffName].paid += paid;
+          byDate[dt].retBandha += b; byDate[dt].retWeight += w; byDate[dt].shortageWeight += sh; byDate[dt].wage += wage; byDate[dt].paid += paid;
         } else if (t.type === 'pay') {
           totals.wagePaid += paid;
           if (byWorker[t.workerId]) byWorker[t.workerId].wagePaid += paid;
@@ -1207,6 +1222,10 @@
           byDate[dt].paid += paid;
         }
       });
+
+      totals.giveWeight = Math.round(totals.giveWeight * 1000) / 1000;
+      totals.retWeight = Math.round(totals.retWeight * 1000) / 1000;
+      totals.shortageWeight = Math.round(totals.shortageWeight * 1000) / 1000;
 
       const periodLabel = reportPreset === 'all'
         ? 'કુલ ટોટલ (શરૂઆતથી અત્યાર સુધી)'
