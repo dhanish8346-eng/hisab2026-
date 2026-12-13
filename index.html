@@ -857,6 +857,7 @@
     }
 
     let currentDueModalTab = 'by_product';
+    let currentDueDateProdFilter = 'all';
 
     function openDueWageBreakdownModal(tabName) {
       if (tabName) currentDueModalTab = tabName;
@@ -1008,35 +1009,63 @@
           </div>
         `;
       } else if (currentDueModalTab === 'by_date') {
+        const selProdObj = currentDueDateProdFilter !== 'all' ? getProduct(currentDueDateProdFilter) : null;
+        const filteredDates = currentDueDateProdFilter === 'all'
+          ? dateList
+          : dateList.filter(d => (d.byProd[currentDueDateProdFilter] || 0) > 0 || d.items.some(it => it.product && it.product.id === currentDueDateProdFilter));
+
         bodyHtml = `
-          <div class="space-y-2.5 max-h-[54vh] overflow-y-auto pr-0.5">
-            ${dateList.length === 0 ? `
+          <div class="flex gap-1 overflow-x-auto no-scrollbar pb-2 mb-2">
+            <button type="button" onclick="currentDueDateProdFilter='all'; openDueWageBreakdownModal('by_date');"
+              class="shrink-0 text-[10px] font-extrabold px-2.5 py-1.5 rounded-xl border transition ${currentDueDateProdFilter === 'all' ? 'bg-blue-600 text-white border-blue-700 shadow-sm' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+              🌐 ઓલ / ટોટલ
+            </button>
+            ${PRODUCTS.map(p => `
+              <button type="button" onclick="currentDueDateProdFilter='${p.id}'; openDueWageBreakdownModal('by_date');"
+                class="shrink-0 text-[10px] font-extrabold px-2.5 py-1.5 rounded-xl border transition ${currentDueDateProdFilter === p.id ? p.pillActive : 'bg-white text-slate-700 border-slate-300'}">
+                ${p.short}
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="space-y-2.5 max-h-[50vh] overflow-y-auto pr-0.5">
+            ${filteredDates.length === 0 ? `
               <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
-                હજુ કોઈ તારીખની મજૂરી એન્ટ્રી નથી.
+                ${selProdObj ? `કોઈ તારીખમાં <b>${selProdObj.short}</b> ની મજૂરી એન્ટ્રી નથી.` : 'હજુ કોઈ તારીખની મજૂરી એન્ટ્રી નથી.'}
               </div>
-            ` : dateList.map(d => {
+            ` : filteredDates.map(d => {
               const dateNetWage = Math.round((d.wageEarned - d.paidAmount) * 100) / 100;
+              const selectedProdWage = selProdObj ? (d.byProd[selProdObj.id] || 0) : 0;
               const prodTags = PRODUCTS.filter(p => d.byProd[p.id] > 0)
                 .map(p => `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtRs(d.byProd[p.id])}</span>`)
                 .join('');
+              const visibleItems = currentDueDateProdFilter === 'all'
+                ? d.items
+                : d.items.filter(it => it.product && it.product.id === currentDueDateProdFilter);
+
               return `
                 <div class="rounded-2xl p-3 border border-slate-200 bg-slate-50/80 space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <div>
                       <div class="text-xs font-extrabold text-slate-900">📅 તારીખ: ${formatDisplayDate(d.date)}</div>
                       <div class="text-[10px] font-bold text-slate-500 mt-0.5">
-                        કુલ મજૂરી: <b class="text-indigo-700">${fmtRs(d.wageEarned)}</b> • ચૂકવેલ: <b class="text-emerald-700">${fmtRs(d.paidAmount)}</b>
+                        ટોટલ મજૂરી: <b class="text-indigo-700">${fmtRs(d.wageEarned)}</b> • ચૂકવેલ: <b class="text-emerald-700">${fmtRs(d.paidAmount)}</b>
                       </div>
                     </div>
                     <div class="text-right">
-                      <div class="text-[10px] font-bold text-slate-500">તારીખનો હિસાબ</div>
-                      <div class="text-sm font-extrabold ${dateNetWage > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(Math.max(0, dateNetWage))}</div>
+                      ${selProdObj ? `
+                        <div class="text-[10px] font-extrabold ${selProdObj.textCol}">${selProdObj.short} મજૂરી</div>
+                        <div class="text-sm font-extrabold ${selProdObj.numCol}">${fmtRs(selectedProdWage)}</div>
+                      ` : `
+                        <div class="text-[10px] font-bold text-slate-500">તારીખનો હિસાબ</div>
+                        <div class="text-sm font-extrabold ${dateNetWage > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(Math.max(0, dateNetWage))}</div>
+                      `}
                     </div>
                   </div>
                   ${prodTags ? `<div class="flex flex-wrap gap-1">${prodTags}</div>` : ''}
-                  ${d.items.length > 0 ? `
+                  ${visibleItems.length > 0 ? `
                     <div class="pt-1.5 border-t border-slate-200/80 space-y-1">
-                      ${d.items.slice(0, 6).map(it => `
+                      ${visibleItems.slice(0, 6).map(it => `
                         <div class="flex items-center justify-between text-[11px] bg-white rounded-xl px-2.5 py-1 border border-slate-200/60">
                           <span class="font-bold text-slate-800 truncate">
                             👩 ${escapeHtml(it.workerName)} • <span class="text-slate-600">${it.product.short}</span> ${it.bandha > 0 ? `(${fmtNum(it.bandha)} બાંધા)` : ''}
@@ -1046,7 +1075,7 @@
                           </span>
                         </div>
                       `).join('')}
-                      ${d.items.length > 6 ? `<div class="text-[10px] font-bold text-slate-500 text-right">+${d.items.length - 6} વધુ એન્ટ્રી</div>` : ''}
+                      ${visibleItems.length > 6 ? `<div class="text-[10px] font-bold text-slate-500 text-right">+${visibleItems.length - 6} વધુ એન્ટ્રી</div>` : ''}
                     </div>
                   ` : ''}
                 </div>
