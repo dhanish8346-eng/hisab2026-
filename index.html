@@ -2730,6 +2730,162 @@
 }, 500);
 
   </script>
+<script>
+// --- READY AUTO-HOOK SYNC + DELETE SYNC + ANTI-OVERWRITE ---
+(function () {
+  const SYNC_URL = "https://hisab2026-e422e-default-rtdb.firebaseio.com";
+  const SNAPSHOT_KEY = "hisab2026_ready_snapshot_v2";
+  const DELETED_KEY = "hisab2026_ready_deleted_v2";
+  let lastChangeTs = Date.now();
+  let isApplyingRemote = false;
+
+  function loadDeletedSet() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(DELETED_KEY) || "[]"));
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function saveDeletedSet(set) {
+    try {
+      localStorage.setItem(DELETED_KEY, JSON.stringify(Array.from(set)));
+    } catch (e) {}
+  }
+
+  function getScore(obj) {
+    if (!obj || typeof obj !== "object") return 0;
+    const s = Array.isArray(obj.societies) ? obj.societies.length : 0;
+    const w = Array.isArray(obj.workers) ? obj.workers.length : 0;
+    const e = Array.isArray(obj.entries) ? obj.entries.length :
+              Array.isArray(obj.batches) ? obj.batches.length : 0;
+    return s * 100 + w * 10 + e;
+  }
+
+  function cleanDeleted(obj) {
+    if (!obj || typeof obj !== "object") return obj;
+    const del = loadDeletedSet();
+    if (!del.size) return obj;
+    ["entries", "batches", "transactions", "hisabList", "records"].forEach((k) => {
+      if (Array.isArray(obj[k])) {
+        obj[k] = obj[k].filter((item) => {
+          const id = item && (item.id ?? item._id ?? item.entryId ?? item.batchId);
+          return id === undefined || !del.has(String(id));
+        });
+      }
+    });
+    return obj;
+  }
+
+  // પેજ પરના બટન/ક્લિકમાંથી ડિલીટ કે ફેરફાર થાય ત્યારે આપમેળે ટ્રેક કરવું
+  document.addEventListener("click", function (ev) {
+    if (isApplyingRemote) return;
+    const target = ev.target && ev.target.closest("button, [role='button'], a");
+    if (!target) return;
+    const txt = (target.innerText || target.textContent || "").toLowerCase();
+    lastChangeTs = Date.now();
+
+    if (txt.includes("ડિલીટ") || txt.includes("delete") || txt.includes("હટાવો") || txt.includes("remove")) {
+      const card = target.closest("[data-id], tr, .entry-item, .card, li");
+      const rowId = card && (card.getAttribute("data-id") || card.id);
+      if (rowId) {
+        const del = loadDeletedSet();
+        del.add(String(rowId));
+        saveDeletedSet(del);
+      }
+      pushCurrentStateNow();
+    }
+  }, true);
+
+  // localStorage માં ફેરફાર થાય ત્યારે તરત Firebase પર અપડેટ મોકલવું
+  const origSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = function (key, value) {
+    origSetItem(key, value);
+    if (isApplyingRemote) return;
+    if (key === SNAPSHOT_KEY || key === DELETED_KEY) return;
+    lastChangeTs = Date.now();
+    pushCurrentStateNow();
+  };
+
+  function findDataContainer() {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === SNAPSHOT_KEY || k === DELETED_KEY) continue;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(k));
+        if (parsed && typeof parsed === "object" && getScore(parsed) > 0) {
+          return { key: k, data: cleanDeleted(parsed) };
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function pushCurrentStateNow() {
+    const found = findDataContainer();
+    if (!found) return;
+    const payload = {
+      updatedAt: lastChangeTs,
+      deletedIds: Array.from(loadDeletedSet()),
+      data: found.data
+    };
+    origSetItem(SNAPSHOT_KEY, JSON.stringify(payload));
+    fetch(`${SYNC_URL}/hisab2026_live_state.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).catch(function () {});
+  }
+
+  function pullRemoteStateNow() {
+    if (Date.now() - lastChangeTs < 1500) return;
+    fetch(`${SYNC_URL}/hisab2026_live_state.json`)
+      .then(function (res) { return res.json(); })
+      .then(function (remote) {
+        if (!remote || !remote.data) return;
+        const remoteTs = Number(remote.updatedAt || 0);
+        if (remoteTs <= lastChangeTs) return;
+
+        if (Array.isArray(remote.deletedIds)) {
+          const mergedDel = loadDeletedSet();
+          remote.deletedIds.forEach(function (id) { mergedDel.add(String(id)); });
+          saveDeletedSet(mergedDel);
+        }
+
+        const localFound = findDataContainer();
+        const remoteClean = cleanDeleted(remote.data);
+
+        // ખાલી/ઝીરો ડેટાથી ચાલુ ભરેલો ડેટા ઓવરરાઈટ ન થાય તે સુરક્ષા
+        if (localFound && getScore(remoteClean) === 0 && getScore(localFound.data) > 0) {
+          return;
+        }
+
+        isApplyingRemote = true;
+        try {
+          if (localFound) {
+            origSetItem(localFound.key, JSON.stringify(remoteClean));
+          }
+          origSetItem(SNAPSHOT_KEY, JSON.stringify({
+            updatedAt: remoteTs,
+            deletedIds: Array.from(loadDeletedSet()),
+            data: remoteClean
+          }));
+          lastChangeTs = remoteTs;
+        } finally {
+          setTimeout(function () { isApplyingRemote = false; }, 300);
+        }
+      })
+      .catch(function () {});
+  }
+
+  // દર 1 સેકન્ડે સિંક અને દર 10 મિનિટે લોકલ સ્નેપશોટ
+  setInterval(pullRemoteStateNow, 1000);
+  setInterval(function () {
+    lastChangeTs = Date.now();
+    pushCurrentStateNow();
+  }, 10 * 60 * 1000);
+})();
+</script>
 
 </body>
 </html>
