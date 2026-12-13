@@ -2886,6 +2886,78 @@
   }, 10 * 60 * 1000);
 })();
 </script>
+<script>
+// --- FIX DELETE RETURNING ON REFRESH ---
+(function () {
+  const SYNC_URL = "https://hisab2026-e422e-default-rtdb.firebaseio.com";
+  const SNAPSHOT_KEY = "hisab2026_ready_snapshot_v2";
+  const DELETED_KEY = "hisab2026_ready_deleted_v2";
+
+  function getLatestLocalData() {
+    let bestData = null;
+    let bestKey = null;
+    let bestScore = -1;
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === SNAPSHOT_KEY || k === DELETED_KEY) continue;
+      try {
+        const val = JSON.parse(localStorage.getItem(k));
+        if (val && typeof val === "object") {
+          const s = Array.isArray(val.societies) ? val.societies.length : 0;
+          const w = Array.isArray(val.workers) ? val.workers.length : 0;
+          const e = Array.isArray(val.entries) ? val.entries.length :
+                    Array.isArray(val.batches) ? val.batches.length : 0;
+          const score = s * 100 + w * 10 + e;
+          if (score > bestScore && score > 0) {
+            bestScore = score;
+            bestData = val;
+            bestKey = k;
+          }
+        }
+      } catch (err) {}
+    }
+    return { key: bestKey, data: bestData };
+  }
+
+  function syncDeletedStateToCloud() {
+    const found = getLatestLocalData();
+    if (!found.data) return;
+
+    const nowTs = Date.now();
+    let delList = [];
+    try {
+      delList = JSON.parse(localStorage.getItem(DELETED_KEY) || "[]");
+    } catch (err) {}
+
+    const payload = {
+      updatedAt: nowTs,
+      deletedIds: delList,
+      data: found.data
+    };
+
+    try {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(payload));
+    } catch (err) {}
+
+    fetch(`${SYNC_URL}/hisab2026_live_state.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).catch(function () {});
+  }
+
+  document.addEventListener("click", function (ev) {
+    const btn = ev.target && ev.target.closest("button, [role='button'], a");
+    if (!btn) return;
+    const text = (btn.innerText || btn.textContent || "").toLowerCase();
+    if (text.includes("ડિલીટ") || text.includes("delete") || text.includes("હટાવો") || text.includes("remove")) {
+      setTimeout(syncDeletedStateToCloud, 300);
+      setTimeout(syncDeletedStateToCloud, 1000);
+    }
+  }, true);
+})();
+</script>
 
 </body>
 </html>
