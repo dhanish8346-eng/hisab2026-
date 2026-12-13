@@ -856,6 +856,258 @@
       };
     }
 
+    let currentDueModalTab = 'by_product';
+
+    function openDueWageBreakdownModal(tabName) {
+      if (tabName) currentDueModalTab = tabName;
+      const g = getGlobalSummary();
+
+      // 1. Product-wise wage & pending bandha breakdown
+      const prodStats = {};
+      PRODUCTS.forEach(p => {
+        prodStats[p.id] = {
+          product: p,
+          rate: getRate(p.id),
+          earnedWage: 0,
+          paidWage: 0,
+          pendingBandha: 0,
+          pendingWeight: 0,
+          workers: []
+        };
+      });
+
+      db.workers.forEach(w => {
+        const ws = getWorkerSummary(w.id);
+        const soc = db.societies.find(s => s.id === w.societyId);
+        PRODUCTS.forEach(p => {
+          const pb = (ws.byProd[p.id] && ws.byProd[p.id].bandha) || 0;
+          const pw = (ws.byProd[p.id] && ws.byProd[p.id].weight) || 0;
+          const pe = (ws.byProd[p.id] && ws.byProd[p.id].earned) || 0;
+          const pp = (ws.byProd[p.id] && ws.byProd[p.id].paid) || 0;
+          const pDue = Math.max(0, Math.round((pe - pp) * 100) / 100);
+          const estFromBandha = Math.round(Math.max(0, pb) * getRate(p.id) * 100) / 100;
+          const effectiveDue = pDue > 0 ? pDue : estFromBandha;
+
+          prodStats[p.id].earnedWage = Math.round((prodStats[p.id].earnedWage + pe) * 100) / 100;
+          prodStats[p.id].paidWage = Math.round((prodStats[p.id].paidWage + pp) * 100) / 100;
+          prodStats[p.id].pendingBandha += pb;
+          prodStats[p.id].pendingWeight = Math.round((prodStats[p.id].pendingWeight + pw) * 1000) / 1000;
+
+          if (pb > 0 || effectiveDue > 0) {
+            prodStats[p.id].workers.push({
+              workerId: w.id,
+              name: w.name,
+              societyName: soc ? soc.name : '-',
+              bandha: pb,
+              weight: pw,
+              dueWage: effectiveDue
+            });
+          }
+        });
+      });
+
+      // 2. Date-wise wage & product breakdown
+      const dateMap = {};
+      db.transactions.forEach(tx => {
+        const dt = tx.date || 'અજ્ઞાત';
+        if (!dateMap[dt]) {
+          dateMap[dt] = {
+            date: dt,
+            wageEarned: 0,
+            paidAmount: 0,
+            byProd: { green: 0, red: 0, redeagle: 0, blue: 0 },
+            items: []
+          };
+        }
+        const pid = dateMap[dt].byProd[tx.product] !== undefined ? tx.product : 'green';
+        const wage = Number(tx.wageAmount) || 0;
+        const paid = Number(tx.paidAmount) || 0;
+        const b = Number(tx.bandha) || 0;
+        const w = db.workers.find(x => x.id === tx.workerId);
+
+        dateMap[dt].wageEarned = Math.round((dateMap[dt].wageEarned + wage) * 100) / 100;
+        dateMap[dt].paidAmount = Math.round((dateMap[dt].paidAmount + paid) * 100) / 100;
+        if (wage > 0) {
+          dateMap[dt].byProd[pid] = Math.round((dateMap[dt].byProd[pid] + wage) * 100) / 100;
+        }
+        if (wage > 0 || paid > 0 || b > 0) {
+          dateMap[dt].items.push({
+            workerName: w ? w.name : 'કારીગર',
+            product: getProduct(tx.product),
+            type: tx.type,
+            bandha: b,
+            wage: wage,
+            paid: paid
+          });
+        }
+      });
+
+      const dateList = Object.values(dateMap).sort((a, b) => b.date.localeCompare(a.date));
+
+      // 3. Worker-wise due wage list
+      const workerDueList = db.workers
+        .map(w => {
+          const ws = getWorkerSummary(w.id);
+          const soc = db.societies.find(s => s.id === w.societyId);
+          return {
+            workerId: w.id,
+            name: w.name,
+            societyName: soc ? soc.name : '-',
+            dueWage: ws.dueWage,
+            advanceCredit: ws.advanceCredit,
+            totalBandha: ws.totalBandha,
+            totalWeight: ws.totalWeight
+          };
+        })
+        .filter(x => x.dueWage > 0 || x.advanceCredit > 0 || x.totalBandha > 0)
+        .sort((a, b) => b.dueWage - a.dueWage);
+
+      const tabs = [
+        { id: 'by_product', label: '🎨 માલ / કલર વાઈઝ' },
+        { id: 'by_date', label: '📅 તારીખ વાઈઝ' },
+        { id: 'by_worker', label: '👩 બહેન વાઈઝ' }
+      ];
+
+      let bodyHtml = '';
+
+      if (currentDueModalTab === 'by_product') {
+        bodyHtml = `
+          <div class="space-y-2.5 max-h-[54vh] overflow-y-auto pr-0.5">
+            ${PRODUCTS.map(p => {
+              const st = prodStats[p.id];
+              const netProdDue = Math.max(0, Math.round((st.earnedWage - st.paidWage) * 100) / 100);
+              const displayProdAmt = netProdDue > 0 ? netProdDue : Math.round(Math.max(0, st.pendingBandha) * st.rate * 100) / 100;
+              return `
+                <div class="${p.cardBg} border-2 rounded-2xl p-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <span class="text-xs font-extrabold ${p.textCol}">${p.name}</span>
+                      <div class="text-[10px] font-bold text-slate-600 mt-0.5">
+                        ભાવ: ₹${st.rate} • બાકી બાંધા: <b>${fmtNum(st.pendingBandha)}</b> (${fmtNum(st.pendingWeight)} kg)
+                      </div>
+                    </div>
+                    <div class="text-right">
+                      <div class="text-[10px] font-bold ${p.textCol}">ચૂકવવાપાત્ર મજૂરી</div>
+                      <div class="text-base font-extrabold ${p.numCol}">${fmtRs(displayProdAmt)}</div>
+                    </div>
+                  </div>
+                  ${st.workers.length > 0 ? `
+                    <div class="mt-2 pt-2 border-t border-black/10 space-y-1">
+                      ${st.workers.map(pw => `
+                        <div onclick="closeModal(); openWorkerProfile('${pw.workerId}');"
+                          class="flex items-center justify-between text-[11px] bg-white/80 hover:bg-white rounded-xl px-2.5 py-1.5 cursor-pointer">
+                          <span class="font-bold text-slate-800 truncate">👩 ${escapeHtml(pw.name)} <span class="text-slate-500 font-semibold">(${fmtNum(pw.bandha)} બાંધા)</span></span>
+                          <span class="font-extrabold ${p.numCol} shrink-0">${fmtRs(pw.dueWage)}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      } else if (currentDueModalTab === 'by_date') {
+        bodyHtml = `
+          <div class="space-y-2.5 max-h-[54vh] overflow-y-auto pr-0.5">
+            ${dateList.length === 0 ? `
+              <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
+                હજુ કોઈ તારીખની મજૂરી એન્ટ્રી નથી.
+              </div>
+            ` : dateList.map(d => {
+              const dateNetWage = Math.round((d.wageEarned - d.paidAmount) * 100) / 100;
+              const prodTags = PRODUCTS.filter(p => d.byProd[p.id] > 0)
+                .map(p => `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtRs(d.byProd[p.id])}</span>`)
+                .join('');
+              return `
+                <div class="rounded-2xl p-3 border border-slate-200 bg-slate-50/80 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-extrabold text-slate-900">📅 તારીખ: ${formatDisplayDate(d.date)}</div>
+                      <div class="text-[10px] font-bold text-slate-500 mt-0.5">
+                        કુલ મજૂરી: <b class="text-indigo-700">${fmtRs(d.wageEarned)}</b> • ચૂકવેલ: <b class="text-emerald-700">${fmtRs(d.paidAmount)}</b>
+                      </div>
+                    </div>
+                    <div class="text-right">
+                      <div class="text-[10px] font-bold text-slate-500">તારીખનો હિસાબ</div>
+                      <div class="text-sm font-extrabold ${dateNetWage > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(Math.max(0, dateNetWage))}</div>
+                    </div>
+                  </div>
+                  ${prodTags ? `<div class="flex flex-wrap gap-1">${prodTags}</div>` : ''}
+                  ${d.items.length > 0 ? `
+                    <div class="pt-1.5 border-t border-slate-200/80 space-y-1">
+                      ${d.items.slice(0, 6).map(it => `
+                        <div class="flex items-center justify-between text-[11px] bg-white rounded-xl px-2.5 py-1 border border-slate-200/60">
+                          <span class="font-bold text-slate-800 truncate">
+                            👩 ${escapeHtml(it.workerName)} • <span class="text-slate-600">${it.product.short}</span> ${it.bandha > 0 ? `(${fmtNum(it.bandha)} બાંધા)` : ''}
+                          </span>
+                          <span class="font-extrabold text-indigo-700 shrink-0">
+                            ${it.wage > 0 ? fmtRs(it.wage) : ''}${it.paid > 0 ? (it.wage > 0 ? ' / ' : '') + 'ચૂકવેલ ' + fmtRs(it.paid) : ''}
+                          </span>
+                        </div>
+                      `).join('')}
+                      ${d.items.length > 6 ? `<div class="text-[10px] font-bold text-slate-500 text-right">+${d.items.length - 6} વધુ એન્ટ્રી</div>` : ''}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <div class="space-y-2 max-h-[54vh] overflow-y-auto pr-0.5">
+            ${workerDueList.length === 0 ? `
+              <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
+                હાલ કોઈ બહેનની બાકી મજૂરી કે એડવાન્સ નથી.
+              </div>
+            ` : workerDueList.map((wk, idx) => `
+              <div onclick="closeModal(); openWorkerProfile('${wk.workerId}');"
+                class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50/70 cursor-pointer transition">
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold text-slate-900 truncate">${idx + 1}. 👩 ${escapeHtml(wk.name)}</div>
+                  <div class="text-[10px] font-semibold text-slate-500 truncate mt-0.5">
+                    🏘️ ${escapeHtml(wk.societyName)} • બાકી: ${fmtNum(wk.totalBandha)} બાંધા (${fmtNum(wk.totalWeight)} kg)
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  ${wk.advanceCredit > 0
+                    ? `<div class="text-xs font-extrabold text-emerald-700">✅ એડવાન્સ: ${fmtRs(wk.advanceCredit)}</div>`
+                    : `<div class="text-sm font-extrabold text-amber-700">${fmtRs(wk.dueWage)}</div>`
+                  }
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">💰 ચૂકવવાપાત્ર મજૂરી વિગત</h3>
+            <p class="text-[11px] font-bold text-slate-500">કુલ બાકી મજૂરી: <b class="text-amber-700">${fmtRs(g.totalDueWage)}</b></p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 mb-3">
+          ${tabs.map(tb => `
+            <button type="button" onclick="openDueWageBreakdownModal('${tb.id}')"
+              class="py-2 px-1.5 rounded-xl border text-[11px] font-extrabold transition ${currentDueModalTab === tb.id ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+              ${tb.label}
+            </button>
+          `).join('')}
+        </div>
+
+        ${bodyHtml}
+
+        <button type="button" onclick="closeModal()" class="mt-4 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          બંધ કરો
+        </button>
+      `);
+    }
+
     function openProductPendingModal(pid) {
       const p = getProduct(pid);
       const rate = getRate(pid);
@@ -1033,8 +1285,11 @@
             }).join('')}
           </div>
 
-          <div class="mt-3 bg-white/10 rounded-2xl px-3.5 py-2.5 border border-white/15 flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-200">કુલ ચૂકવવાપાત્ર બાકી મજૂરી:</span>
+          <div onclick="openDueWageBreakdownModal('by_product')" class="mt-3 bg-white/10 hover:bg-white/15 active:scale-[0.99] rounded-2xl px-3.5 py-2.5 border border-amber-300/40 flex items-center justify-between cursor-pointer transition">
+            <div>
+              <div class="text-xs font-bold text-slate-200">કુલ ચૂકવવાપાત્ર બાકી મજૂરી:</div>
+              <div class="text-[10px] font-extrabold text-amber-300/90 mt-0.5">માલ વાઈઝ & તારીખ વાઈઝ વિગત જોવા ટચ કરો →</div>
+            </div>
             <span class="text-lg font-extrabold text-amber-300">${fmtRs(g.totalDueWage)}</span>
           </div>
           ${g.totalAdvance > 0 ? `
@@ -2627,7 +2882,7 @@
       const tx = db.transactions.find(t => t.id === txId);
       if (!tx || tx.type === 'pay') return;
       if (!canUserEditTx(tx)) {
-        showToast('⏰ સ્ટાફ માટે એડિટ સમય પૂરો થયો છે');
+        showToast('⏰ 30 મિનિટ પૂરી થઈ ગઈ છે — હવે કલર/એન્ટ્રી બદલી શકાશે નહીં');
         renderCurrentView();
         return;
       }
@@ -2680,7 +2935,7 @@
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
         </div>
 
-        ${tx.type !== 'pay' ? `
+        ${(tx.type !== 'pay' && allowEdit) ? `
           <label class="block text-xs font-bold text-slate-700 mb-1">પ્રોડક્ટ</label>
           <select id="editProdInput" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-3">
             ${PRODUCTS.map(p => `<option value="${p.id}" ${tx.product === p.id ? 'selected' : ''}>${p.name} (₹${getRate(p.id)})</option>`).join('')}
