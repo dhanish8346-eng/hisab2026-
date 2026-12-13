@@ -3094,45 +3094,6 @@
   } catch (e) {}
 })();
 </script>
-<script>
-(function () {
-  const SYNC_URL = "https://hisab2026-e422e-default-rtdb.firebaseio.com";
-  let lastAppliedTs = 0;
-
-  setInterval(function () {
-    if (typeof db !== "object" || !db || !Array.isArray(db.transactions)) return;
-
-    fetch(`${SYNC_URL}/hisab2026_live_state.json`)
-      .then(function (r) { return r.json(); })
-      .then(function (remote) {
-        if (!remote || !remote.updatedAt || !remote.data || !Array.isArray(remote.data.transactions)) return;
-        if (remote.updatedAt <= lastAppliedTs) return;
-
-        const localStr = JSON.stringify(db.transactions);
-        const remoteStr = JSON.stringify(remote.data.transactions);
-
-        if (localStr === remoteStr) {
-          lastAppliedTs = remote.updatedAt;
-          return;
-        }
-
-        // Firebase પર અલગ (નવો/ડિલીટ થયેલો) ડેટા આવ્યો છે, તો જ અપડેટ કરો
-        lastAppliedTs = remote.updatedAt;
-        db.transactions = remote.data.transactions;
-
-        try {
-          localStorage.setItem("hisab2026_db_v1", JSON.stringify(db));
-          localStorage.setItem("hisab_db", JSON.stringify(db));
-        } catch (e) {}
-
-        if (typeof renderCurrentView === "function") {
-          renderCurrentView();
-        }
-      })
-      .catch(function () {});
-  }, 2000);
-})();
-</script>
 
 
 </body>
