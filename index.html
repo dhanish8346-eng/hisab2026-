@@ -757,31 +757,36 @@
           totalEarned += wage;
           totalPaid += paid;
 
-          if (deductW > 0) {
-            if (byProd[pid].weight >= deductW) {
-              byProd[pid].weight = Math.round((byProd[pid].weight - deductW) * 1000) / 1000;
-            } else {
-              let remToDeduct = deductW;
-              if (byProd[pid].weight > 0) {
-                const takeSelf = Math.min(byProd[pid].weight, remToDeduct);
-                byProd[pid].weight = Math.round((byProd[pid].weight - takeSelf) * 1000) / 1000;
-                remToDeduct = Math.round((remToDeduct - takeSelf) * 1000) / 1000;
-              }
-              if (remToDeduct > 0) {
-                for (let i = 0; i < PRODUCTS.length; i++) {
-                  const otherPid = PRODUCTS[i].id;
-                  if (otherPid === pid) continue;
-                  if (byProd[otherPid].weight > 0 && remToDeduct > 0) {
-                    const takeOther = Math.min(byProd[otherPid].weight, remToDeduct);
-                    byProd[otherPid].weight = Math.round((byProd[otherPid].weight - takeOther) * 1000) / 1000;
-                    remToDeduct = Math.round((remToDeduct - takeOther) * 1000) / 1000;
-                  }
-                }
-              }
-              if (remToDeduct > 0) {
-                byProd[pid].weight = Math.round((byProd[pid].weight - remToDeduct) * 1000) / 1000;
+          const prevW = byProd[pid].weight;
+          const rawRem = Math.round((prevW - deductW) * 1000) / 1000;
+
+          if (rawRem < 0) {
+            // Excess weight returned beyond this lot: deduct extra from other positive lots
+            let extraReturned = Math.abs(rawRem);
+            byProd[pid].weight = 0;
+            for (let i = 0; i < PRODUCTS.length; i++) {
+              const otherPid = PRODUCTS[i].id;
+              if (otherPid === pid) continue;
+              if (byProd[otherPid].weight > 0 && extraReturned > 0) {
+                const takeOther = Math.min(byProd[otherPid].weight, extraReturned);
+                byProd[otherPid].weight = Math.round((byProd[otherPid].weight - takeOther) * 1000) / 1000;
+                extraReturned = Math.round((extraReturned - takeOther) * 1000) / 1000;
               }
             }
+            if (extraReturned > 0) {
+              byProd[pid].weight = Math.round((-extraReturned) * 1000) / 1000;
+            }
+          } else if (rawRem > 0 && sh === 0 && b > 0) {
+            // Lot returned with less weight and no shortage: carry unreturned difference into another positive lot if present
+            const otherPosPid = PRODUCTS.map(p => p.id).find(otherId => otherId !== pid && byProd[otherId].weight > 0);
+            if (otherPosPid) {
+              byProd[pid].weight = 0;
+              byProd[otherPosPid].weight = Math.round((byProd[otherPosPid].weight + rawRem) * 1000) / 1000;
+            } else {
+              byProd[pid].weight = rawRem;
+            }
+          } else {
+            byProd[pid].weight = rawRem;
           }
         } else if (tx.type === 'pay') {
           totalPaid += paid;
@@ -1802,6 +1807,20 @@
             ` : ''}
             ${Number(tx.paidAmount) > 0 ? `<div class="font-extrabold text-emerald-700">💵 ચૂકવેલ રકમ: ${fmtRs(tx.paidAmount)}</div>` : ''}
             ${tx.note ? `<div class="text-[11px] text-slate-700 bg-white/85 px-2 py-1 rounded-lg border border-slate-200/80">📝 ${escapeHtml(tx.note)}</div>` : ''}
+            ${(tx.type !== 'pay' && allowEdit) ? `
+              <div class="pt-1 flex items-center gap-1 flex-wrap">
+                <span class="text-[10px] font-bold text-slate-500 mr-0.5">કલર બદલો:</span>
+                ${PRODUCTS.map(prod => {
+                  const isCurr = tx.product === prod.id;
+                  return `
+                    <button type="button" onclick="quickChangeTxProduct('${tx.id}', '${prod.id}')"
+                      class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border transition ${isCurr ? prod.pillActive : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">
+                      ${prod.short}${isCurr ? ' ✓' : ''}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
           </div>
 
           <div class="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between gap-1.5 flex-wrap">
@@ -1848,6 +1867,24 @@
             <input type="date" value="${selectedReportDate}" onchange="selectedReportDate=this.value; renderCurrentView();"
               class="text-xs font-extrabold bg-blue-50 border border-blue-200 text-blue-900 rounded-xl px-3 py-1.5" />
           </div>
+          ${(session && session.role === 'admin' && dayTxs.some(t => t.type !== 'pay')) ? `
+            <div class="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-2.5 mb-3 space-y-1.5">
+              <div class="text-[11px] font-extrabold text-indigo-950">🎨 ${formatDisplayDate(selectedReportDate)} ની બધી એન્ટ્રીનો કલર એકસાથે બદલો:</div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <select id="bulkFromProdSel" class="py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold text-slate-800">
+                  ${PRODUCTS.map(p => `<option value="${p.id}">${p.short}</option>`).join('')}
+                </select>
+                <span class="text-[11px] font-extrabold text-indigo-700">→</span>
+                <select id="bulkToProdSel" class="py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold text-slate-800">
+                  ${PRODUCTS.map((p, i) => `<option value="${p.id}" ${i === 1 ? 'selected' : ''}>${p.short} (@₹${getRate(p.id)})</option>`).join('')}
+                </select>
+                <button type="button" onclick="bulkConvertDayProduct(document.getElementById('bulkFromProdSel').value, document.getElementById('bulkToProdSel').value)"
+                  class="py-1.5 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm">
+                  બદલો
+                </button>
+              </div>
+            </div>
+          ` : ''
 
           <div class="grid grid-cols-2 gap-2 text-xs">
             <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5">
@@ -2584,6 +2621,48 @@
       await cloudAutoPush();
       renderCurrentView();
       showToast(`✅ ${fmtRs(paidAmount)} ચૂકવણી સેવ થઈ!`);
+    }
+
+    async function quickChangeTxProduct(txId, newPid) {
+      const tx = db.transactions.find(t => t.id === txId);
+      if (!tx || tx.type === 'pay') return;
+      if (!canUserEditTx(tx)) {
+        showToast('⏰ સ્ટાફ માટે એડિટ સમય પૂરો થયો છે');
+        renderCurrentView();
+        return;
+      }
+      const rate = getRate(newPid);
+      tx.product = newPid;
+      tx.rate = rate;
+      if (tx.type === 'give' || Number(tx.wageAmount) > 0) {
+        tx.wageAmount = Math.round((Number(tx.bandha) || 0) * rate * 100) / 100;
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(`🎨 ${getProduct(newPid).short} માં બદલાઈ ગયું!`);
+    }
+
+    async function bulkConvertDayProduct(fromPid, toPid) {
+      if (!session || session.role !== 'admin') return;
+      if (!fromPid || !toPid || fromPid === toPid) return;
+      let changedCount = 0;
+      const toRate = getRate(toPid);
+      db.transactions.forEach(tx => {
+        if (tx.date === selectedReportDate && tx.type !== 'pay' && tx.product === fromPid) {
+          tx.product = toPid;
+          tx.rate = toRate;
+          if (tx.type === 'give' || Number(tx.wageAmount) > 0) {
+            tx.wageAmount = Math.round((Number(tx.bandha) || 0) * toRate * 100) / 100;
+          }
+          changedCount++;
+        }
+      });
+      if (changedCount === 0) {
+        return showToast(`${formatDisplayDate(selectedReportDate)} ના રોજ ${getProduct(fromPid).short} ની કોઈ એન્ટ્રી નથી.`);
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(`✅ ${changedCount} એન્ટ્રી ${getProduct(fromPid).short} માંથી ${getProduct(toPid).short} માં બદલાઈ ગઈ!`);
     }
 
     function openEditTxModal(txId) {
