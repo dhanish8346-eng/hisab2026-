@@ -2586,6 +2586,11 @@
       if (!canUserDeleteTx()) return;
       db.transactions = db.transactions.filter(t => t.id !== txId);
       closeModal();
+        try {
+    localStorage.setItem('hisab2026_db_v1', JSON.stringify(db));
+    localStorage.setItem('hisab_db', JSON.stringify(db));
+  } catch (e) {}
+  
       await cloudAutoPush();
       renderCurrentView();
       showToast('🗑️ એન્ટ્રી ડીલીટ થઈ ગઈ');
@@ -3062,6 +3067,19 @@
     const delSet = readSet();
     if (delSet.size) scrubAllLocalStorage(delSet);
   }, 1500);
+})();
+</script>
+<script>
+(function () {
+  try {
+    const raw = localStorage.getItem('hisab2026_db_v1') || localStorage.getItem('hisab_db');
+    if (raw && typeof db === 'object' && db) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.transactions)) {
+        db.transactions = parsed.transactions;
+      }
+    }
+  } catch (e) {}
 })();
 </script>
 
