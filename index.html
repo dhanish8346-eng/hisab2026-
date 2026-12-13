@@ -202,7 +202,8 @@
     const LOCAL_SESSION_KEY = 'guj_jw_autosync_session_v1';
     const LOCAL_ADMIN_CODE_KEY = 'guj_jw_admin_company_code_v1';
 
-    const CLOUD_BUCKET_PRIMARY = 'https://kvdb.io/A2k9mP7xR4wQ8nL5vT1zB';
+    const FIREBASE_DB_URL = 'https://hisab2026-e422e-default-rtdb.firebaseio.com';
+    
 
     const PRODUCTS = [
       {
@@ -445,53 +446,61 @@
       return false;
     }
 
-    async function cloudAutoPush() {
+      async function cloudAutoPush() {
       db.updatedAt = Date.now();
       saveLocalDbOnly();
-      if (!db.companyCode) return;
-
-      const key = 'guj_jw_v1_' + normalizeCode(db.companyCode);
+      if (!db.companyCode) return false;
+      const cleanCode = normalizeCode(db.companyCode);
+      const url = `${FIREBASE_DB_URL}/companies/${encodeURIComponent(cleanCode)}.json`;
       try {
-        const res = await fetch(`${CLOUD_BUCKET_PRIMARY}/${key}`, {
+        const res = await fetch(url, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(db)
         });
-        setLivePillStatus(res.ok ? 'online' : 'offline');
+        if (typeof setLivePillStatus === 'function') {
+          setLivePillStatus(res.ok ? 'online' : 'offline');
+        }
+        return res.ok;
       } catch (e) {
-        setLivePillStatus('offline');
+        if (typeof setLivePillStatus === 'function') {
+          setLivePillStatus('offline');
+        }
+        return false;
       }
     }
 
-    async function cloudAutoPull(forceInitUpload = false) {
-      if (!session || !session.companyCode || isPulling) return;
+
+    async function cloudAutoPull(forceInitUpload = false, forceRender = false) {
+      if (!session || !session.companyCode || isPulling) return false;
       isPulling = true;
-      const key = 'guj_jw_v1_' + normalizeCode(session.companyCode);
+      const cleanCode = normalizeCode(session.companyCode);
+      const url = `${FIREBASE_DB_URL}/companies/${encodeURIComponent(cleanCode)}.json?t=${Date.now()}`;
       try {
-        const res = await fetch(`${CLOUD_BUCKET_PRIMARY}/${key}?_=${Date.now()}`, {
-          cache: 'no-store'
-        });
-        if (res.ok) {
-          const text = await res.text();
-          if (text && text.trim().startsWith('{')) {
-            const remoteData = JSON.parse(text);
-            const changed = mergeCloudAndLocal(remoteData);
-            setLivePillStatus('online');
-            if (changed) evaluateSessionAccess();
-          } else if (forceInitUpload) {
-            await cloudAutoPush();
-          } else {
-            setLivePillStatus('online');
-          }
-        } else if (res.status === 404 && forceInitUpload) {
-          await cloudAutoPush();
-        } else {
-          setLivePillStatus('offline');
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) {
+          isPulling = false;
+          return false;
         }
-      } catch (e) {
-        setLivePillStatus('offline');
-      } finally {
+        const remote = await res.json();
+        const changed = mergeCloudAndLocal(remote);
+        if (changed) {
+          saveLocalDbOnly();
+        }
+        if (typeof setLivePillStatus === 'function') {
+          setLivePillStatus('online');
+        }
         isPulling = false;
+        if (changed || forceRender) {
+          if (typeof evaluateSessionAccess === 'function') evaluateSessionAccess();
+          if (typeof renderCurrentView === 'function' && document.getElementById('mainApp') && !document.getElementById('mainApp').classList.contains('hidden')) {
+            renderCurrentView();
+          }
+        }
+        return changed;
+      } catch (e) {
+        isPulling = false;
+        return false;
       }
     }
 
@@ -522,7 +531,7 @@
         if (session && session.companyCode) {
           cloudAutoPull(false);
         }
-      }, 2500);
+      }, 1000);
     }
 
     function switchAuthTab(tab) {
