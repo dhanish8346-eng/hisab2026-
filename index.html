@@ -2841,6 +2841,8 @@
   function pushCurrentStateNow() {
     const found = findDataContainer();
     if (!found) return;
+   lastChangeTs = Date.now();
+   
     const payload = {
       updatedAt: lastChangeTs,
       deletedIds: Array.from(loadDeletedSet()),
@@ -2881,7 +2883,14 @@
         try {
           if (localFound) {
             origSetItem(localFound.key, JSON.stringify(remoteClean));
-          }
+            if (typeof db === "object" && db && remoteClean && Array.isArray(remoteClean.transactions)) {
+  db.transactions = remoteClean.transactions;
+}
+if (typeof renderCurrentView === "function") {
+  renderCurrentView();
+}
+
+       
           origSetItem(SNAPSHOT_KEY, JSON.stringify({
             updatedAt: remoteTs,
             deletedIds: Array.from(loadDeletedSet()),
