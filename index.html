@@ -2958,6 +2958,112 @@
   }, true);
 })();
 </script>
+<script>
+// --- HARD DELETE ENFORCER ON LOAD + SYNC ---
+(function () {
+  const SYNC_URL = "https://hisab2026-e422e-default-rtdb.firebaseio.com";
+  const SNAPSHOT_KEY = "hisab2026_ready_snapshot_v2";
+  const DELETED_KEY = "hisab2026_ready_deleted_v2";
+  const LIST_KEYS = ["entries", "batches", "transactions", "hisabList", "records", "items", "logs"];
+  const ID_KEYS = ["id", "_id", "entryId", "batchId", "txId", "uid", "key"];
+
+  function readSet() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(DELETED_KEY) || "[]").map(String));
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function writeSet(set) {
+    try {
+      localStorage.setItem(DELETED_KEY, JSON.stringify(Array.from(set)));
+    } catch (e) {}
+  }
+
+  function extractId(item) {
+    if (!item || typeof item !== "object") return null;
+    for (let i = 0; i < ID_KEYS.length; i++) {
+      const k = ID_KEYS[i];
+      if (item[k] !== undefined && item[k] !== null && String(item[k]) !== "") {
+        return String(item[k]);
+      }
+    }
+    return null;
+  }
+
+  function scrubObject(obj, delSet) {
+    if (!obj || typeof obj !== "object" || !delSet.size) return obj;
+    LIST_KEYS.forEach(function (k) {
+      if (Array.isArray(obj[k])) {
+        obj[k] = obj[k].filter(function (item) {
+          const id = extractId(item);
+          return !id || !delSet.has(id);
+        });
+      }
+    });
+    return obj;
+  }
+
+  function scrubAllLocalStorage(delSet) {
+    if (!delSet.size) return;
+    const origSet = Storage.prototype.setItem;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === DELETED_KEY) continue;
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw || (raw[0] !== "{" && raw[0] !== "[")) continue;
+        const parsed = JSON.parse(raw);
+        let changed = false;
+
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const before = JSON.stringify(parsed);
+          scrubObject(parsed, delSet);
+          if (parsed.data && typeof parsed.data === "object") {
+            scrubObject(parsed.data, delSet);
+          }
+          if (JSON.stringify(parsed) !== before) {
+            origSet.call(localStorage, k, JSON.stringify(parsed));
+            changed = true;
+          }
+        } else if (Array.isArray(parsed)) {
+          const filtered = parsed.filter(function (item) {
+            const id = extractId(item);
+            return !id || !delSet.has(id);
+          });
+          if (filtered.length !== parsed.length) {
+            origSet.call(localStorage, k, JSON.stringify(filtered));
+            changed = true;
+          }
+        }
+        if (changed) i = -1;
+      } catch (e) {}
+    }
+  }
+
+  // પેજ લોડ થતાવેંત Firebase માંથી deletedIds લાવીને તરત સાફ કરો
+  fetch(`${SYNC_URL}/hisab2026_live_state.json`)
+    .then(function (r) { return r.json(); })
+    .then(function (remote) {
+      const delSet = readSet();
+      if (remote && Array.isArray(remote.deletedIds)) {
+        remote.deletedIds.forEach(function (id) { delSet.add(String(id)); });
+      }
+      writeSet(delSet);
+      scrubAllLocalStorage(delSet);
+    })
+    .catch(function () {
+      scrubAllLocalStorage(readSet());
+    });
+
+  // દર 1.5 સેકન્ડે લોકલ સ્ટોરેજમાં ડિલીટ થયેલી IDs ફરી ઘૂસી ન જાય તે જોવો
+  setInterval(function () {
+    const delSet = readSet();
+    if (delSet.size) scrubAllLocalStorage(delSet);
+  }, 1500);
+})();
+</script>
 
 </body>
 </html>
