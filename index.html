@@ -3094,6 +3094,41 @@
   } catch (e) {}
 })();
 </script>
+<script>
+(function () {
+  const SYNC_URL = "https://hisab2026-e422e-default-rtdb.firebaseio.com";
+  let lastSeenDeleteTs = Date.now();
+
+  setInterval(function () {
+    if (typeof db !== "object" || !db || !Array.isArray(db.transactions)) return;
+
+    fetch(`${SYNC_URL}/hisab2026_live_state.json`)
+      .then(function (r) { return r.json(); })
+      .then(function (remote) {
+        if (!remote || !remote.updatedAt || !remote.data || !Array.isArray(remote.data.transactions)) return;
+        if (remote.updatedAt <= lastSeenDeleteTs) return;
+
+        lastSeenDeleteTs = remote.updatedAt;
+
+        const remoteIds = new Set(remote.data.transactions.map(function (t) { return t && t.id; }));
+        const beforeLen = db.transactions.length;
+        db.transactions = db.transactions.filter(function (t) { return t && remoteIds.has(t.id); });
+
+        if (db.transactions.length !== beforeLen || JSON.stringify(db.transactions) !== JSON.stringify(remote.data.transactions)) {
+          db.transactions = remote.data.transactions;
+          try {
+            localStorage.setItem("hisab2026_db_v1", JSON.stringify(db));
+            localStorage.setItem("hisab_db", JSON.stringify(db));
+          } catch (e) {}
+          if (typeof renderCurrentView === "function") {
+            renderCurrentView();
+          }
+        }
+      })
+      .catch(function () {});
+  }, 2000);
+})();
+</script>
 
 
 </body>
