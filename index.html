@@ -1239,6 +1239,7 @@
 
       const subTabs = [
         { id: 'all_sections', label: '📋 બધા રિપોર્ટ' },
+        { id: 'shortage', label: '📉 ઘટ / ખોટ રિપોર્ટ' },
         { id: 'product', label: '🎨 પ્રોડક્ટ વાઈઝ' },
         { id: 'worker', label: '👩 કારીગર વાઈઝ' },
         { id: 'society', label: '🏘️ સોસાયટી વાઈઝ' },
@@ -1337,7 +1338,47 @@
               <div class="text-xs font-bold text-emerald-300">ચૂકવેલ: <b>${fmtRs(rep.totals.wagePaid)}</b></div>
             </div>
           </div>
+
+          <div class="mt-2.5 bg-rose-500/20 border border-rose-400/40 rounded-2xl px-3.5 py-2 flex items-center justify-between">
+            <span class="text-xs font-extrabold text-rose-200">📉 કુલ માલ ઘટ / ખૂટેલ વજન:</span>
+            <span class="text-base font-extrabold text-rose-300">${fmtNum(rep.totals.shortageWeight)} kg</span>
+          </div>
         </div>
+
+        ${showSec('shortage') ? (() => {
+          const shWorkers = rep.workersList.filter(w => (Number(w.shortageWeight) || 0) > 0).sort((a, b) => b.shortageWeight - a.shortageWeight);
+          return `
+            <div class="bg-white rounded-3xl p-3.5 shadow-sm border-2 border-rose-200 print-break-inside">
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <div>
+                  <h3 class="text-sm font-extrabold text-rose-900">📉 ઘટ / ખૂટેલ માલનો અલગ રિપોર્ટ</h3>
+                  <p class="text-[10px] font-bold text-slate-500">${rep.periodLabel}</p>
+                </div>
+                <span class="text-xs font-extrabold bg-rose-100 text-rose-800 border border-rose-300 px-2.5 py-1 rounded-xl">
+                  કુલ ઘટ: ${fmtNum(rep.totals.shortageWeight)} kg
+                </span>
+              </div>
+              ${shWorkers.length === 0 ? `
+                <p class="text-xs text-slate-500 text-center py-3 font-semibold">આ સમયગાળામાં કોઈ બહેનના ખાતે ઘટ નોંધાયેલી નથી.</p>
+              ` : `
+                <div class="space-y-2">
+                  ${shWorkers.map((sw, idx) => `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl border border-rose-200 bg-rose-50/60 text-xs">
+                      <div class="min-w-0">
+                        <div class="font-extrabold text-slate-900 truncate">${idx + 1}. 👩 ${escapeHtml(sw.name)}</div>
+                        <div class="text-[10px] font-semibold text-slate-600 truncate">🏘️ ${escapeHtml(sw.societyName)}</div>
+                      </div>
+                      <div class="text-right shrink-0">
+                        <div class="text-sm font-extrabold text-rose-700">${fmtNum(sw.shortageWeight)} kg ઘટ</div>
+                        <div class="text-[10px] font-bold text-slate-600">આપેલ: ${fmtNum(sw.giveWeight)}kg | પરત: ${fmtNum(sw.retWeight)}kg</div>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          `;
+        })() : ''}
 
         ${showSec('product') ? `
           <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 print-break-inside">
@@ -1527,6 +1568,7 @@
         `📤 *કુલ આપેલ માલ:* ${fmtNum(rep.totals.giveBandha)} બાંધા (${fmtNum(rep.totals.giveWeight)} kg)`,
         `📥 *કુલ પરત માલ:* ${fmtNum(rep.totals.retBandha)} બાંધા (${fmtNum(rep.totals.retWeight)} kg)`,
         `⚖️ *તફાવત:* ${fmtNum(diffB)} બાંધા (${fmtNum(diffW)} kg)`,
+        `📉 *કુલ ઘટ / ખૂટેલ વજન:* ${fmtNum(rep.totals.shortageWeight)} kg`,
         `💰 *કુલ મજૂરી:* ${fmtRs(rep.totals.wageEarned)}`,
         `💵 *ચૂકવેલ મજૂરી:* ${fmtRs(rep.totals.wagePaid)}`,
         `------------------------`,
@@ -1566,9 +1608,9 @@
         rep.totals.wageEarned
       ]);
 
-      rows.push([], ['કારીગર બહેન', 'સોસાયટી', 'આપેલ બાંધા', 'આપેલ વજન (kg)', 'પરત બાંધા', 'પરત વજન (kg)', 'હાલ બાકી બાંધા', 'મજૂરી (₹)']);
+      rows.push([], ['કારીગર બહેન', 'સોસાયટી', 'આપેલ બાંધા', 'આપેલ વજન (kg)', 'પરત બાંધા', 'પરત વજન (kg)', 'ઘટ / ખૂટેલ વજન (kg)', 'હાલ બાકી બાંધા', 'મજૂરી (₹)']);
       rep.workersList.forEach(w => {
-        rows.push([w.name, w.societyName, fmtNum(w.giveBandha), fmtNum(w.giveWeight), fmtNum(w.retBandha), fmtNum(w.retWeight), fmtNum(w.livePendingBandha), w.wageEarned]);
+        rows.push([w.name, w.societyName, fmtNum(w.giveBandha), fmtNum(w.giveWeight), fmtNum(w.retBandha), fmtNum(w.retWeight), fmtNum(w.shortageWeight), fmtNum(w.livePendingBandha), w.wageEarned]);
       });
 
       const csvContent = '\uFEFF' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -1701,7 +1743,10 @@
           <div class="mt-2 text-xs text-slate-800 space-y-1">
             ${tx.type !== 'pay' ? `
               <div class="flex items-center justify-between font-bold flex-wrap gap-1">
-                <span>બાંધા: <b class="text-sm text-slate-950">${fmtNum(tx.bandha)}</b> | વજન: <b class="text-sm text-slate-950">${fmtNum(tx.weight)} kg</b></span>
+                <span>
+                  બાંધા: <b class="text-sm text-slate-950">${fmtNum(tx.bandha)}</b> | વજન: <b class="text-sm text-slate-950">${fmtNum(tx.weight)} kg</b>
+                  ${Number(tx.shortageWeight) > 0 ? ` | <span class="text-rose-700 font-extrabold">📉 ઘટ: ${fmtNum(tx.shortageWeight)} kg</span>` : ''}
+                </span>
                 ${Number(tx.wageAmount) > 0 ? `<span class="text-indigo-700 font-extrabold">મજૂરી: ${fmtRs(tx.wageAmount)} (@₹${tx.rate})</span>` : ''}
               </div>
             ` : ''}
