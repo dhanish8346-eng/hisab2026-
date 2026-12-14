@@ -177,6 +177,10 @@
           <span class="text-base leading-none mb-0.5">📅</span>
           <span id="navLbl-date">રોજમેળ</span>
         </button>
+        <button type="button" onclick="switchMainTab('accounts')" id="nav-accounts" class="hidden flex-col items-center justify-center py-1 rounded-xl text-slate-500 font-bold text-[10px]">
+          <span class="text-base leading-none mb-0.5">📒</span>
+          <span id="navLbl-accounts">એકાઉન્ટ</span>
+        </button>
         <button type="button" onclick="switchMainTab('staff')" id="nav-staff" class="relative flex flex-col items-center justify-center py-1 rounded-xl text-slate-500 font-bold text-[10px]">
           <span id="pendingNavBadge" class="hidden absolute top-0.5 right-3 bg-red-600 text-white text-[9px] font-extrabold px-1.5 rounded-full">0</span>
           <span class="text-base leading-none mb-0.5">👥</span>
@@ -238,6 +242,7 @@
         navDashboard: 'ડેશબોર્ડ',
         navReports: 'રિપોર્ટ',
         navDate: 'રોજમેળ',
+        navAccounts: 'એકાઉન્ટ',
         navStaff: 'સ્ટાફ',
         navBackup: 'બેકઅપ',
         bandha: 'બાંધા',
@@ -507,6 +512,7 @@
         navDashboard: 'डैशबोर्ड',
         navReports: 'रिपोर्ट',
         navDate: 'रोज़मेल',
+        navAccounts: 'अकाउंट',
         navStaff: 'स्टाफ',
         navBackup: 'बैकअप',
         bandha: 'बांधा',
@@ -769,6 +775,7 @@
         navDashboard: 'Dashboard',
         navReports: 'Reports',
         navDate: 'Daybook',
+        navAccounts: 'Accounts',
         navStaff: 'Staff',
         navBackup: 'Backup',
         bandha: 'Bandha',
@@ -1237,6 +1244,9 @@
       setTxt('navLbl-dashboard', t('navDashboard'));
       setTxt('navLbl-reports', t('navReports'));
       setTxt('navLbl-date', t('navDate'));
+      setTxt('navLbl-accounts', canUserAccessSalesOnly()
+        ? (appLang === 'en' ? 'Sales' : appLang === 'hi' ? 'सेल्स' : 'સેલ્સ')
+        : t('navAccounts'));
       setTxt('navLbl-staff', t('navStaff'));
       setTxt('navLbl-backup', t('navBackup'));
     }
@@ -1312,7 +1322,12 @@
           { id: 'wrk_2', name: 'મીનાબેન શાહ', societyId: 'soc_2', phone: '' }
         ],
         transactions: [],
-        staffUsers: []
+        staffUsers: [],
+        accounts: { entries: [] },
+        salesRoutes: [
+          { id: 'rt_surat', name: 'સુરત' }
+        ],
+        salesParties: []
       };
     }
 
@@ -1478,7 +1493,10 @@
         societies: Array.isArray(remote.societies) ? remote.societies : [],
         workers: Array.isArray(remote.workers) ? remote.workers : [],
         transactions: Array.isArray(remote.transactions) ? remote.transactions : [],
-        staffUsers: Array.isArray(remote.staffUsers) ? remote.staffUsers : []
+        staffUsers: Array.isArray(remote.staffUsers) ? remote.staffUsers : [],
+        accounts: (remote.accounts && Array.isArray(remote.accounts.entries)) ? { entries: remote.accounts.entries } : (db.accounts || { entries: [] }),
+        salesRoutes: Array.isArray(remote.salesRoutes) ? remote.salesRoutes : (db.salesRoutes || []),
+        salesParties: Array.isArray(remote.salesParties) ? remote.salesParties : (db.salesParties || [])
       };
 
       if (selectedWorkerId && !db.workers.some(w => w.id === selectedWorkerId)) {
@@ -1720,7 +1738,9 @@
       const ratesBtn = document.getElementById('hdrRatesBtn');
       const navStaff = document.getElementById('nav-staff');
       const navBackup = document.getElementById('nav-backup');
+      const navAccounts = document.getElementById('nav-accounts');
       const navGrid = document.getElementById('bottomNavGrid');
+      const hasAcc = canUserAccessAccounts();
 
       if (isAdmin) {
         badge.textContent = `${t('adminBadge')} (${db.companyCode})`;
@@ -1728,7 +1748,11 @@
         ratesBtn.classList.remove('hidden');
         navStaff.classList.remove('hidden');
         navBackup.classList.remove('hidden');
-        navGrid.className = 'max-w-lg mx-auto grid grid-cols-5 py-1.5 px-1';
+        if (navAccounts) {
+          navAccounts.classList.remove('hidden');
+          navAccounts.classList.add('flex');
+        }
+        navGrid.className = 'max-w-lg mx-auto grid grid-cols-6 py-1.5 px-1';
 
         const pendingCount = db.staffUsers.filter(u => u.status === 'pending').length;
         const pBadge = document.getElementById('pendingNavBadge');
@@ -1744,8 +1768,19 @@
         ratesBtn.classList.add('hidden');
         navStaff.classList.add('hidden');
         navBackup.classList.add('hidden');
-        navGrid.className = 'max-w-lg mx-auto grid grid-cols-3 py-1.5 px-2';
+        if (navAccounts) {
+          navAccounts.classList.toggle('hidden', !hasAcc);
+          navAccounts.classList.toggle('flex', hasAcc);
+        }
+        const accLblEl = document.getElementById('navLbl-accounts');
+        if (accLblEl) {
+          accLblEl.textContent = canUserAccessSalesOnly()
+            ? (appLang === 'en' ? 'Sales' : appLang === 'hi' ? 'सेल्स' : 'સેલ્સ')
+            : t('navAccounts');
+        }
+        navGrid.className = hasAcc ? 'max-w-lg mx-auto grid grid-cols-4 py-1.5 px-1' : 'max-w-lg mx-auto grid grid-cols-3 py-1.5 px-2';
         if (currentTab === 'staff' || currentTab === 'backup') currentTab = 'dashboard';
+        if (currentTab === 'accounts' && !hasAcc) currentTab = 'dashboard';
       }
     }
 
@@ -1760,6 +1795,31 @@
 
     function canUserDeleteTx() {
       return !!(session && session.role === 'admin');
+    }
+
+    function getCurrentStaffRecord() {
+      if (!session || session.role !== 'staff') return null;
+      return db.staffUsers.find(u => u.id === session.staffId || u.phone === session.phone) || null;
+    }
+
+    function canUserAccessFullAccount() {
+      if (!session) return false;
+      if (session.role === 'admin') return true;
+      const stf = getCurrentStaffRecord();
+      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true));
+    }
+
+    function canUserAccessSalesOnly() {
+      if (!session) return false;
+      if (session.role === 'admin') return false;
+      const stf = getCurrentStaffRecord();
+      if (!stf || stf.status !== 'approved') return false;
+      if (stf.canFullAccount === true || stf.canAccount === true) return false;
+      return stf.canSalesOnly === true;
+    }
+
+    function canUserAccessAccounts() {
+      return canUserAccessFullAccount() || canUserAccessSalesOnly();
     }
 
     const ADMIN_POCKET_ID = 'admin_self';
@@ -2481,7 +2541,7 @@
       currentTab = tab;
       selectedWorkerId = null;
 
-      ['dashboard', 'reports', 'date', 'staff', 'backup'].forEach(tb => {
+      ['dashboard', 'reports', 'date', 'accounts', 'staff', 'backup'].forEach(tb => {
         const btn = document.getElementById('nav-' + tb);
         if (!btn) return;
         btn.className = tb === tab
@@ -2505,6 +2565,7 @@
       if (currentTab === 'dashboard') renderDashboard(container);
       else if (currentTab === 'reports') renderReportsView(container);
       else if (currentTab === 'date') renderDateReport(container);
+      else if (currentTab === 'accounts') renderAccountsTab(container);
       else if (currentTab === 'staff') renderStaffControl(container);
       else if (currentTab === 'backup') renderBackupTab(container);
     }
@@ -3536,6 +3597,37 @@
           </div>
         </div>
 
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border-2 border-emerald-200 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h3 class="text-xs font-extrabold text-emerald-950">${appLang === 'en' ? '🛣️ Sales Routes & Route Parties' : appLang === 'hi' ? '🛣️ सेल्स रूट और रूट पार्टियां' : '🛣️ સેલ્સ રૂટ & રૂટ પાર્ટીઓ'}</h3>
+              <p class="text-[10px] font-semibold text-slate-500">${appLang === 'en' ? 'e.g. Create "Surat" route and add Surat parties so sales staff see only that route' : appLang === 'hi' ? 'जैसे "सूरत" रूट बनाएं और सूरत की पार्टियां जोड़ें ताकि सेल्स स्टाफ को उसी रूट की पार्टियां दिखें' : 'દા.ત. "સુરત" રૂટ બનાવો અને સુરતની પાર્ટીઓ ઉમેરો જેથી સેલ્સ સ્ટાફને તે જ રૂટની પાર્ટીઓ દેખાય'}</p>
+            </div>
+            <div class="flex gap-1.5">
+              <button type="button" onclick="openAddSalesRouteModal()" class="text-[11px] font-extrabold bg-emerald-600 text-white px-2.5 py-1.5 rounded-xl shadow-sm">+ ${appLang === 'en' ? 'Route' : appLang === 'hi' ? 'रूट' : 'રૂટ'}</button>
+              <button type="button" onclick="openAddSalesPartyModal()" class="text-[11px] font-extrabold bg-blue-600 text-white px-2.5 py-1.5 rounded-xl shadow-sm">+ ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}</button>
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            ${(db.salesRoutes || []).map(rt => {
+              const pts = (db.salesParties || []).filter(pt => pt.routeId === rt.id);
+              return `
+                <div class="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs">
+                  <div class="flex items-center justify-between font-extrabold text-slate-900">
+                    <span>🛣️ ${escapeHtml(dispName(rt.name))}</span>
+                    <span class="text-[10px] bg-white px-2 py-0.5 rounded-lg border border-emerald-200 text-emerald-800">${pts.length} ${appLang === 'en' ? 'Parties' : appLang === 'hi' ? 'पार्टियां' : 'પાર્ટી'}</span>
+                  </div>
+                  ${pts.length > 0 ? `
+                    <div class="mt-1.5 flex flex-wrap gap-1">
+                      ${pts.map(pt => `<span class="text-[10px] font-bold bg-white px-2 py-0.5 rounded-md border border-slate-200 text-slate-700">🏢 ${escapeHtml(dispName(pt.name))}</span>`).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
         <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
           <h3 class="text-xs font-extrabold text-slate-800">${t('staffPermListTitle')} (${db.staffUsers.length})</h3>
           <p class="text-[11px] text-slate-500 mt-0.5">${t('staffPermListSub')}</p>
@@ -3576,6 +3668,40 @@
                   <button type="button" onclick="removeStaffUser('${u.id}')" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-300">
                     ${t('removeBtn')}
                   </button>
+                </div>
+                <div class="mt-2.5 pt-2.5 border-t border-slate-200/80 space-y-2">
+                  <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" onclick="toggleStaffSalesOnlyPerm('${u.id}')"
+                      class="py-2 px-2 rounded-xl text-[11px] font-extrabold border transition ${u.canSalesOnly ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-slate-50 text-emerald-900 border-emerald-200'}">
+                      ${u.canSalesOnly
+                        ? (appLang === 'en' ? '📈 Sales & Cash: ON' : appLang === 'hi' ? '📈 सेल्स और कैश: चालू' : '📈 સેલ્સ & કેશ: ચાલુ')
+                        : (appLang === 'en' ? '📈 Sales & Cash: OFF' : appLang === 'hi' ? '📈 सेल्स और कैश: बंद' : '📈 સેલ્સ & કેશ: બંધ')
+                      }
+                    </button>
+                    <button type="button" onclick="toggleStaffAccountPerm('${u.id}')"
+                      class="py-2 px-2 rounded-xl text-[11px] font-extrabold border transition ${(u.canFullAccount || u.canAccount) ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-slate-50 text-indigo-900 border-indigo-200'}">
+                      ${(u.canFullAccount || u.canAccount)
+                        ? (appLang === 'en' ? '📒 Full Accounts: ON' : appLang === 'hi' ? '📒 फुल अकाउंट: चालू' : '📒 ફુલ એકાઉન્ટ: ચાલુ')
+                        : (appLang === 'en' ? '📒 Full Accounts: OFF' : appLang === 'hi' ? '📒 फुल अकाउंट: बंद' : '📒 ફુલ એકાઉન્ટ: બંધ')
+                      }
+                    </button>
+                  </div>
+                  ${(db.salesRoutes && db.salesRoutes.length > 0) ? `
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-2">
+                      <div class="text-[10px] font-extrabold text-slate-600 mb-1">${appLang === 'en' ? '🛣️ Assigned Route(s):' : appLang === 'hi' ? '🛣️ असाइन रूट:' : '🛣️ ફાળવેલ રૂટ:'}</div>
+                      <div class="flex flex-wrap gap-1">
+                        ${db.salesRoutes.map(rt => {
+                          const hasRt = Array.isArray(u.assignedRouteIds) && u.assignedRouteIds.includes(rt.id);
+                          return `
+                            <button type="button" onclick="toggleStaffAssignedRoute('${u.id}', '${rt.id}')"
+                              class="text-[10px] font-extrabold px-2.5 py-1 rounded-lg border transition ${hasRt ? 'bg-blue-600 text-white border-blue-700' : 'bg-white text-slate-700 border-slate-300'}">
+                              ${escapeHtml(dispName(rt.name))}${hasRt ? ' ✓' : ''}
+                            </button>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
                 </div>
               </div>
             `;
@@ -4492,6 +4618,833 @@
       await cloudAutoPush();
       renderCurrentView();
       showToast('✅');
+    }
+
+
+
+    async function toggleStaffSalesOnlyPerm(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const u = db.staffUsers.find(x => x.id === staffId);
+      if (!u) return;
+      u.canSalesOnly = !u.canSalesOnly;
+      if (u.canSalesOnly) {
+        u.canFullAccount = false;
+        u.canAccount = false;
+        if (!Array.isArray(u.assignedRouteIds) || u.assignedRouteIds.length === 0) {
+          if (Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) {
+            u.assignedRouteIds = [db.salesRoutes[0].id];
+          } else {
+            u.assignedRouteIds = [];
+          }
+        }
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(u.canSalesOnly ? '📈 ✅' : '🔒 ❌');
+    }
+
+    async function toggleStaffAccountPerm(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const u = db.staffUsers.find(x => x.id === staffId);
+      if (!u) return;
+      const nextVal = !(u.canFullAccount === true || u.canAccount === true);
+      u.canFullAccount = nextVal;
+      u.canAccount = nextVal;
+      if (nextVal) {
+        u.canSalesOnly = false;
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(nextVal ? '📒 ✅' : '🔒 ❌');
+    }
+
+    async function toggleStaffAssignedRoute(staffId, routeId) {
+      if (!session || session.role !== 'admin') return;
+      const u = db.staffUsers.find(x => x.id === staffId);
+      if (!u) return;
+      if (!Array.isArray(u.assignedRouteIds)) u.assignedRouteIds = [];
+      if (u.assignedRouteIds.includes(routeId)) {
+        u.assignedRouteIds = u.assignedRouteIds.filter(id => id !== routeId);
+      } else {
+        u.assignedRouteIds.push(routeId);
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('🛣️ ✅');
+    }
+
+    function openAddSalesRouteModal() {
+      if (!session || session.role !== 'admin') return;
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-slate-900">🛣️ ${appLang === 'en' ? 'Add Sales Route' : appLang === 'hi' ? 'नया सेल्स रूट जोड़ें' : 'નવો સેલ્સ રૂટ બનાવો'}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Route Name (e.g. Surat) *' : appLang === 'hi' ? 'रूट का नाम (जैसे सूरत) *' : 'રૂટનું નામ (દા.ત. સુરત) *'}</label>
+        <input id="newRouteNameInp" type="text" placeholder="સુરત / Surat" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-3" />
+        <button type="button" onclick="saveNewSalesRoute()" class="w-full py-3 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm">${t('saveBtn')}</button>
+      `);
+    }
+
+    async function saveNewSalesRoute() {
+      if (!session || session.role !== 'admin') return;
+      const name = (document.getElementById('newRouteNameInp')?.value || '').trim();
+      if (!name) return showToast('!');
+      if (!Array.isArray(db.salesRoutes)) db.salesRoutes = [];
+      db.salesRoutes.push({ id: 'rt_' + Date.now(), name });
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
+    function openAddSalesPartyModal(preRouteId) {
+      if (!canUserAccessAccounts()) return;
+      if (!Array.isArray(db.salesRoutes) || db.salesRoutes.length === 0) {
+        return showToast(appLang === 'en' ? 'Create a route first' : appLang === 'hi' ? 'पहले रूट बनाएं' : 'પહેલા રૂટ બનાવો');
+      }
+      const selRt = preRouteId || db.salesRoutes[0].id;
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-slate-900">🏢 ${appLang === 'en' ? 'Add Route Party' : appLang === 'hi' ? 'रूट पार्टी जोड़ें' : 'રૂટ પાર્ટી ઉમેરો'}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Route *' : appLang === 'hi' ? 'रूट *' : 'રૂટ *'}</label>
+        <select id="newPartyRouteSel" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          ${db.salesRoutes.map(rt => `<option value="${rt.id}" ${rt.id === selRt ? 'selected' : ''}>${escapeHtml(dispName(rt.name))}</option>`).join('')}
+        </select>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party Name *' : appLang === 'hi' ? 'पार्टी का नाम *' : 'પાર્ટીનું નામ *'}</label>
+        <input id="newPartyNameInp" type="text" placeholder="..." class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-3" />
+
+        <button type="button" onclick="saveNewSalesParty()" class="w-full py-3 rounded-2xl bg-blue-600 text-white font-extrabold text-sm">${t('saveBtn')}</button>
+      `);
+    }
+
+    async function saveNewSalesParty() {
+      if (!canUserAccessAccounts()) return;
+      const routeId = document.getElementById('newPartyRouteSel')?.value;
+      const name = (document.getElementById('newPartyNameInp')?.value || '').trim();
+      if (!routeId || !name) return showToast('!');
+      if (!Array.isArray(db.salesParties)) db.salesParties = [];
+      db.salesParties.push({ id: 'prt_' + Date.now(), name, routeId });
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
+    function openPartySaleModal(partyId, routeId) {
+      if (!canUserAccessAccounts()) return;
+      const party = (db.salesParties || []).find(p => p.id === partyId);
+      const rt = (db.salesRoutes || []).find(r => r.id === (routeId || (party && party.routeId)));
+      const partyLabel = party ? dispName(party.name) : '';
+      const rtLabel = rt ? dispName(rt.name) : '';
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-emerald-800">📈 ${appLang === 'en' ? 'Sell Goods to Party' : appLang === 'hi' ? 'पार्टी को माल बेचें (सेल्स)' : 'પાર્ટીને માલ વેચાણ (સેલ)'}</h3>
+            <p class="text-xs font-bold text-slate-600">🏢 ${escapeHtml(partyLabel)} ${rtLabel ? '• 🛣️ ' + escapeHtml(rtLabel) : ''}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
+        <select id="partySaleProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
+        </select>
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')}</label>
+            <input id="partySaleBandhaInp" type="number" inputmode="numeric" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">${t('weightKgLbl')}</label>
+            <input id="partySaleWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+          </div>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+        <input id="partySaleAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2.5 px-3 rounded-xl border-2 border-emerald-400 text-base font-extrabold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
+        <input id="partySaleNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitPartySale('${party ? party.id : ''}', '${rt ? rt.id : ''}')" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function submitPartySale(partyId, routeId) {
+      if (!canUserAccessAccounts()) return;
+      const party = (db.salesParties || []).find(p => p.id === partyId);
+      const amount = Number(document.getElementById('partySaleAmtInp')?.value) || 0;
+      if (amount <= 0) return showToast('!');
+      const product = document.getElementById('partySaleProdSel')?.value || 'green';
+      const bandha = Number(document.getElementById('partySaleBandhaInp')?.value) || 0;
+      const weight = Number(document.getElementById('partySaleWeightInp')?.value) || 0;
+      const note = (document.getElementById('partySaleNoteInp')?.value || '').trim();
+
+      if (!db.accounts) db.accounts = { entries: [] };
+      db.accounts.entries.push({
+        id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        kind: 'sales',
+        partyId: party ? party.id : '',
+        routeId: routeId || (party ? party.routeId : ''),
+        partyName: party ? party.name : '',
+        product,
+        bandha,
+        weight,
+        paymentMode: 'credit',
+        amount,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note,
+        createdAt: Date.now(),
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
+    function openPartyCashInModal(partyId, routeId) {
+      if (!canUserAccessAccounts()) return;
+      const party = (db.salesParties || []).find(p => p.id === partyId);
+      const rt = (db.salesRoutes || []).find(r => r.id === (routeId || (party && party.routeId)));
+      const partyLabel = party ? dispName(party.name) : '';
+      const rtLabel = rt ? dispName(rt.name) : '';
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-amber-800">💵 ${appLang === 'en' ? 'Receive Cash from Party' : appLang === 'hi' ? 'पार्टी से कैश जमा लें' : 'પાર્ટી પાસેથી કેશ જમા લો'}</h3>
+            <p class="text-xs font-bold text-slate-600">🏢 ${escapeHtml(partyLabel)} ${rtLabel ? '• 🛣️ ' + escapeHtml(rtLabel) : ''}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+        <input id="partyCashAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 text-base font-extrabold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
+        <input id="partyCashNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitPartyCashIn('${party ? party.id : ''}', '${rt ? rt.id : ''}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-lg">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function submitPartyCashIn(partyId, routeId) {
+      if (!canUserAccessAccounts()) return;
+      const party = (db.salesParties || []).find(p => p.id === partyId);
+      const amount = Number(document.getElementById('partyCashAmtInp')?.value) || 0;
+      if (amount <= 0) return showToast('!');
+      const note = (document.getElementById('partyCashNoteInp')?.value || '').trim();
+
+      if (!db.accounts) db.accounts = { entries: [] };
+      db.accounts.entries.push({
+        id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        kind: 'cash',
+        dir: 'in',
+        partyId: party ? party.id : '',
+        routeId: routeId || (party ? party.routeId : ''),
+        partyName: party ? party.name : '',
+        product: 'green',
+        bandha: 0,
+        weight: 0,
+        amount,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note,
+        createdAt: Date.now(),
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
+    function getStockSummary() {
+      const byProd = {};
+      PRODUCTS.forEach(p => {
+        byProd[p.id] = {
+          product: p,
+          returnedBandha: 0,
+          returnedWeight: 0,
+          purchaseBandha: 0,
+          purchaseWeight: 0,
+          salesBandha: 0,
+          salesWeight: 0,
+          stockBandha: 0,
+          stockWeight: 0
+        };
+      });
+
+      // 1. Goods returned by workers automatically come into stock
+      db.transactions.forEach(tx => {
+        if (tx.type === 'return') {
+          const pid = byProd[tx.product] ? tx.product : 'green';
+          const b = Number(tx.bandha) || 0;
+          const w = Number(tx.weight) || 0;
+          byProd[pid].returnedBandha += b;
+          byProd[pid].returnedWeight = Math.round((byProd[pid].returnedWeight + w) * 1000) / 1000;
+        }
+      });
+
+      // 2. Purchase adds to stock; Sales deducts from stock
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      accEntries.forEach(e => {
+        const pid = byProd[e.product] ? e.product : 'green';
+        const b = Number(e.bandha) || 0;
+        const w = Number(e.weight) || 0;
+        if (e.kind === 'purchase') {
+          byProd[pid].purchaseBandha += b;
+          byProd[pid].purchaseWeight = Math.round((byProd[pid].purchaseWeight + w) * 1000) / 1000;
+        } else if (e.kind === 'sales') {
+          byProd[pid].salesBandha += b;
+          byProd[pid].salesWeight = Math.round((byProd[pid].salesWeight + w) * 1000) / 1000;
+        }
+      });
+
+      let totalBandha = 0;
+      let totalWeight = 0;
+      PRODUCTS.forEach(p => {
+        const st = byProd[p.id];
+        st.stockBandha = (st.returnedBandha + st.purchaseBandha) - st.salesBandha;
+        st.stockWeight = Math.round(((st.returnedWeight + st.purchaseWeight) - st.salesWeight) * 1000) / 1000;
+        totalBandha += st.stockBandha;
+        totalWeight = Math.round((totalWeight + st.stockWeight) * 1000) / 1000;
+      });
+
+      return { byProd, totalBandha, totalWeight };
+    }
+
+    function getCashBankSummary() {
+      let cashIn = 0, cashOut = 0, bankIn = 0, bankOut = 0;
+      let purchaseAmt = 0, salesAmt = 0, journalCount = 0;
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      accEntries.forEach(e => {
+        const amt = Number(e.amount) || 0;
+        if (e.kind === 'purchase') {
+          purchaseAmt += amt;
+          if (e.paymentMode === 'cash') cashOut += amt;
+          else if (e.paymentMode === 'bank') bankOut += amt;
+        } else if (e.kind === 'sales') {
+          salesAmt += amt;
+          if (e.paymentMode === 'cash') cashIn += amt;
+          else if (e.paymentMode === 'bank') bankIn += amt;
+        } else if (e.kind === 'cash') {
+          if (e.dir === 'in') cashIn += amt;
+          else cashOut += amt;
+        } else if (e.kind === 'bank') {
+          if (e.dir === 'in') bankIn += amt;
+          else bankOut += amt;
+        } else if (e.kind === 'journal') {
+          journalCount += 1;
+        }
+      });
+
+      return {
+        cashBalance: Math.round((cashIn - cashOut) * 100) / 100,
+        cashIn: Math.round(cashIn * 100) / 100,
+        cashOut: Math.round(cashOut * 100) / 100,
+        bankBalance: Math.round((bankIn - bankOut) * 100) / 100,
+        bankIn: Math.round(bankIn * 100) / 100,
+        bankOut: Math.round(bankOut * 100) / 100,
+        purchaseAmt: Math.round(purchaseAmt * 100) / 100,
+        salesAmt: Math.round(salesAmt * 100) / 100,
+        journalCount
+      };
+    }
+
+    let activeAccountSubTab = 'stock';
+    let selectedSalesRouteId = '';
+
+    function renderAccountsTab(container) {
+      if (!canUserAccessAccounts()) {
+        renderDashboard(container);
+        return;
+      }
+
+      // Dedicated Route-Wise Sales & Cash-In view for sales-only staff
+      if (canUserAccessSalesOnly()) {
+        const stfRec = getCurrentStaffRecord();
+        const allowedRouteIds = Array.isArray(stfRec && stfRec.assignedRouteIds) ? stfRec.assignedRouteIds : [];
+        const myRoutes = (db.salesRoutes || []).filter(r => allowedRouteIds.includes(r.id));
+
+        if (!selectedSalesRouteId || !myRoutes.some(r => r.id === selectedSalesRouteId)) {
+          selectedSalesRouteId = myRoutes.length > 0 ? myRoutes[0].id : '';
+        }
+
+        const activeRoute = myRoutes.find(r => r.id === selectedSalesRouteId) || null;
+        const routeParties = activeRoute
+          ? (db.salesParties || []).filter(pt => pt.routeId === activeRoute.id)
+          : [];
+
+        const cb = getCashBankSummary();
+        const mySalesCashEntries = ((db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [])
+          .filter(e => (!activeRoute || !e.routeId || e.routeId === activeRoute.id) && (e.kind === 'sales' || (e.kind === 'cash' && e.dir === 'in')))
+          .slice()
+          .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+        container.innerHTML = `
+          <div class="bg-gradient-to-br from-emerald-950 via-teal-900 to-slate-900 text-white rounded-3xl p-4 shadow-xl border border-emerald-600/50 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-extrabold">📈 ${appLang === 'en' ? 'Route Sales & Cash Collection' : appLang === 'hi' ? 'रूट सेल्स और कैश जमा' : 'રૂટ સેલ્સ & કેશ જમા'}</h2>
+                <p class="text-[11px] text-emerald-200 mt-0.5">${activeRoute ? '🛣️ ' + escapeHtml(dispName(activeRoute.name)) : (appLang === 'en' ? 'No route assigned yet' : appLang === 'hi' ? 'कोई रूट असाइन नहीं है' : 'કોઈ રૂટ ફાળવેલ નથી')}</p>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] text-amber-200 font-bold">${appLang === 'en' ? 'Cash Balance' : appLang === 'hi' ? 'कैश बैलेंस' : 'કેશ બેલેન્સ'}</div>
+                <div class="text-base font-extrabold text-amber-300">${fmtRs(cb.cashBalance)}</div>
+              </div>
+            </div>
+
+            ${myRoutes.length > 1 ? `
+              <div class="flex gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                ${myRoutes.map(r => `
+                  <button type="button" onclick="selectedSalesRouteId='${r.id}'; renderCurrentView();"
+                    class="shrink-0 text-xs font-extrabold px-3 py-1.5 rounded-xl border ${selectedSalesRouteId === r.id ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-white/10 text-white border-white/20'}">
+                    🛣️ ${escapeHtml(dispName(r.name))}
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-extrabold text-slate-900">🏢 ${activeRoute ? escapeHtml(dispName(activeRoute.name)) : ''} ${appLang === 'en' ? 'Route Parties' : appLang === 'hi' ? 'रूट पार्टियां' : 'રૂટ પાર્ટીઓ'} (${routeParties.length})</h3>
+            </div>
+
+            ${routeParties.length === 0 ? `
+              <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 text-center text-xs font-bold text-slate-500">
+                ${appLang === 'en' ? 'No parties added for this route yet.' : appLang === 'hi' ? 'इस रूट में अभी कोई पार्टी नहीं जोड़ी गई है।' : 'આ રૂટમાં હજુ કોઈ પાર્ટી ઉમેરાઈ નથી.'}
+              </div>
+            ` : `
+              <div class="space-y-2">
+                ${routeParties.map(pt => `
+                  <div class="rounded-2xl p-3 border border-slate-200 bg-slate-50/80 space-y-2">
+                    <div class="text-xs font-extrabold text-slate-900">🏢 ${escapeHtml(dispName(pt.name))}</div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <button type="button" onclick="openPartySaleModal('${pt.id}', '${activeRoute ? activeRoute.id : ''}')"
+                        class="py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+                        📈 ${appLang === 'en' ? 'Sell Goods' : appLang === 'hi' ? 'माल बेचें' : 'માલ સેલ કરો'}
+                      </button>
+                      <button type="button" onclick="openPartyCashInModal('${pt.id}', '${activeRoute ? activeRoute.id : ''}')"
+                        class="py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-sm">
+                        💵 ${appLang === 'en' ? 'Cash In' : appLang === 'hi' ? 'कैश जमा लें' : 'કેશ જમા લો'}
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
+          <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2">
+            <h3 class="text-xs font-extrabold text-slate-800">🧾 ${appLang === 'en' ? 'Sales & Cash Entries' : appLang === 'hi' ? 'सेल्स और कैश एंट्री' : 'સેલ્સ & કેશ એન્ટ્રી'} (${mySalesCashEntries.length})</h3>
+            ${mySalesCashEntries.length === 0 ? `
+              <p class="text-xs text-slate-400 text-center py-3">—</p>
+            ` : `
+              <div class="space-y-2">
+                ${mySalesCashEntries.map(e => {
+                  const isSale = e.kind === 'sales';
+                  return `
+                    <div class="rounded-2xl p-2.5 border border-slate-200 bg-slate-50/70 text-xs flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-extrabold text-slate-900 truncate">
+                          ${isSale ? '📈' : '💵'} ${escapeHtml(dispName(e.partyName || ''))}
+                        </div>
+                        <div class="text-[10px] text-slate-500 font-semibold">${formatDisplayDate(e.date)} ${e.bandha > 0 ? '• ' + fmtNum(e.bandha) + ' ' + t('bandha') : ''} ${e.weight > 0 ? '• ' + fmtNum(e.weight) + ' kg' : ''}</div>
+                      </div>
+                      <div class="text-sm font-extrabold ${isSale ? 'text-emerald-700' : 'text-amber-700'} shrink-0">${fmtRs(e.amount)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+        return;
+      }
+
+      const stk = getStockSummary();
+      const cb = getCashBankSummary();
+      const accEntries = ((db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [])
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+      const labels = {
+        gu: {
+          title: '📒 એકાઉન્ટિંગ & સ્ટોક',
+          sub: 'પરવાનગી પ્રાપ્ત ખાતાઓ માટે • રિટર્ન માલ સીધો સ્ટોકમાં જમા',
+          sales: '📈 સેલ્સ',
+          purchase: '🛒 પરચેઝ',
+          cash: '💵 કેશ',
+          bank: '🏦 બેંક',
+          journal: '🧾 જનરલ વાઉચર',
+          stock: '📦 સ્ટોક',
+          allVouchers: '📋 બધા વાઉચર',
+          retFromWorkers: 'બહેનો પાસેથી પરત:',
+          purLbl: 'પરચેઝ:',
+          slsLbl: 'સેલ્સ:',
+          curStock: 'હાલ સ્ટોક',
+          cashBal: '💵 કેશ બેલેન્સ',
+          bankBal: '🏦 બેંક બેલેન્સ',
+          totSales: '📈 કુલ સેલ્સ',
+          totPurchase: '🛒 કુલ પરચેઝ',
+          noVouchers: 'હજુ કોઈ એકાઉન્ટ વાઉચર નથી.'
+        },
+        hi: {
+          title: '📒 अकाउंटिंग और स्टॉक',
+          sub: 'अनुमत खातों के लिए • वापस माल सीधा स्टॉक में जमा',
+          sales: '📈 सेल्स',
+          purchase: '🛒 परचेज़',
+          cash: '💵 कैश',
+          bank: '🏦 बैंक',
+          journal: '🧾 जर्नल वाउचर',
+          stock: '📦 स्टॉक',
+          allVouchers: '📋 सभी वाउचर',
+          retFromWorkers: 'बहनों से वापस:',
+          purLbl: 'परचेज़:',
+          slsLbl: 'सेल्स:',
+          curStock: 'अभी स्टॉक',
+          cashBal: '💵 कैश बैलेंस',
+          bankBal: '🏦 बैंक बैलेंस',
+          totSales: '📈 कुल सेल्स',
+          totPurchase: '🛒 कुल परचेज़',
+          noVouchers: 'अभी कोई अकाउंट वाउचर नहीं है।'
+        },
+        en: {
+          title: '📒 Accounting & Stock',
+          sub: 'Authorized access only • Returned goods auto-add to stock',
+          sales: '📈 Sales',
+          purchase: '🛒 Purchase',
+          cash: '💵 Cash',
+          bank: '🏦 Bank',
+          journal: '🧾 Journal',
+          stock: '📦 Stock',
+          allVouchers: '📋 All Vouchers',
+          retFromWorkers: 'Returned:',
+          purLbl: 'Purchase:',
+          slsLbl: 'Sales:',
+          curStock: 'In Stock',
+          cashBal: '💵 Cash Balance',
+          bankBal: '🏦 Bank Balance',
+          totSales: '📈 Total Sales',
+          totPurchase: '🛒 Total Purchase',
+          noVouchers: 'No accounting vouchers yet.'
+        }
+      }[appLang] || {
+        title: '📒 એકાઉન્ટિંગ & સ્ટોક',
+        sub: 'રિટર્ન માલ સીધો સ્ટોકમાં જમા',
+        sales: '📈 સેલ્સ',
+        purchase: '🛒 પરચેઝ',
+        cash: '💵 કેશ',
+        bank: '🏦 બેંક',
+        journal: '🧾 જનરલ વાઉચર',
+        stock: '📦 સ્ટોક',
+        allVouchers: '📋 બધા વાઉચર',
+        retFromWorkers: 'પરત:',
+        purLbl: 'પરચેઝ:',
+        slsLbl: 'સેલ્સ:',
+        curStock: 'સ્ટોક',
+        cashBal: '💵 કેશ',
+        bankBal: '🏦 બેંક',
+        totSales: '📈 સેલ્સ',
+        totPurchase: '🛒 પરચેઝ',
+        noVouchers: '—'
+      };
+
+      const quickActions = [
+        { kind: 'sales', label: labels.sales, cls: 'bg-emerald-600 text-white' },
+        { kind: 'purchase', label: labels.purchase, cls: 'bg-blue-600 text-white' },
+        { kind: 'cash', label: labels.cash, cls: 'bg-amber-500 text-slate-950' },
+        { kind: 'bank', label: labels.bank, cls: 'bg-indigo-600 text-white' },
+        { kind: 'journal', label: labels.journal, cls: 'bg-purple-600 text-white' }
+      ];
+
+      const viewPills = [
+        { id: 'stock', label: labels.stock },
+        { id: 'all', label: labels.allVouchers },
+        { id: 'sales', label: labels.sales },
+        { id: 'purchase', label: labels.purchase },
+        { id: 'cash', label: labels.cash },
+        { id: 'bank', label: labels.bank },
+        { id: 'journal', label: labels.journal }
+      ];
+
+      const filteredEntries = activeAccountSubTab === 'all' || activeAccountSubTab === 'stock'
+        ? accEntries
+        : accEntries.filter(e => e.kind === activeAccountSubTab);
+
+      container.innerHTML = `
+        <div class="bg-gradient-to-br from-slate-950 via-indigo-950 to-blue-950 text-white rounded-3xl p-4 shadow-xl border border-indigo-700 space-y-3">
+          <div>
+            <h2 class="text-base font-extrabold">${labels.title}</h2>
+            <p class="text-[11px] text-indigo-200 mt-0.5">${labels.sub}</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
+              <div class="text-[10px] text-amber-200 font-bold">${labels.cashBal}</div>
+              <div class="text-base font-extrabold text-amber-300 mt-0.5">${fmtRs(cb.cashBalance)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
+              <div class="text-[10px] text-indigo-200 font-bold">${labels.bankBal}</div>
+              <div class="text-base font-extrabold text-indigo-200 mt-0.5">${fmtRs(cb.bankBalance)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
+              <div class="text-[10px] text-emerald-200 font-bold">${labels.totSales}</div>
+              <div class="text-sm font-extrabold text-emerald-300 mt-0.5">${fmtRs(cb.salesAmt)}</div>
+            </div>
+            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
+              <div class="text-[10px] text-blue-200 font-bold">${labels.totPurchase}</div>
+              <div class="text-sm font-extrabold text-blue-200 mt-0.5">${fmtRs(cb.purchaseAmt)}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 pt-1">
+            ${quickActions.map(qa => `
+              <button type="button" onclick="openAccountEntryModal('${qa.kind}')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition ${qa.cls}">
+                + ${qa.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+          ${viewPills.map(vp => `
+            <button type="button" onclick="activeAccountSubTab='${vp.id}'; renderCurrentView();"
+              class="shrink-0 text-[11px] font-extrabold px-3 py-1.5 rounded-xl border transition ${activeAccountSubTab === vp.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">
+              ${vp.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-extrabold text-slate-900">${labels.stock} (${fmtNum(stk.totalBandha)} ${t('bandha')} • ${fmtNum(stk.totalWeight)} kg)</h3>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${PRODUCTS.map(p => {
+              const s = stk.byProd[p.id];
+              return `
+                <div class="${p.cardBg} border-2 rounded-2xl p-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold ${p.textCol}">${p.short}</span>
+                    <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/85 ${p.textCol}">${labels.curStock}</span>
+                  </div>
+                  <div class="mt-1">
+                    <span class="text-lg font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)}</span>
+                    <span class="text-[10px] font-bold ${p.textCol}"> ${t('bandha')}</span>
+                    <span class="text-[11px] font-bold ${p.textCol} ml-1">(${fmtNum(s.stockWeight)} kg)</span>
+                  </div>
+                  <div class="text-[10px] font-semibold text-slate-700 mt-1 space-y-0.5">
+                    <div>${labels.retFromWorkers} <b>${fmtNum(s.returnedBandha)}</b> (${fmtNum(s.returnedWeight)}kg)</div>
+                    <div>${labels.purLbl} <b>${fmtNum(s.purchaseBandha)}</b> | ${labels.slsLbl} <b>${fmtNum(s.salesBandha)}</b></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2">
+          <h3 class="text-xs font-extrabold text-slate-800">${labels.allVouchers} (${filteredEntries.length})</h3>
+          ${filteredEntries.length === 0 ? `
+            <p class="text-xs text-slate-400 text-center py-4">${labels.noVouchers}</p>
+          ` : `
+            <div class="space-y-2">
+              ${filteredEntries.map(e => {
+                const kindBadge = {
+                  sales: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-600 text-white">${labels.sales}</span>`,
+                  purchase: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-blue-600 text-white">${labels.purchase}</span>`,
+                  cash: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950">${labels.cash} (${e.dir === 'in' ? '+' : '-'})</span>`,
+                  bank: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-indigo-600 text-white">${labels.bank} (${e.dir === 'in' ? '+' : '-'})</span>`,
+                  journal: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-purple-600 text-white">${labels.journal}</span>`
+                }[e.kind] || '';
+                const prodObj = getProduct(e.product);
+                return `
+                  <div class="rounded-2xl p-2.5 border border-slate-200 bg-slate-50/70 text-xs space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        ${kindBadge}
+                        ${(e.kind === 'sales' || e.kind === 'purchase') ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${prodObj.badgeBg}">${prodObj.short}</span>` : ''}
+                      </div>
+                      <span class="text-[10px] font-bold text-slate-500">${formatDisplayDate(e.date)}</span>
+                    </div>
+                    <div class="flex items-center justify-between font-bold text-slate-900">
+                      <span class="truncate">${escapeHtml(dispName(e.partyName || e.debitHead || ''))}</span>
+                      <span class="text-sm font-extrabold text-indigo-800 shrink-0">${fmtRs(e.amount)}</span>
+                    </div>
+                    ${(Number(e.bandha) > 0 || Number(e.weight) > 0) ? `
+                      <div class="text-[11px] font-semibold text-slate-600">${fmtNum(e.bandha)} ${t('bandha')} • ${fmtNum(e.weight)} kg</div>
+                    ` : ''}
+                    ${(e.kind === 'journal' && (e.debitHead || e.creditHead)) ? `
+                      <div class="text-[11px] font-semibold text-purple-900">Dr: ${escapeHtml(dispName(e.debitHead))} → Cr: ${escapeHtml(dispName(e.creditHead))}</div>
+                    ` : ''}
+                    ${e.note ? `<div class="text-[10px] text-slate-600">📝 ${escapeHtml(dispName(e.note))}</div>` : ''}
+                    ${(session && session.role === 'admin') ? `
+                      <div class="pt-1 flex justify-end">
+                        <button type="button" onclick="deleteAccountEntry('${e.id}')" class="text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-lg">🗑️ ${t('confirmDelBtn')}</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function openAccountEntryModal(kind) {
+      if (!canUserAccessAccounts()) return;
+      const isGoods = kind === 'sales' || kind === 'purchase';
+      const isCashOrBank = kind === 'cash' || kind === 'bank';
+      const isJournal = kind === 'journal';
+
+      const mTitle = {
+        sales: appLang === 'en' ? '📈 Sales Entry' : appLang === 'hi' ? '📈 सेल्स एंट्री' : '📈 સેલ્સ એન્ટ્રી',
+        purchase: appLang === 'en' ? '🛒 Purchase Entry' : appLang === 'hi' ? '🛒 परचेज़ एंट्री' : '🛒 પરચેઝ એન્ટ્રી',
+        cash: appLang === 'en' ? '💵 Cash Voucher' : appLang === 'hi' ? '💵 कैश वाउचर' : '💵 કેશ વાઉચર',
+        bank: appLang === 'en' ? '🏦 Bank Voucher' : appLang === 'hi' ? '🏦 बैंक वाउचर' : '🏦 બેંક વાઉચર',
+        journal: appLang === 'en' ? '🧾 Journal Voucher' : appLang === 'hi' ? '🧾 जर्नल वाउचर' : '🧾 જનરલ વાઉચર'
+      }[kind] || kind;
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <h3 class="text-base font-extrabold text-slate-900">${mTitle}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        ${isJournal ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">Debit (Dr)</label>
+          <input id="accDebitInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
+          <label class="block text-xs font-bold text-slate-700 mb-1">Credit (Cr)</label>
+          <input id="accCreditInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
+        ` : `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party / Account Name *' : appLang === 'hi' ? 'पार्टी / खाता नाम *' : 'પાર્ટી / ખાતાનું નામ *'}</label>
+          <input id="accPartyInp" type="text" placeholder="..." class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
+        `}
+
+        ${isGoods ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
+          <select id="accProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
+          </select>
+          <div class="grid grid-cols-2 gap-2 mb-2.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')}</label>
+              <input id="accBandhaInp" type="number" inputmode="numeric" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">${t('weightKgLbl')}</label>
+              <input id="accWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            </div>
+          </div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+          <select id="accPayModeSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="credit">${appLang === 'en' ? 'Credit (Udhar)' : appLang === 'hi' ? 'उधार (Credit)' : 'ઉધાર (Credit)'}</option>
+            <option value="cash">${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}</option>
+            <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
+          </select>
+        ` : ''}
+
+        ${isCashOrBank ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Type' : appLang === 'hi' ? 'प्रकार' : 'પ્રકાર'}</label>
+          <select id="accDirSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="in">${appLang === 'en' ? 'Receipt (+ In)' : appLang === 'hi' ? 'जमा (+ In)' : 'જમા (+ In)'}</option>
+            <option value="out">${appLang === 'en' ? 'Payment (- Out)' : appLang === 'hi' ? 'भुगतान (- Out)' : 'ચૂકવણી (- Out)'}</option>
+          </select>
+        ` : ''}
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+        <input id="accAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-2.5" />
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">${t('dateField')}</label>
+            <input id="accDateInp" type="date" value="${getTodayISO()}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">${t('timeField')}</label>
+            <input id="accTimeInp" type="time" value="${getNowTime24()}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+        </div>
+
+        <input id="accNoteInp" type="text" placeholder="${escapeHtml(t('notePh'))}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitAccountEntry('${kind}')" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow-lg">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function submitAccountEntry(kind) {
+      if (!canUserAccessAccounts()) return;
+      const amount = Number(document.getElementById('accAmtInp')?.value) || 0;
+      if (amount <= 0) return showToast('!');
+
+      if (!db.accounts) db.accounts = { entries: [] };
+      const partyName = (document.getElementById('accPartyInp')?.value || '').trim();
+      const debitHead = (document.getElementById('accDebitInp')?.value || '').trim();
+      const creditHead = (document.getElementById('accCreditInp')?.value || '').trim();
+      const product = document.getElementById('accProdSel')?.value || 'green';
+      const bandha = Number(document.getElementById('accBandhaInp')?.value) || 0;
+      const weight = Number(document.getElementById('accWeightInp')?.value) || 0;
+      const paymentMode = document.getElementById('accPayModeSel')?.value || 'credit';
+      const dir = document.getElementById('accDirSel')?.value || 'in';
+      const date = document.getElementById('accDateInp')?.value || getTodayISO();
+      const time = document.getElementById('accTimeInp')?.value || getNowTime24();
+      const note = (document.getElementById('accNoteInp')?.value || '').trim();
+
+      db.accounts.entries.push({
+        id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        kind,
+        partyName: partyName || (kind === 'journal' ? `${debitHead} / ${creditHead}` : ''),
+        debitHead,
+        creditHead,
+        product,
+        bandha,
+        weight,
+        paymentMode,
+        dir,
+        amount,
+        date,
+        time,
+        note,
+        createdAt: Date.now(),
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
+    async function deleteAccountEntry(entryId) {
+      if (!session || session.role !== 'admin') return;
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
+      db.accounts.entries = db.accounts.entries.filter(e => e.id !== entryId);
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('🗑️');
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
