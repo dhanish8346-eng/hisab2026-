@@ -1462,7 +1462,12 @@
             societies: Array.isArray(parsed.societies) ? parsed.societies : [],
             workers: Array.isArray(parsed.workers) ? parsed.workers : [],
             transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-            staffUsers: Array.isArray(parsed.staffUsers) ? parsed.staffUsers : []
+            staffUsers: Array.isArray(parsed.staffUsers) ? parsed.staffUsers : [],
+            accounts: (parsed.accounts && Array.isArray(parsed.accounts.entries)) ? { entries: parsed.accounts.entries } : { entries: [] },
+            salesRoutes: Array.isArray(parsed.salesRoutes) ? parsed.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }],
+            salesParties: Array.isArray(parsed.salesParties) ? parsed.salesParties : [],
+            partners: Array.isArray(parsed.partners) ? parsed.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }],
+            bankAccounts: Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts : []
           };
           return true;
         }
@@ -1498,11 +1503,13 @@
         workers: Array.isArray(remote.workers) ? remote.workers : [],
         transactions: Array.isArray(remote.transactions) ? remote.transactions : [],
         staffUsers: Array.isArray(remote.staffUsers) ? remote.staffUsers : [],
-        accounts: (remote.accounts && Array.isArray(remote.accounts.entries)) ? { entries: remote.accounts.entries } : (db.accounts || { entries: [] }),
-        salesRoutes: Array.isArray(remote.salesRoutes) ? remote.salesRoutes : (db.salesRoutes || []),
-        salesParties: Array.isArray(remote.salesParties) ? remote.salesParties : (db.salesParties || []),
-        partners: Array.isArray(remote.partners) ? remote.partners : (Array.isArray(db.partners) ? db.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }]),
-        bankAccounts: Array.isArray(remote.bankAccounts) ? remote.bankAccounts : (Array.isArray(db.bankAccounts) ? db.bankAccounts : [])
+        accounts: (remote.accounts && Array.isArray(remote.accounts.entries) && remote.accounts.entries.length > 0)
+          ? { entries: remote.accounts.entries }
+          : ((db.accounts && Array.isArray(db.accounts.entries) && db.accounts.entries.length > 0) ? db.accounts : (remote.accounts && Array.isArray(remote.accounts.entries) ? { entries: remote.accounts.entries } : { entries: [] })),
+        salesRoutes: (Array.isArray(remote.salesRoutes) && remote.salesRoutes.length > 0) ? remote.salesRoutes : ((Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) ? db.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }]),
+        salesParties: (Array.isArray(remote.salesParties) && remote.salesParties.length > 0) ? remote.salesParties : ((Array.isArray(db.salesParties) && db.salesParties.length > 0) ? db.salesParties : []),
+        partners: (Array.isArray(remote.partners) && remote.partners.length > 0) ? remote.partners : ((Array.isArray(db.partners) && db.partners.length > 0) ? db.partners : []),
+        bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : [])
       };
 
       if (selectedWorkerId && !db.workers.some(w => w.id === selectedWorkerId)) {
@@ -3878,7 +3885,12 @@
               rates: { green: 125, red: 125, redeagle: 140, blue: 125, ...(imported.rates || {}) },
               societies: imported.societies || [], workers: imported.workers || [],
               transactions: imported.transactions || imported.txs || [],
-              staffUsers: imported.staffUsers || db.staffUsers || []
+              staffUsers: imported.staffUsers || db.staffUsers || [],
+              accounts: (imported.accounts && Array.isArray(imported.accounts.entries)) ? imported.accounts : (db.accounts || { entries: [] }),
+              salesRoutes: Array.isArray(imported.salesRoutes) ? imported.salesRoutes : (db.salesRoutes || []),
+              salesParties: Array.isArray(imported.salesParties) ? imported.salesParties : (db.salesParties || []),
+              partners: Array.isArray(imported.partners) ? imported.partners : (db.partners || []),
+              bankAccounts: Array.isArray(imported.bankAccounts) ? imported.bankAccounts : (db.bankAccounts || [])
             };
             await cloudAutoPush();
             renderCurrentView();
