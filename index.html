@@ -7021,7 +7021,7 @@
                 <div class="flex items-center gap-2 min-w-0">
                   <button type="button" onclick="openMovePartyPositionModal('${pt.id}', '${chkRt.id}')"
                     class="shrink-0 w-6 h-6 rounded-lg bg-blue-600 text-white text-[11px] font-extrabold flex items-center justify-center">${pt.seq}</button>
-                  <div class="min-w-0">
+                  <div class="min-w-0 flex-1 cursor-pointer" onclick="openPartySaleModal('${pt.id}', '${chkRt.id}')">
                     <div class="font-extrabold text-slate-900 truncate flex items-center gap-1">
                       <span>🏢 ${escapeHtml(dispName(pt.name))}</span>
                       ${st === 'no_goods' ? `<span class="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-extrabold">❌ ${appLang === 'en' ? 'No Goods' : appLang === 'hi' ? 'माल नहीं लिया' : 'માલ નથી લીધો'}</span>` : ''}
@@ -7030,8 +7030,12 @@
                   </div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                  <button type="button" onclick="openEditSalesPartyModal('${pt.id}')"
-                    class="px-1.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[10px] font-extrabold">✏️</button>
+                  <button type="button" onclick="openPartySaleModal('${pt.id}', '${chkRt.id}')"
+                    class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shadow-sm"
+                    title="${appLang === 'en' ? 'Sale' : appLang === 'hi' ? 'सेल' : 'સેલ'}">S</button>
+                  <button type="button" onclick="openPartyCashInModal('${pt.id}', '${chkRt.id}')"
+                    class="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-extrabold shadow-sm"
+                    title="${appLang === 'en' ? 'Cash / Collection' : appLang === 'hi' ? 'कैश / जमा' : 'કેશ / જમા'}">C</button>
                   <button type="button" onclick="setDayRoutePartyStatus('${daySalesCheckDate}', '${pt.id}', 'took')"
                     class="px-2 py-1 rounded-lg border text-[10px] font-extrabold ${st === 'took' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300'}">🟢</button>
                   <button type="button" onclick="setDayRoutePartyStatus('${daySalesCheckDate}', '${pt.id}', 'no_goods')"
