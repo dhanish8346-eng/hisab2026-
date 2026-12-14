@@ -1380,7 +1380,7 @@
     let reportPreset = 'today';
     let reportFromDate = getTodayISO();
     let reportToDate = getTodayISO();
-    let reportSubView = 'all_sections';
+    let reportSubView = 'total_all';
 
     function normalizeCode(c) {
       return String(c || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -1848,11 +1848,17 @@
       return db.staffUsers.find(u => u.id === session.staffId || u.phone === session.phone) || null;
     }
 
+    function canUserReadOnlyAccounts() {
+      if (!session || session.role === 'admin') return false;
+      const stf = getCurrentStaffRecord();
+      return !!(stf && stf.status === 'approved' && stf.canPartnerReadOnly === true);
+    }
+
     function canUserAccessFullAccount() {
       if (!session) return false;
       if (session.role === 'admin') return true;
       const stf = getCurrentStaffRecord();
-      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true));
+      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true || stf.canPartnerReadOnly === true));
     }
 
     function canUserAccessSalesOnly() {
@@ -1860,7 +1866,7 @@
       if (session.role === 'admin') return false;
       const stf = getCurrentStaffRecord();
       if (!stf || stf.status !== 'approved') return false;
-      if (stf.canFullAccount === true || stf.canAccount === true) return false;
+      if (stf.canFullAccount === true || stf.canAccount === true || stf.canPartnerReadOnly === true) return false;
       return stf.canSalesOnly === true;
     }
 
@@ -3094,6 +3100,11 @@
             </div>
           </div>
 
+          <button type="button" onclick="reportSubView='total_all'; renderCurrentView();"
+            class="w-full py-2.5 px-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white text-xs font-extrabold shadow flex items-center justify-center gap-1.5">
+            <span>🌐 ${appLang === 'en' ? 'Open Total Report (Sales • Purchase • Cash • Bank • Ledger)' : appLang === 'hi' ? 'टोटल रिपोर्ट देखें (सेल्स • परचेज़ • कैश • बैंक • लेती-देती)' : 'ટોટલ રિપોર્ટ જુઓ (સેલ્સ • પરચેઝ • કેશ • બેંક • લેતી-દેતી)'}</span>
+          </button>
+
           <div class="grid grid-cols-3 gap-1.5">
             <button type="button" onclick="shareReportWhatsApp()" class="py-2 px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-sm">
               📲 WhatsApp
@@ -3156,6 +3167,7 @@
             <span class="text-base font-extrabold text-rose-300">${fmtNum(rep.totals.shortageWeight)} kg</span>
           </div>
         </div>
+
 
         ${showSec('shortage') ? (() => {
           const shWorkers = rep.workersList.filter(w => (Number(w.shortageWeight) || 0) > 0).sort((a, b) => b.shortageWeight - a.shortageWeight);
@@ -3557,6 +3569,397 @@
       };
     }
 
+
+    let totalPopupKind = 'sales';
+    let totalPopupSubTab = 'party';
+
+    function openTotalAccountingPopup(kind, subTab) {
+      totalPopupKind = kind || 'sales';
+      const defaultSub = {
+        sales: 'party',
+        purchase: 'date',
+        cash: 'detail',
+        bank: 'bank',
+        party: 'party'
+      }[totalPopupKind] || 'party';
+      totalPopupSubTab = subTab || defaultSub;
+
+      const tr = buildTotalAllInOneReportData();
+      const inRange = (d) => {
+        if (reportPreset === 'all') return true;
+        const dt = d || '';
+        if (reportFromDate && dt < reportFromDate) return false;
+        if (reportToDate && dt > reportToDate) return false;
+        return true;
+      };
+
+      const rawAcc = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const periodAcc = rawAcc.filter(e => inRange(e.date)).slice().sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+      const titleMap = {
+        sales: appLang === 'en' ? '📈 Total Sales Report' : appLang === 'hi' ? '📈 कुल सेल्स रिपोर्ट' : '📈 કુલ સેલ્સ રિપોર્ટ',
+        purchase: appLang === 'en' ? '🛒 Total Purchase Report' : appLang === 'hi' ? '🛒 कुल परचेज़ रिपोर्ट' : '🛒 કુલ પરચેઝ રિપોર્ટ',
+        cash: appLang === 'en' ? '💵 Cash & Expense Report' : appLang === 'hi' ? '💵 कैश और खर्च रिपोर्ट' : '💵 કેશ & ખર્ચ / આવક-જાવક રિપોર્ટ',
+        bank: appLang === 'en' ? '🏦 Bank Ledger Report' : appLang === 'hi' ? '🏦 बैंक रिपोर्ट' : '🏦 બેંક હિસાબ રિપોર્ટ',
+        party: appLang === 'en' ? '📒 Party Leni-Deni Report' : appLang === 'hi' ? '📒 पार्टी लेती-देती रिपोर्ट' : '📒 પાર્ટી લેતી-દેતી રિપોર્ટ'
+      };
+
+      const subTabs = totalPopupKind === 'cash'
+        ? [
+            { id: 'detail', label: appLang === 'en' ? '💵 In / Out / Expense' : appLang === 'hi' ? '💵 आवक / जावक / खर्च' : '💵 આવક / જાવક / ખર્ચ' },
+            { id: 'date', label: appLang === 'en' ? '📅 Date-wise' : appLang === 'hi' ? '📅 तारीख वाइज़' : '📅 તારીખ વાઈઝ' },
+            { id: 'party', label: appLang === 'en' ? '🏢 Party-wise' : appLang === 'hi' ? '🏢 पार्टी वाइज़' : '🏢 પાર્ટી વાઈઝ' }
+          ]
+        : [
+            { id: 'party', label: appLang === 'en' ? '🏢 Party-wise' : appLang === 'hi' ? '🏢 पार्टी वाइज़' : '🏢 પાર્ટી વાઈઝ' },
+            { id: 'product', label: appLang === 'en' ? '🎨 Product-wise' : appLang === 'hi' ? '🎨 प्रोडक्ट वाइज़' : '🎨 પ્રોડક્ટ વાઈઝ' },
+            { id: 'date', label: appLang === 'en' ? '📅 Date-wise' : appLang === 'hi' ? '📅 तारीख वाइज़' : '📅 તારીખ વાઈઝ' },
+            { id: 'entries', label: appLang === 'en' ? '📋 All Entries' : appLang === 'hi' ? '📋 सभी एंट्री' : '📋 બધી એન્ટ્રી' }
+          ];
+
+      let headerStatsHtml = '';
+      if (totalPopupKind === 'sales') {
+        headerStatsHtml = `
+          <div class="grid grid-cols-3 gap-1.5 mb-3 text-center text-xs">
+            <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-emerald-900">${appLang === 'en' ? 'Total Sale' : appLang === 'hi' ? 'कुल सेल्स' : 'કુલ સેલ્સ'}</div>
+              <div class="text-sm font-extrabold text-emerald-700">${fmtRs(tr.salesAmt)}</div>
+            </div>
+            <div class="bg-blue-50 border border-blue-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-blue-900">${t('totalPendingBandha')}</div>
+              <div class="text-sm font-extrabold text-blue-700">${fmtNum(tr.salesBandha)} ${t('bandha')}</div>
+            </div>
+            <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-amber-950">${appLang === 'en' ? 'Party Due' : appLang === 'hi' ? 'पार्टी बाकी' : 'પાર્ટી બાકી'}</div>
+              <div class="text-sm font-extrabold text-amber-800">${fmtRs(tr.totalPartyDue)}</div>
+            </div>
+          </div>
+        `;
+      } else if (totalPopupKind === 'purchase') {
+        headerStatsHtml = `
+          <div class="grid grid-cols-3 gap-1.5 mb-3 text-center text-xs">
+            <div class="bg-blue-50 border border-blue-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-blue-900">${appLang === 'en' ? 'Total Purchase' : appLang === 'hi' ? 'कुल परचेज़' : 'કુલ પરચેઝ'}</div>
+              <div class="text-sm font-extrabold text-blue-700">${fmtRs(tr.purchaseAmt)}</div>
+            </div>
+            <div class="bg-indigo-50 border border-indigo-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-indigo-900">${t('bandha')}</div>
+              <div class="text-sm font-extrabold text-indigo-700">${fmtNum(tr.purchaseBandha)}</div>
+            </div>
+            <div class="bg-slate-100 border border-slate-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-slate-700">kg</div>
+              <div class="text-sm font-extrabold text-slate-900">${fmtNum(tr.purchaseWeight)} kg</div>
+            </div>
+          </div>
+        `;
+      } else if (totalPopupKind === 'cash') {
+        headerStatsHtml = `
+          <div class="grid grid-cols-3 gap-1.5 mb-3 text-center text-xs">
+            <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-emerald-900">${appLang === 'en' ? 'Cash In (From)' : appLang === 'hi' ? 'कैश आवक' : 'કેશ આવક (+)'}</div>
+              <div class="text-sm font-extrabold text-emerald-700">+${fmtRs(tr.cashIn)}</div>
+            </div>
+            <div class="bg-rose-50 border border-rose-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-rose-900">${appLang === 'en' ? 'Cash Out / Exp' : appLang === 'hi' ? 'कैश जावक / खर्च' : 'કેશ જાવક / ખર્ચ (-)'}</div>
+              <div class="text-sm font-extrabold text-rose-700">-${fmtRs(tr.cashOut)}</div>
+            </div>
+            <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-amber-950">${appLang === 'en' ? 'Net Cash' : appLang === 'hi' ? 'नेट कैश' : 'નેટ કેશ'}</div>
+              <div class="text-sm font-extrabold text-amber-900">${fmtRs(tr.cashNet)}</div>
+            </div>
+          </div>
+        `;
+      } else if (totalPopupKind === 'bank') {
+        headerStatsHtml = `
+          <div class="grid grid-cols-3 gap-1.5 mb-3 text-center text-xs">
+            <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-emerald-900">${appLang === 'en' ? 'Bank In' : appLang === 'hi' ? 'बैंक आवक' : 'બેંક આવક (+)'}</div>
+              <div class="text-sm font-extrabold text-emerald-700">+${fmtRs(tr.bankIn)}</div>
+            </div>
+            <div class="bg-rose-50 border border-rose-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-rose-900">${appLang === 'en' ? 'Bank Out' : appLang === 'hi' ? 'बैंक जावक' : 'બેંક જાવક (-)'}</div>
+              <div class="text-sm font-extrabold text-rose-700">-${fmtRs(tr.bankOut)}</div>
+            </div>
+            <div class="bg-indigo-50 border border-indigo-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-indigo-950">${appLang === 'en' ? 'Net Bank' : appLang === 'hi' ? 'नेट बैंक' : 'નેટ બેંક'}</div>
+              <div class="text-sm font-extrabold text-indigo-900">${fmtRs(tr.bankNet)}</div>
+            </div>
+          </div>
+        `;
+      } else {
+        headerStatsHtml = `
+          <div class="grid grid-cols-2 gap-2 mb-3 text-center text-xs">
+            <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-emerald-900">${appLang === 'en' ? 'Received in Period' : appLang === 'hi' ? 'जमा राशि' : 'સમયગાળામાં જમા'}</div>
+              <div class="text-sm font-extrabold text-emerald-700">${fmtRs(tr.partyReceivedAmt)}</div>
+            </div>
+            <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2">
+              <div class="text-[10px] font-bold text-amber-950">${appLang === 'en' ? 'Total Due' : appLang === 'hi' ? 'कुल बाकी' : 'કુલ લેતી-દેતી બાકી'}</div>
+              <div class="text-sm font-extrabold text-amber-800">${fmtRs(tr.totalPartyDue)}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      let bodyHtml = '';
+
+      if (totalPopupKind === 'cash') {
+        const cashEntries = periodAcc.filter(e => e.kind === 'cash');
+        const cashInList = cashEntries.filter(e => e.dir === 'in');
+        const cashOutList = cashEntries.filter(e => e.dir !== 'in');
+
+        if (totalPopupSubTab === 'detail') {
+          bodyHtml = `
+            <div class="space-y-3 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-2.5 space-y-1.5">
+                <div class="font-extrabold text-emerald-900 flex items-center justify-between">
+                  <span>📥 ${appLang === 'en' ? 'Cash Received (From Whom / Source)' : appLang === 'hi' ? 'कैश आवक (कहाँ से / किससे आई)' : 'કેશ આવક (કોની પાસેથી / ક્યાંથી આવી)'}</span>
+                  <span>+${fmtRs(tr.cashIn)}</span>
+                </div>
+                ${cashInList.length === 0 ? `<div class="text-[11px] text-slate-400 py-2 text-center">—</div>` : cashInList.map(e => {
+                  const srcLbl = e.partyName ? dispName(e.partyName) : getHolderDisplayName(e.holderId);
+                  return `
+                    <div class="bg-white border border-emerald-200/80 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-extrabold text-slate-900 truncate">${escapeHtml(srcLbl)}</div>
+                        <div class="text-[10px] font-bold text-slate-500">📅 ${formatDisplayDate(e.date)} • ${escapeHtml(getHolderDisplayName(e.holderId))}${e.note ? ' • ' + escapeHtml(dispName(e.note)) : ''}</div>
+                      </div>
+                      <span class="font-extrabold text-emerald-700 shrink-0">+${fmtRs(e.amount)}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+
+              <div class="bg-rose-50/70 border border-rose-200 rounded-2xl p-2.5 space-y-1.5">
+                <div class="font-extrabold text-rose-900 flex items-center justify-between">
+                  <span>📤 ${appLang === 'en' ? 'Cash Given / Expense (Paid To)' : appLang === 'hi' ? 'कैश जावक / खर्च (किसे दिया)' : 'કેશ જાવક / ખર્ચ (કોને દીધી / ક્યાં ગઈ)'}</span>
+                  <span>-${fmtRs(tr.cashOut)}</span>
+                </div>
+                ${cashOutList.length === 0 ? `<div class="text-[11px] text-slate-400 py-2 text-center">—</div>` : cashOutList.map(e => {
+                  const toLbl = e.partyName ? dispName(e.partyName) : (e.note ? dispName(e.note) : getHolderDisplayName(e.holderId));
+                  return `
+                    <div class="bg-white border border-rose-200/80 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-extrabold text-slate-900 truncate">${escapeHtml(toLbl)}</div>
+                        <div class="text-[10px] font-bold text-slate-500">📅 ${formatDisplayDate(e.date)} • ${escapeHtml(getHolderDisplayName(e.holderId))}${e.note && e.partyName ? ' • ' + escapeHtml(dispName(e.note)) : ''}</div>
+                      </div>
+                      <span class="font-extrabold text-rose-700 shrink-0">-${fmtRs(e.amount)}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        } else if (totalPopupSubTab === 'date') {
+          const mapByDt = {};
+          cashEntries.forEach(e => {
+            const dt = e.date || '—';
+            if (!mapByDt[dt]) mapByDt[dt] = { date: dt, inAmt: 0, outAmt: 0, count: 0 };
+            mapByDt[dt].count += 1;
+            const a = Number(e.amount) || 0;
+            if (e.dir === 'in') mapByDt[dt].inAmt = Math.round((mapByDt[dt].inAmt + a) * 100) / 100;
+            else mapByDt[dt].outAmt = Math.round((mapByDt[dt].outAmt + a) * 100) / 100;
+          });
+          const dRows = Object.values(mapByDt).sort((a, b) => b.date.localeCompare(a.date));
+          bodyHtml = `
+            <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              ${dRows.length === 0 ? `<div class="text-center text-slate-400 py-4">—</div>` : dRows.map(r => `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold text-slate-900">📅 ${formatDisplayDate(r.date)}</div>
+                    <div class="text-[10px] font-bold text-slate-500">+${fmtRs(r.inAmt)} / -${fmtRs(r.outAmt)} (${r.count})</div>
+                  </div>
+                  <div class="text-right font-extrabold text-amber-900">${fmtRs(Math.round((r.inAmt - r.outAmt) * 100) / 100)}</div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else {
+          const mapByPrt = {};
+          cashEntries.forEach(e => {
+            const key = e.partyId || e.partyName || e.holderId || 'general';
+            const lbl = e.partyName ? dispName(e.partyName) : getHolderDisplayName(e.holderId);
+            if (!mapByPrt[key]) mapByPrt[key] = { name: lbl, inAmt: 0, outAmt: 0 };
+            const a = Number(e.amount) || 0;
+            if (e.dir === 'in') mapByPrt[key].inAmt = Math.round((mapByPrt[key].inAmt + a) * 100) / 100;
+            else mapByPrt[key].outAmt = Math.round((mapByPrt[key].outAmt + a) * 100) / 100;
+          });
+          const pRows = Object.values(mapByPrt).sort((a, b) => (b.inAmt + b.outAmt) - (a.inAmt + a.outAmt));
+          bodyHtml = `
+            <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              ${pRows.length === 0 ? `<div class="text-center text-slate-400 py-4">—</div>` : pRows.map(r => `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <div class="font-extrabold text-slate-900 truncate">${escapeHtml(r.name)}</div>
+                  <div class="text-right shrink-0">
+                    <span class="text-emerald-700 font-extrabold">+${fmtRs(r.inAmt)}</span>
+                    <span class="mx-1 text-slate-400">/</span>
+                    <span class="text-rose-700 font-extrabold">-${fmtRs(r.outAmt)}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+      } else {
+        const targetKind = totalPopupKind === 'party' ? 'sales' : totalPopupKind;
+        const kindEntries = totalPopupKind === 'party'
+          ? periodAcc.filter(e => e.kind === 'sales' || ((e.kind === 'cash' || e.kind === 'bank') && e.dir === 'in' && (e.partyId || e.partyName)))
+          : periodAcc.filter(e => e.kind === targetKind);
+
+        if (totalPopupSubTab === 'party') {
+          const pMap = {};
+          kindEntries.forEach(e => {
+            const pKey = e.partyId || ('n_' + (e.partyName || 'other').toLowerCase());
+            const pLbl = e.partyName ? dispName(e.partyName) : (appLang === 'en' ? 'General / Unassigned' : appLang === 'hi' ? 'सामान्य' : 'સામાન્ય / અન્ય');
+            if (!pMap[pKey]) {
+              pMap[pKey] = { id: e.partyId || '', name: pLbl, amt: 0, bandha: 0, weight: 0, rec: 0, due: 0 };
+            }
+            const a = Number(e.amount) || 0;
+            const b = Number(e.bandha) || 0;
+            const w = Number(e.weight) || 0;
+            pMap[pKey].amt = Math.round((pMap[pKey].amt + a) * 100) / 100;
+            pMap[pKey].bandha = Math.round((pMap[pKey].bandha + b) * 100) / 100;
+            pMap[pKey].weight = Math.round((pMap[pKey].weight + w) * 1000) / 1000;
+            if (e.kind === 'cash' || e.kind === 'bank') {
+              pMap[pKey].rec = Math.round((pMap[pKey].rec + a) * 100) / 100;
+            }
+          });
+
+          const list = Object.values(pMap).map(item => {
+            if (item.id || (item.name && totalPopupKind === 'party')) {
+              const live = getPartySalesSummary(item.id, item.name);
+              item.rec = live.totalReceived;
+              item.due = live.dueAmount;
+            }
+            return item;
+          }).sort((a, b) => b.amt - a.amt);
+
+          bodyHtml = `
+            <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              ${list.length === 0 ? `<div class="text-center text-slate-400 py-4">—</div>` : list.map((it, idx) => `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-slate-900 truncate">${idx + 1}. 🏢 ${escapeHtml(it.name)}</div>
+                    <div class="text-[10px] font-bold text-slate-500">
+                      ${fmtNum(it.bandha)} ${t('bandha')}${it.weight > 0 ? ' • ' + fmtNum(it.weight) + ' kg' : ''}
+                      ${totalPopupKind === 'party' ? ` • ${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} <b class="text-amber-700">${fmtRs(it.due)}</b>` : ''}
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-sm font-extrabold text-emerald-700">${fmtRs(it.amt)}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else if (totalPopupSubTab === 'product') {
+          const prodMap = {};
+          PRODUCTS.forEach(p => {
+            prodMap[p.id] = { id: p.id, name: getProdFullName(p), short: p.short, amt: 0, bandha: 0, weight: 0, freePkts: 0, cls: p.cardBg, txt: p.textCol };
+          });
+          kindEntries.forEach(e => {
+            const pid = prodMap[e.product] ? e.product : 'green';
+            const b = Number(e.bandha) || 0;
+            const w = Number(e.weight) || 0;
+            const a = Number(e.amount) || 0;
+            const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
+            prodMap[pid].bandha = Math.round((prodMap[pid].bandha + b) * 100) / 100;
+            prodMap[pid].weight = Math.round((prodMap[pid].weight + w) * 1000) / 1000;
+            prodMap[pid].amt = Math.round((prodMap[pid].amt + a) * 100) / 100;
+            prodMap[pid].freePkts = Math.round((prodMap[pid].freePkts + fp) * 100) / 100;
+          });
+          bodyHtml = `
+            <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              ${Object.values(prodMap).map(pm => `
+                <div class="${pm.cls} border-2 rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold ${pm.txt}">${escapeHtml(pm.name)}</div>
+                    <div class="text-[10px] font-bold text-slate-700 mt-0.5">
+                      ${fmtNum(pm.bandha)} ${t('bandha')}${pm.weight > 0 ? ' • ' + fmtNum(pm.weight) + ' kg' : ''}${pm.freePkts > 0 ? ' • +' + fmtNum(pm.freePkts) + ' Free' : ''}
+                    </div>
+                  </div>
+                  <div class="text-sm font-extrabold ${pm.txt}">${fmtRs(pm.amt)}</div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else if (totalPopupSubTab === 'date') {
+          const dMap = {};
+          kindEntries.forEach(e => {
+            const dt = e.date || '—';
+            if (!dMap[dt]) dMap[dt] = { date: dt, amt: 0, bandha: 0, weight: 0, count: 0 };
+            dMap[dt].count += 1;
+            dMap[dt].amt = Math.round((dMap[dt].amt + (Number(e.amount) || 0)) * 100) / 100;
+            dMap[dt].bandha = Math.round((dMap[dt].bandha + (Number(e.bandha) || 0)) * 100) / 100;
+            dMap[dt].weight = Math.round((dMap[dt].weight + (Number(e.weight) || 0)) * 1000) / 1000;
+          });
+          const dList = Object.values(dMap).sort((a, b) => b.date.localeCompare(a.date));
+          bodyHtml = `
+            <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              ${dList.length === 0 ? `<div class="text-center text-slate-400 py-4">—</div>` : dList.map(dr => `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold text-slate-900">📅 ${formatDisplayDate(dr.date)}</div>
+                    <div class="text-[10px] font-bold text-slate-500">${fmtNum(dr.bandha)} ${t('bandha')}${dr.weight > 0 ? ' • ' + fmtNum(dr.weight) + ' kg' : ''} • ${dr.count} ${t('entriesWord')}</div>
+                  </div>
+                  <div class="text-sm font-extrabold text-indigo-900">${fmtRs(dr.amt)}</div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else {
+          bodyHtml = `
+            <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+              ${kindEntries.length === 0 ? `<div class="text-center text-slate-400 py-4">—</div>` : kindEntries.map(e => {
+                const pObj = getProduct(e.product);
+                return `
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-extrabold text-slate-900 truncate">
+                        ${e.partyName ? escapeHtml(dispName(e.partyName)) : escapeHtml(getBankAccountName(e.bankId))}
+                        ${e.product ? `<span class="text-[10px] ml-1 px-1.5 py-0.5 rounded ${pObj.badgeBg}">${pObj.short}</span>` : ''}
+                      </div>
+                      <div class="text-[10px] font-bold text-slate-500">
+                        📅 ${formatDisplayDate(e.date)} ${Number(e.bandha) > 0 ? '• ' + fmtNum(e.bandha) + ' ' + t('bandha') : ''} ${Number(e.weight) > 0 ? '• ' + fmtNum(e.weight) + ' kg' : ''} ${e.note ? '• ' + escapeHtml(dispName(e.note)) : ''}
+                      </div>
+                    </div>
+                    <div class="text-sm font-extrabold text-slate-900 shrink-0">${fmtRs(e.amount)}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }
+      }
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">${titleMap[totalPopupKind] || t('fullReportTitle')}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${tr.periodLabel}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        ${headerStatsHtml}
+
+        <div class="flex gap-1 overflow-x-auto no-scrollbar pb-2 mb-2">
+          ${subTabs.map(st => `
+            <button type="button" onclick="openTotalAccountingPopup('${totalPopupKind}', '${st.id}')"
+              class="shrink-0 text-[10px] font-extrabold px-2.5 py-1.5 rounded-xl border transition ${totalPopupSubTab === st.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+              ${st.label}
+            </button>
+          `).join('')}
+        </div>
+
+        ${bodyHtml}
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
+    }
+
     function renderTotalAllInOneSection() {
       const tr = buildTotalAllInOneReportData();
       const jr = tr.jobRep;
@@ -3580,35 +3983,47 @@
           </div>
 
           <div class="grid grid-cols-2 gap-2">
-            <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2.5">
-              <div class="text-[10px] font-extrabold text-emerald-900">📈 ${appLang === 'en' ? 'Total Sales' : appLang === 'hi' ? 'कुल सेल्स' : 'કુલ સેલ્સ'}</div>
+            <div onclick="openTotalAccountingPopup('sales', 'party')" class="bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-extrabold text-emerald-900">📈 ${appLang === 'en' ? 'Total Sales' : appLang === 'hi' ? 'कुल सेल्स' : 'કુલ સેલ્સ'}</span>
+                <span class="text-[9px] font-extrabold text-emerald-800 bg-white/80 px-1.5 py-0.5 rounded">→</span>
+              </div>
               <div class="text-base font-extrabold text-emerald-700 mt-0.5">${fmtRs(tr.salesAmt)}</div>
               <div class="text-[10px] font-bold text-slate-600">${fmtNum(tr.salesBandha)} ${t('bandha')}${tr.salesFreePkts > 0 ? ' • +' + fmtNum(tr.salesFreePkts) + ' Free' : ''}</div>
             </div>
 
-            <div class="bg-blue-50 border border-blue-300 rounded-2xl p-2.5">
-              <div class="text-[10px] font-extrabold text-blue-900">🛒 ${appLang === 'en' ? 'Total Purchase' : appLang === 'hi' ? 'कुल परचेज़' : 'કુલ પરચેઝ'}</div>
+            <div onclick="openTotalAccountingPopup('purchase', 'date')" class="bg-blue-50 hover:bg-blue-100/80 border border-blue-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-extrabold text-blue-900">🛒 ${appLang === 'en' ? 'Total Purchase' : appLang === 'hi' ? 'कुल परचेज़' : 'કુલ પરચેઝ'}</span>
+                <span class="text-[9px] font-extrabold text-blue-800 bg-white/80 px-1.5 py-0.5 rounded">→</span>
+              </div>
               <div class="text-base font-extrabold text-blue-700 mt-0.5">${fmtRs(tr.purchaseAmt)}</div>
               <div class="text-[10px] font-bold text-slate-600">${fmtNum(tr.purchaseBandha)} ${t('bandha')} • ${fmtNum(tr.purchaseWeight)} kg</div>
             </div>
 
-            <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5">
-              <div class="text-[10px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? 'Cash In / Out / Net' : appLang === 'hi' ? 'कैश आवक / जावक / नेट' : 'કેશ આવક / જાવક / નેટ'}</div>
+            <div onclick="openTotalAccountingPopup('cash', 'detail')" class="bg-amber-50 hover:bg-amber-100/80 border border-amber-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? 'Cash In / Out / Net' : appLang === 'hi' ? 'कैश आवक / जावक / नेट' : 'કેશ આવક / જાવક / નેટ'}</span>
+                <span class="text-[9px] font-extrabold text-amber-900 bg-white/80 px-1.5 py-0.5 rounded">→</span>
+              </div>
               <div class="text-sm font-extrabold text-amber-900 mt-0.5">${appLang === 'en' ? 'Net:' : appLang === 'hi' ? 'नेट:' : 'નેટ:'} ${fmtRs(tr.cashNet)}</div>
               <div class="text-[10px] font-bold text-slate-600">+${fmtRs(tr.cashIn)} / -${fmtRs(tr.cashOut)}</div>
             </div>
 
-            <div class="bg-indigo-50 border border-indigo-300 rounded-2xl p-2.5">
-              <div class="text-[10px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? 'Bank In / Out / Net' : appLang === 'hi' ? 'बैंक आवक / जावक / नेट' : 'બેંક આવક / જાવક / નેટ'}</div>
+            <div onclick="openTotalAccountingPopup('bank', 'bank')" class="bg-indigo-50 hover:bg-indigo-100/80 border border-indigo-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? 'Bank In / Out / Net' : appLang === 'hi' ? 'बैंक आवक / जावक / नेट' : 'બેંક આવક / જાવક / નેટ'}</span>
+                <span class="text-[9px] font-extrabold text-indigo-900 bg-white/80 px-1.5 py-0.5 rounded">→</span>
+              </div>
               <div class="text-sm font-extrabold text-indigo-900 mt-0.5">${appLang === 'en' ? 'Net:' : appLang === 'hi' ? 'नेट:' : 'નેટ:'} ${fmtRs(tr.bankNet)}</div>
               <div class="text-[10px] font-bold text-slate-600">+${fmtRs(tr.bankIn)} / -${fmtRs(tr.bankOut)}</div>
             </div>
           </div>
 
-          <div class="bg-slate-900 text-white rounded-2xl p-3 text-xs space-y-1.5">
+          <div onclick="openTotalAccountingPopup('party', 'party')" class="bg-slate-900 hover:bg-slate-800 text-white rounded-2xl p-3 text-xs space-y-1.5 cursor-pointer transition">
             <div class="flex items-center justify-between font-extrabold text-amber-300">
               <span>📒 ${appLang === 'en' ? 'Party Ledger (Leni-Deni)' : appLang === 'hi' ? 'पार्टी लेती-देती (उधार/जमा)' : 'પાર્ટી લેતી-દેતી (ઉધાર / જમા)'}</span>
-              <span>${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(tr.totalPartyDue)}</span>
+              <span>${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(tr.totalPartyDue)} →</span>
             </div>
             <div class="flex items-center justify-between text-[11px] text-slate-300 font-semibold">
               <span>${appLang === 'en' ? 'Received in Period:' : appLang === 'hi' ? 'अवधि में जमा:' : 'સમયગાળામાં જમા:'} <b class="text-emerald-300">${fmtRs(tr.partyReceivedAmt)}</b></span>
@@ -3637,7 +4052,7 @@
               <div class="text-[11px] font-extrabold text-slate-800">🏢 ${appLang === 'en' ? 'Party-wise Sales & Due' : appLang === 'hi' ? 'पार्टी अनुसार सेल्स और बाकी' : 'પાર્ટી મુજબ સેલ્સ & લેતી-દેતી'} (${tr.partiesList.length})</div>
               <div class="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
                 ${tr.partiesList.map(p => `
-                  <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2">
+                  <div onclick="openTotalAccountingPopup('sales', 'party')" class="bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2 cursor-pointer">
                     <div class="min-w-0">
                       <div class="font-extrabold text-slate-900 truncate">🏢 ${escapeHtml(dispName(p.name))}</div>
                       <div class="text-[10px] font-bold text-slate-500">
@@ -3656,7 +4071,6 @@
         </div>
       `;
     }
-
     function shareReportWhatsApp() {
       const rep = buildComprehensiveReportData();
       const diffB = rep.totals.giveBandha - rep.totals.retBandha;
@@ -4120,6 +4534,13 @@
                       }
                     </button>
                   </div>
+                  <button type="button" onclick="togglePartnerReadOnlyPerm('${u.id}')"
+                    class="w-full py-2 px-2.5 rounded-xl text-[11px] font-extrabold border transition ${u.canPartnerReadOnly ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-sm' : 'bg-amber-50/70 text-amber-950 border-amber-300'}">
+                    ${u.canPartnerReadOnly
+                      ? (appLang === 'en' ? '👁️ Partner (View Cash/Bank, No Edit): ON' : appLang === 'hi' ? '👁️ पार्टनर (कैश/बैंक देखें, एडिट नहीं): चालू' : '👁️ પાર્ટનર (કેશ/બેંક જુએ, લખે/એડિટ ન કરે): ચાલુ')
+                      : (appLang === 'en' ? '👁️ Partner (View Cash/Bank, No Edit): OFF' : appLang === 'hi' ? '👁️ पार्टनर (कैश/बैंक देखें, एडिट नहीं): बंद' : '👁️ પાર્ટનર (કેશ/બેંક જુએ, લખે/એડિટ ન કરે): બંધ')
+                    }
+                  </button>
                   ${(db.salesRoutes && db.salesRoutes.length > 0) ? `
                     <div class="bg-slate-50 border border-slate-200 rounded-xl p-2">
                       <div class="text-[10px] font-extrabold text-slate-600 mb-1">${appLang === 'en' ? '🛣️ Assigned Route(s):' : appLang === 'hi' ? '🛣️ असाइन रूट:' : '🛣️ ફાળવેલ રૂટ:'}</div>
@@ -5382,10 +5803,27 @@
       u.canAccount = nextVal;
       if (nextVal) {
         u.canSalesOnly = false;
+        u.canPartnerReadOnly = false;
       }
       await cloudAutoPush();
       renderCurrentView();
       showToast(nextVal ? '📒 ✅' : '🔒 ❌');
+    }
+
+    async function togglePartnerReadOnlyPerm(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const u = db.staffUsers.find(x => x.id === staffId);
+      if (!u) return;
+      const nextVal = !(u.canPartnerReadOnly === true);
+      u.canPartnerReadOnly = nextVal;
+      if (nextVal) {
+        u.canSalesOnly = false;
+        u.canFullAccount = false;
+        u.canAccount = false;
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(nextVal ? '👁️ ✅' : '🔒 ❌');
     }
 
     async function toggleStaffAssignedRoute(staffId, routeId) {
@@ -7204,7 +7642,7 @@ function splitBandhaPackets(rawPackets) {
 
 
     function openPartnerTransferModal(initialMode) {
-      if (!canUserAccessAccounts()) return;
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const validModes = ['cash', 'bank', 'cash_to_bank', 'bank_to_cash'];
       const mode = validModes.includes(initialMode) ? initialMode : 'cash_to_bank';
       const holders = getCashHoldersList();
@@ -7843,28 +8281,34 @@ function splitBandhaPackets(rawPackets) {
               <h2 class="text-base font-extrabold">${labels.title}</h2>
               <p class="text-[11px] text-indigo-200 mt-0.5">${labels.sub}</p>
             </div>
-            <div class="flex gap-1 flex-wrap justify-end shrink-0">
-              <button type="button" onclick="openAddSalesRouteModal()"
-                class="text-[10px] font-extrabold bg-teal-500/25 hover:bg-teal-500/35 text-teal-200 px-2 py-1 rounded-xl border border-teal-400/30">
-                + ${appLang === 'en' ? 'Route' : appLang === 'hi' ? 'रूट' : 'રૂટ'}
-              </button>
-              <button type="button" onclick="openAddSalesPartyModal()"
-                class="text-[10px] font-extrabold bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 px-2 py-1 rounded-xl border border-sky-400/30">
-                + ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}
-              </button>
-              <button type="button" onclick="openPartnerTransferModal('cash')"
-                class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
-                🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
-              </button>
-              <button type="button" onclick="openAddPartnerModal('', '', false)"
-                class="text-[10px] font-extrabold bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 px-2 py-1 rounded-xl border border-emerald-400/30">
-                + ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}
-              </button>
-              <button type="button" onclick="openAddBankAccountModal('', '', false)"
-                class="text-[10px] font-extrabold bg-white/15 hover:bg-white/25 text-white px-2 py-1 rounded-xl border border-white/25">
-                + ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}
-              </button>
-            </div>
+            ${!canUserReadOnlyAccounts() ? `
+              <div class="flex gap-1 flex-wrap justify-end shrink-0">
+                <button type="button" onclick="openAddSalesRouteModal()"
+                  class="text-[10px] font-extrabold bg-teal-500/25 hover:bg-teal-500/35 text-teal-200 px-2 py-1 rounded-xl border border-teal-400/30">
+                  + ${appLang === 'en' ? 'Route' : appLang === 'hi' ? 'रूट' : 'રૂટ'}
+                </button>
+                <button type="button" onclick="openAddSalesPartyModal()"
+                  class="text-[10px] font-extrabold bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 px-2 py-1 rounded-xl border border-sky-400/30">
+                  + ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}
+                </button>
+                <button type="button" onclick="openPartnerTransferModal('cash')"
+                  class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
+                  🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
+                </button>
+                <button type="button" onclick="openAddPartnerModal('', '', false)"
+                  class="text-[10px] font-extrabold bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 px-2 py-1 rounded-xl border border-emerald-400/30">
+                  + ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}
+                </button>
+                <button type="button" onclick="openAddBankAccountModal('', '', false)"
+                  class="text-[10px] font-extrabold bg-white/15 hover:bg-white/25 text-white px-2 py-1 rounded-xl border border-white/25">
+                  + ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}
+                </button>
+              </div>
+            ` : `
+              <span class="text-[10px] font-extrabold bg-amber-400 text-slate-950 px-2.5 py-1 rounded-xl shrink-0">
+                👁️ ${appLang === 'en' ? 'View Only' : appLang === 'hi' ? 'सिर्फ़ देखें' : 'જોવાનું જ'}
+              </span>
+            `}
           </div>
 
           <div onclick="openTotalCashBreakdownModal()" class="bg-white/10 hover:bg-white/15 rounded-2xl p-3 border border-amber-300/40 flex items-center justify-between cursor-pointer transition">
@@ -7928,21 +8372,27 @@ function splitBandhaPackets(rawPackets) {
             </div>
           ` : ''}
 
-          <div class="grid grid-cols-3 gap-1.5 pt-1">
-            ${quickActions.map(qa => `
-              <button type="button" onclick="openAccountEntryModal('${qa.kind}')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition ${qa.cls}">
-                + ${qa.label}
+          ${!canUserReadOnlyAccounts() ? `
+            <div class="grid grid-cols-3 gap-1.5 pt-1">
+              ${quickActions.map(qa => `
+                <button type="button" onclick="openAccountEntryModal('${qa.kind}')" class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition ${qa.cls}">
+                  + ${qa.label}
+                </button>
+              `).join('')}
+              <button type="button" onclick="openAdminPowerAdjModal('add', 'stock')"
+                class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition bg-emerald-500 text-slate-950 border border-emerald-300">
+                🔐 + ${appLang === 'en' ? 'Add' : appLang === 'hi' ? 'जोड़ें' : 'એડ'}
               </button>
-            `).join('')}
-            <button type="button" onclick="openAdminPowerAdjModal('add', 'stock')"
-              class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition bg-emerald-500 text-slate-950 border border-emerald-300">
-              🔐 + ${appLang === 'en' ? 'Add' : appLang === 'hi' ? 'जोड़ें' : 'એડ'}
-            </button>
-            <button type="button" onclick="openAdminPowerAdjModal('less', 'cash')"
-              class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition bg-rose-500 text-white border border-rose-300">
-              🔐 - ${appLang === 'en' ? 'Less' : appLang === 'hi' ? 'घटाएं' : 'લેસ'}
-            </button>
-          </div>
+              <button type="button" onclick="openAdminPowerAdjModal('less', 'cash')"
+                class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition bg-rose-500 text-white border border-rose-300">
+                🔐 - ${appLang === 'en' ? 'Less' : appLang === 'hi' ? 'घटाएं' : 'લેસ'}
+              </button>
+            </div>
+          ` : `
+            <div class="bg-white/10 border border-white/15 rounded-2xl px-3 py-2 text-[11px] font-bold text-amber-200">
+              🔒 ${appLang === 'en' ? 'Read-Only Mode: You can view all Cash, Bank, Sales, Purchase & Stock records, but cannot add, edit, or delete here.' : appLang === 'hi' ? 'रीड-ओनली: आप पूरा कैश, बैंक, सेल्स, परचेज़ और स्टॉक देख सकते हैं, पर यहाँ लिख/बदल/हटा नहीं सकते।' : 'જોવાનું જ (Read-Only): તમે બધી કેશ, બેંક, સેલ્સ, પરચેઝ અને સ્ટોકની વિગત જોઈ શકો છો, પણ અહીં નવું લખી, એડિટ કે ડીલીટ નહીં કરી શકો.'}
+            </div>
+          `}
         </div>
 
         <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
@@ -8783,7 +9233,7 @@ function splitBandhaPackets(rawPackets) {
     }
 
     function openAccountEntryModal(kind) {
-      if (!canUserAccessAccounts()) return;
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const isGoods = kind === 'sales' || kind === 'purchase';
       const isCashOrBank = kind === 'cash' || kind === 'bank';
       const isJournal = kind === 'journal';
@@ -9238,7 +9688,7 @@ function splitBandhaPackets(rawPackets) {
     }
 
     async function deleteAccountEntry(entryId) {
-      if (!session || session.role !== 'admin') return;
+      if (!session || session.role !== 'admin' || canUserReadOnlyAccounts()) return;
       if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
       db.accounts.entries = db.accounts.entries.filter(e => e.id !== entryId);
       await cloudAutoPush();
