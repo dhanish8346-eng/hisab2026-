@@ -3960,7 +3960,7 @@
       showToast('✅ .json');
     }
 
-    function restoreJsonBackup(ev) {
+    async function restoreJsonBackup(ev) {
       const file = ev.target && ev.target.files ? ev.target.files[0] : null;
       if (!file) return;
       const reader = new FileReader();
