@@ -1713,9 +1713,15 @@
       document.getElementById('staffAuthBox').classList.toggle('hidden', isAdm);
     }
 
+    function normalizeDigitsAscii(str) {
+      return String(str || '')
+        .replace(/[૦-૯]/g, ch => String(ch.charCodeAt(0) - '૦'.charCodeAt(0)))
+        .replace(/[०-९]/g, ch => String(ch.charCodeAt(0) - '०'.charCodeAt(0)));
+    }
+
     async function loginAsAdmin() {
       const pinEl = document.getElementById('adminPinInput');
-      const pin = (pinEl ? pinEl.value : '').trim();
+      const pin = normalizeDigitsAscii(pinEl ? pinEl.value : '').trim();
       if (pin !== ADMIN_PIN) {
         showToast(appLang === 'en' ? '❌ Wrong Admin PIN!' : appLang === 'hi' ? '❌ गलत एडमिन PIN!' : '❌ ખોટો એડમિન PIN!');
         return;
@@ -1724,16 +1730,16 @@
       let adminCode = normalizeCode(localStorage.getItem(LOCAL_ADMIN_CODE_KEY));
       if (!adminCode) {
         adminCode = 'JW-7731';
-        localStorage.setItem(LOCAL_ADMIN_CODE_KEY, adminCode);
+        try { localStorage.setItem(LOCAL_ADMIN_CODE_KEY, adminCode); } catch (e) {}
       }
 
       loadLocalDbForCode(adminCode);
       session = { role: 'admin', companyCode: adminCode, name: '👑 એડમિન' };
-      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(session));
+      try { localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(session)); } catch (e) {}
       if (pinEl) pinEl.value = '';
 
       evaluateSessionAccess();
-      await cloudAutoPull(true);
+      try { await cloudAutoPull(true); } catch (e) {}
       showToast(`${t('adminBadge')}: ${adminCode}`);
     }
 
@@ -6982,7 +6988,7 @@
           </div>
 
           <div class="mb-2.5">
-            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today's Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
+            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today\'s Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
             <input id="pcolStaffDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
           </div>
 
@@ -7015,7 +7021,7 @@
         </div>
 
         <div class="mb-2.5">
-          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (Adds to Today's Cash/Bank)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश/बैंक में जुड़ेगी)' : 'જમા તારીખ (આજની કેશ / બેંકમાં જમા થશે)'}</label>
+          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (Adds to Today\'s Cash/Bank)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश/बैंक में जुड़ेगी)' : 'જમા તારીખ (આજની કેશ / બેંકમાં જમા થશે)'}</label>
           <input id="pcolDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
         </div>
 
