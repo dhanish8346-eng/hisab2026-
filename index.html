@@ -5080,6 +5080,87 @@
     }
 
 
+
+    let daySalesCheckDate = getTodayISO();
+    let daySalesCheckRouteId = '';
+
+    function getDayRoutePartyStatus(dateIso, partyId, partyName) {
+      const dt = dateIso || getTodayISO();
+      const manualMap = (db.dayRouteStatuses && db.dayRouteStatuses[dt]) ? db.dayRouteStatuses[dt] : {};
+      const manualVal = manualMap[partyId];
+      if (manualVal === 'no_goods') return 'no_goods';
+      if (manualVal === 'took') return 'took';
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const hasSaleOnDay = accEntries.some(e =>
+        e.kind === 'sales' &&
+        e.date === dt &&
+        ((partyId && e.partyId === partyId) || (partyName && e.partyName && String(e.partyName).trim() === String(partyName).trim()))
+      );
+      if (hasSaleOnDay) return 'took';
+      return 'pending';
+    }
+
+    async function setDayRoutePartyStatus(dateIso, partyId, nextStatus) {
+      if (!canUserAccessAccounts()) return;
+      const dt = dateIso || getTodayISO();
+      if (!db.dayRouteStatuses || typeof db.dayRouteStatuses !== 'object') db.dayRouteStatuses = {};
+      if (!db.dayRouteStatuses[dt] || typeof db.dayRouteStatuses[dt] !== 'object') db.dayRouteStatuses[dt] = {};
+
+      const curr = db.dayRouteStatuses[dt][partyId];
+      if (curr === nextStatus) {
+        delete db.dayRouteStatuses[dt][partyId];
+      } else {
+        db.dayRouteStatuses[dt][partyId] = nextStatus;
+      }
+
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(nextStatus === 'no_goods' ? '🔴 ❌' : '🟢 ✅');
+    }
+
+    function filterAccPartySuggestions(queryStr) {
+      const box = document.getElementById('accPartySuggestBox');
+      if (!box) return;
+      const q = String(queryStr || '').trim().toLowerCase();
+      const allParties = Array.isArray(db.salesParties) ? db.salesParties : [];
+
+      const matches = allParties.filter(pt => {
+        if (!q) return true;
+        const raw = String(pt.name || '').toLowerCase();
+        const tr = String(dispName(pt.name || '')).toLowerCase();
+        const en = String(indicToEnglish(pt.name || '')).toLowerCase();
+        const ph = String(pt.phone || '').toLowerCase();
+        return raw.startsWith(q) || tr.startsWith(q) || en.startsWith(q) ||
+          raw.includes(q) || tr.includes(q) || en.includes(q) || ph.includes(q);
+      });
+
+      if (matches.length === 0) {
+        box.innerHTML = `<div class="px-3 py-2 text-[11px] font-bold text-slate-400">${appLang === 'en' ? 'No matching party' : appLang === 'hi' ? 'कोई मेल खाती पार्टी नहीं' : 'કોઈ પાર્ટી મળી નથી'}</div>`;
+        box.classList.remove('hidden');
+        return;
+      }
+
+      box.innerHTML = matches.slice(0, 12).map(pt => {
+        const rt = (db.salesRoutes || []).find(r => r.id === pt.routeId);
+        return `
+          <button type="button" onclick="selectAccPartySuggestion('${escapeHtml(dispName(pt.name))}')"
+            class="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-slate-100 last:border-b-0 flex items-center justify-between gap-2 text-xs">
+            <span class="font-extrabold text-slate-900 truncate">🏢 ${escapeHtml(dispName(pt.name))}</span>
+            <span class="text-[10px] font-bold text-slate-500 shrink-0">${rt ? escapeHtml(dispName(rt.name)) : ''}</span>
+          </button>
+        `;
+      }).join('');
+      box.classList.remove('hidden');
+    }
+
+    function selectAccPartySuggestion(chosenName) {
+      const inp = document.getElementById('accPartyInp');
+      const box = document.getElementById('accPartySuggestBox');
+      if (inp) inp.value = chosenName;
+      if (box) box.classList.add('hidden');
+    }
+
     function getRoutePartiesOrdered(routeId) {
       if (!routeId || !Array.isArray(db.salesParties)) return [];
       const list = db.salesParties
@@ -6353,8 +6434,12 @@
               <div class="space-y-2">
                 ${routeParties.map(pt => {
                   const ps = getPartySalesSummary(pt.id, pt.name);
+                  const dStat = getDayRoutePartyStatus(getTodayISO(), pt.id, pt.name);
+                  const cardTone = dStat === 'took'
+                    ? 'border-emerald-500 bg-emerald-50/90'
+                    : (dStat === 'no_goods' ? 'border-rose-500 bg-rose-50/90' : 'border-slate-200 bg-white');
                   return `
-                    <div class="rounded-2xl p-3 border border-slate-200 bg-slate-50/80 space-y-2">
+                    <div class="rounded-2xl p-3 border-2 ${cardTone} space-y-2 transition">
                       <div class="flex items-center justify-between gap-2">
                         <div class="flex items-start gap-2 min-w-0">
                           <button type="button" onclick="openMovePartyPositionModal('${pt.id}', '${activeRoute ? activeRoute.id : ''}')"
@@ -6363,7 +6448,11 @@
                             ${pt.seq}
                           </button>
                           <div class="min-w-0">
-                            <div class="text-xs font-extrabold text-slate-900 truncate">🏢 ${escapeHtml(dispName(pt.name))}</div>
+                            <div class="text-xs font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                              <span>🏢 ${escapeHtml(dispName(pt.name))}</span>
+                              ${dStat === 'no_goods' ? `<span class="text-[10px] font-extrabold bg-rose-600 text-white px-1.5 py-0.5 rounded">❌ ${appLang === 'en' ? 'No Goods' : appLang === 'hi' ? 'माल नहीं लिया' : 'માલ નથી લીધો'}</span>` : ''}
+                              ${dStat === 'took' ? `<span class="text-[10px] font-extrabold bg-emerald-600 text-white px-1.5 py-0.5 rounded">✓ ${appLang === 'en' ? 'Took' : appLang === 'hi' ? 'लिया' : 'લીધો'}</span>` : ''}
+                            </div>
                             ${(pt.phone || pt.address) ? `<div class="text-[10px] font-semibold text-slate-500 mt-0.5">${pt.phone ? '📞 ' + escapeHtml(pt.phone) : ''}${pt.phone && pt.address ? ' • ' : ''}${pt.address ? '📍 ' + escapeHtml(dispName(pt.address)) : ''}</div>` : ''}
                           </div>
                         </div>
@@ -6383,6 +6472,16 @@
                         <button type="button" onclick="openPartyCashInModal('${pt.id}', '${activeRoute ? activeRoute.id : ''}')"
                           class="py-2 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-sm">
                           💼 ${appLang === 'en' ? 'Collect Payment' : appLang === 'hi' ? 'पेमेंट जमा लें' : 'પેમેન્ટ જમા લો'}
+                        </button>
+                      </div>
+                      <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                        <button type="button" onclick="setDayRoutePartyStatus('${getTodayISO()}', '${pt.id}', 'took')"
+                          class="py-1.5 px-2 rounded-xl border text-[10px] font-extrabold ${dStat === 'took' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300'}">
+                          🟢 ${appLang === 'en' ? 'Took Goods' : appLang === 'hi' ? 'माल लिया' : 'માલ લીધો'}
+                        </button>
+                        <button type="button" onclick="setDayRoutePartyStatus('${getTodayISO()}', '${pt.id}', 'no_goods')"
+                          class="py-1.5 px-2 rounded-xl border text-[10px] font-extrabold ${dStat === 'no_goods' ? 'bg-rose-600 text-white border-rose-700' : 'bg-white text-rose-800 border-rose-300'}">
+                          🔴 ${appLang === 'en' ? 'Did Not Take' : appLang === 'hi' ? 'नहीं लिया' : 'માલ નથી લીધો'}
                         </button>
                       </div>
                     </div>
@@ -6651,6 +6750,75 @@
             </button>
           `).join('')}
         </div>
+
+        ${(() => {
+          const rts = Array.isArray(db.salesRoutes) ? db.salesRoutes : [];
+          if (rts.length === 0) return '';
+          if (!daySalesCheckRouteId || !rts.some(r => r.id === daySalesCheckRouteId)) {
+            daySalesCheckRouteId = rts[0].id;
+          }
+          const chkRt = rts.find(r => r.id === daySalesCheckRouteId) || rts[0];
+          const dayParties = getRoutePartiesOrdered(chkRt.id);
+          let cTook = 0, cNo = 0, cPend = 0;
+          const rowsHtml = dayParties.map(pt => {
+            const st = getDayRoutePartyStatus(daySalesCheckDate, pt.id, pt.name);
+            if (st === 'took') cTook++;
+            else if (st === 'no_goods') cNo++;
+            else cPend++;
+
+            const boxCls = st === 'took'
+              ? 'bg-emerald-50 border-emerald-500'
+              : (st === 'no_goods' ? 'bg-rose-50 border-rose-500' : 'bg-white border-slate-200');
+            return `
+              <div class="rounded-2xl p-2.5 border-2 ${boxCls} flex items-center justify-between gap-2 text-xs transition">
+                <div class="flex items-center gap-2 min-w-0">
+                  <button type="button" onclick="openMovePartyPositionModal('${pt.id}', '${chkRt.id}')"
+                    class="shrink-0 w-6 h-6 rounded-lg bg-blue-600 text-white text-[11px] font-extrabold flex items-center justify-center">${pt.seq}</button>
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-slate-900 truncate flex items-center gap-1">
+                      <span>🏢 ${escapeHtml(dispName(pt.name))}</span>
+                      ${st === 'no_goods' ? `<span class="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-extrabold">❌ ${appLang === 'en' ? 'No Goods' : appLang === 'hi' ? 'माल नहीं लिया' : 'માલ નથી લીધો'}</span>` : ''}
+                      ${st === 'took' ? `<span class="text-[10px] bg-emerald-600 text-white px-1.5 py-0.5 rounded font-extrabold">✓ ${appLang === 'en' ? 'Took' : appLang === 'hi' ? 'लिया' : 'લીધો'}</span>` : ''}
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="setDayRoutePartyStatus('${daySalesCheckDate}', '${pt.id}', 'took')"
+                    class="px-2 py-1 rounded-lg border text-[10px] font-extrabold ${st === 'took' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300'}">🟢</button>
+                  <button type="button" onclick="setDayRoutePartyStatus('${daySalesCheckDate}', '${pt.id}', 'no_goods')"
+                    class="px-2 py-1 rounded-lg border text-[10px] font-extrabold ${st === 'no_goods' ? 'bg-rose-600 text-white border-rose-700' : 'bg-white text-rose-800 border-rose-300'}">🔴</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <h3 class="text-sm font-extrabold text-slate-900">🛣️ ${appLang === 'en' ? 'Daily Route Party Status' : appLang === 'hi' ? 'दैनिक रूट पार्टी स्टेटस' : 'દૈનિક રૂટ પાર્ટી લિસ્ટ'} (${dayParties.length})</h3>
+                <input type="date" value="${daySalesCheckDate}" onchange="daySalesCheckDate=this.value; renderCurrentView();"
+                  class="text-xs font-extrabold bg-blue-50 border border-blue-200 text-blue-900 rounded-xl px-2.5 py-1" />
+              </div>
+              <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                ${rts.map(r => `
+                  <button type="button" onclick="daySalesCheckRouteId='${r.id}'; renderCurrentView();"
+                    class="shrink-0 text-[11px] font-extrabold px-2.5 py-1 rounded-xl border ${daySalesCheckRouteId === r.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+                    🛣️ ${escapeHtml(dispName(r.name))}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-3 gap-1.5 text-center text-[11px] font-extrabold">
+                <div class="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl py-1.5">🟢 ${appLang === 'en' ? 'Took:' : appLang === 'hi' ? 'लिया:' : 'લીધો:'} ${cTook}</div>
+                <div class="bg-rose-50 border border-rose-300 text-rose-900 rounded-xl py-1.5">🔴 ${appLang === 'en' ? 'No Goods:' : appLang === 'hi' ? 'नहीं लिया:' : 'નથી લીધો:'} ${cNo}</div>
+                <div class="bg-slate-100 border border-slate-300 text-slate-800 rounded-xl py-1.5">⚪ ${appLang === 'en' ? 'Pending:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${cPend}</div>
+              </div>
+              ${dayParties.length === 0
+                ? `<div class="text-xs text-slate-400 text-center py-3">—</div>`
+                : `<div class="space-y-1.5">${rowsHtml}</div>`
+              }
+            </div>
+          `;
+        })()}
 
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
           <div class="flex items-center justify-between">
@@ -6968,7 +7136,14 @@
           <input id="accCreditInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
         ` : `
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party / Account Name *' : appLang === 'hi' ? 'पार्टी / खाता नाम *' : 'પાર્ટી / ખાતાનું નામ *'}</label>
-          <input id="accPartyInp" type="text" placeholder="..." class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
+          <div class="relative mb-2.5">
+            <input id="accPartyInp" type="text" autocomplete="off"
+              onfocus="filterAccPartySuggestions(this.value)"
+              oninput="filterAccPartySuggestions(this.value)"
+              placeholder="${appLang === 'en' ? 'Type first letter (e.g. S)...' : appLang === 'hi' ? 'पहला अक्षर लिखें (जैसे S)...' : 'પહેલો અક્ષર લખો (દા.ત. S)...'}"
+              class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
+            <div id="accPartySuggestBox" class="hidden absolute left-0 right-0 top-full mt-1 z-40 bg-white border border-slate-300 rounded-2xl shadow-xl max-h-48 overflow-y-auto"></div>
+          </div>
         `}
 
         ${isGoods ? `
