@@ -19,39 +19,46 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+    #quotationPrintLayer {
+      display: none;
+    }
     @media print {
       body {
         background: #ffffff !important;
         padding-bottom: 0 !important;
+        margin: 0 !important;
       }
-      header, nav, .no-print, #toast, #modalBackdrop {
+      body.printing-quotation > *:not(#quotationPrintLayer) {
         display: none !important;
+        visibility: hidden !important;
       }
-      #mainApp {
-        max-width: 100% !important;
+      body.printing-quotation #quotationPrintLayer {
         display: block !important;
-      }
-      #viewContainer {
-        padding: 0 !important;
-      }
-      body.printing-quotation #mainApp {
-        display: none !important;
-      }
-      body.printing-quotation #modalBackdrop {
-        display: block !important;
+        visibility: visible !important;
         position: static !important;
-        background: #ffffff !important;
-        padding: 0 !important;
-      }
-      body.printing-quotation #modalBox {
+        width: 100% !important;
         max-width: 100% !important;
-        max-height: none !important;
-        box-shadow: none !important;
-        border: none !important;
-        padding: 0 !important;
+        margin: 0 !important;
+        padding: 16px !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
       }
-      body.printing-quotation .no-print-quot {
+      body.printing-quotation #quotationPrintLayer * {
+        visibility: visible !important;
+      }
+      body:not(.printing-quotation) header,
+      body:not(.printing-quotation) nav,
+      body:not(.printing-quotation) .no-print,
+      body:not(.printing-quotation) #toast,
+      body:not(.printing-quotation) #modalBackdrop {
         display: none !important;
+      }
+      body:not(.printing-quotation) #mainApp {
+        max-width: 100% !important;
+        display: block !important;
+      }
+      body:not(.printing-quotation) #viewContainer {
+        padding: 0 !important;
       }
       .print-break-inside {
         break-inside: avoid;
@@ -60,6 +67,9 @@
   </style>
 </head>
 <body class="min-h-screen select-none">
+  <!-- કોટેશન પ્રિન્ટ માટે અલગ લેયર -->
+  <div id="quotationPrintLayer" class="hidden"></div>
+
 
   <!-- નોટિફિકેશન ટોસ્ટ -->
   <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] hidden bg-slate-900 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-2xl shadow-2xl border border-slate-700 transition-all text-center max-w-[92vw]"></div>
@@ -3760,10 +3770,23 @@
           </div>
 
           <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3 space-y-2">
-            <div class="text-xs font-extrabold text-amber-950">${t('zeroHisabTitle')}</div>
+            <div class="text-xs font-extrabold text-amber-950">${appLang === 'en' ? '🧹 1A. Reset Ladies / Job-Work Hisab Only (Keep Names)' : appLang === 'hi' ? '🧹 1A. सिर्फ़ लेडीज़ / जॉब-वर्क हिसाब ज़ीरो करें (नाम रखें)' : '🧹 ૧A. ફક્ત લેડીઝ / જોબ-વર્ક હિસાબ ઝીરો કરો (નામો સાચવી રાખો)'}</div>
             <p class="text-[11px] text-amber-900 leading-relaxed">${t('zeroHisabDesc')}</p>
             <button type="button" onclick="openZeroHisabOnlyModal()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-sm">
-              ${t('zeroHisabBtn')}
+              ${appLang === 'en' ? '🧹 Reset Ladies Hisab Only' : appLang === 'hi' ? '🧹 सिर्फ़ लेडीज़ हिसाब ज़ीरो करें' : '🧹 ફક્ત લેડીઝ હિસાબ ઝીરો કરો'}
+            </button>
+          </div>
+
+          <div class="bg-indigo-50 border-2 border-indigo-300 rounded-2xl p-3 space-y-2">
+            <div class="text-xs font-extrabold text-indigo-950">${appLang === 'en' ? '🧹 1B. Reset Accounts / Sales / Stock / Cash / Bank Only (Keep Names)' : appLang === 'hi' ? '🧹 1B. सिर्फ़ अकाउंट / सेल्स / स्टॉक / कैश / बैंक हिसाब ज़ीरो करें (नाम रखें)' : '🧹 ૧B. ફક્ત એકાઉન્ટ / સેલ્સ / સ્ટોક / કેશ / બેંક હિસાબ ઝીરો કરો (નામો સાચવી રાખો)'}</div>
+            <p class="text-[11px] text-indigo-900 leading-relaxed">${appLang === 'en'
+              ? 'All Sales, Purchase, Cash, Bank, Selling Pocket & Stock entries reset to ₹0 / 0 Bandha — while Ladies Hisab, Society names, Worker names, Route/Party names, Partners & Bank accounts stay safe.'
+              : appLang === 'hi'
+                ? 'सभी सेल्स, परचेज़, कैश, बैंक, सेलिंग पॉकेट और स्टॉक एंट्री ज़ीरो हो जाएंगी — जबकि लेडीज़ हिसाब, सोसायटी, बहनें, रूट/पार्टी, पार्टनर और बैंक खाते सुरक्षित रहेंगे।'
+                : 'બધી સેલ્સ, પરચેઝ, કેશ, બેંક, સેલિંગ પોકેટ અને સ્ટોકની એન્ટ્રીઓ ઝીરો થઈ જશે — જ્યારે લેડીઝનો હિસાબ, સોસાયટી/બહેનોના નામો, રૂટ/પાર્ટીઓ, પાર્ટનર અને બેંક ખાતા સુરક્ષિત રહેશે.'
+            }</p>
+            <button type="button" onclick="openZeroAccountsOnlyModal()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
+              ${appLang === 'en' ? '🧹 Reset Accounts / Sales / Stock Only' : appLang === 'hi' ? '🧹 सिर्फ़ अकाउंट / सेल्स / स्टॉक ज़ीरो करें' : '🧹 ફક્ત એકાઉન્ટ / સેલ્સ / સ્ટોક ઝીરો કરો'}
             </button>
           </div>
 
@@ -3807,6 +3830,44 @@
       const pin = (pinEl ? pinEl.value : '').trim();
       if (pin !== ADMIN_PIN) return showToast('❌ PIN');
       db.transactions = [];
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅ 0');
+    }
+
+    function openZeroAccountsOnlyModal() {
+      if (!session || session.role !== 'admin') return;
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <h3 class="text-base font-extrabold text-indigo-950">🧹 ${appLang === 'en' ? 'Reset Accounts / Sales / Stock Only' : appLang === 'hi' ? 'अकाउंट / सेल्स / स्टॉक हिसाब ज़ीरो करें' : 'એકાઉન્ટ / સેલ્સ / સ્ટોક હિસાબ ઝીરો કરો'}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+        <div class="bg-indigo-50 border border-indigo-300 rounded-2xl p-3 text-xs text-indigo-950 space-y-1.5 mb-3">
+          <p>${appLang === 'en'
+            ? 'Resets all Sales, Purchase, Cash, Bank, Selling Pocket & Stock entries to ₹0 / 0 Bandha. Ladies job-work hisab and all saved names remain untouched.'
+            : appLang === 'hi'
+              ? 'सभी सेल्स, परचेज़, कैश, बैंक, सेलिंग पॉकेट और स्टॉक एंट्री ज़ीरो होंगी। लेडीज़ हिसाब और सभी नाम सुरक्षित रहेंगे।'
+              : 'બધી સેલ્સ, પરચેઝ, કેશ, બેંક, સેલિંગ પોકેટ અને સ્ટોકની એન્ટ્રીઓ ઝીરો થશે. લેડીઝનો હિસાબ અને બધા નામો સુરક્ષિત રહેશે.'
+          }</p>
+        </div>
+        <label class="block text-xs font-extrabold text-slate-700 mb-1">${t('adminPinLabel')} *</label>
+        <input id="zeroAccPinInp" type="password" inputmode="numeric" maxlength="4" placeholder="••••"
+          class="w-full text-center text-xl tracking-[0.4em] font-extrabold py-2.5 px-3 rounded-xl border-2 border-indigo-400 mb-3" />
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">${t('cancelBtn')}</button>
+          <button type="button" onclick="executeZeroAccountsOnly()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">✅ OK</button>
+        </div>
+      `);
+    }
+
+    async function executeZeroAccountsOnly() {
+      if (!session || session.role !== 'admin') return;
+      const pinEl = document.getElementById('zeroAccPinInp');
+      const pin = (pinEl ? pinEl.value : '').trim();
+      if (pin !== ADMIN_PIN) return showToast('❌ PIN');
+      db.accounts = { entries: [] };
+      db.dayRouteStatuses = {};
       closeModal();
       await cloudAutoPush();
       renderCurrentView();
@@ -3940,7 +4001,7 @@
     }
 
     function closeModal() {
-      document.body.classList.remove('printing-quotation');
+      cleanupQuotationPrintMode();
       document.getElementById('modalBackdrop').classList.add('hidden');
     }
 
@@ -7793,14 +7854,81 @@ function splitBandhaPackets(rawPackets) {
       `);
     }
 
+    function buildSingleQuotationSlipHtml(e) {
+      const prod = getProduct(e.product);
+      const b = Number(e.bandha) || 0;
+      const r = Number(e.saleRate) || 0;
+      const fp = Number(e.freePackets) || 0;
+      const amt = Number(e.amount) || 0;
+      const partyLabel = dispName(e.partyName || '');
+
+      return `
+        <div style="max-width:420px;margin:0 auto;border:2px solid #0f172a;border-radius:16px;padding:18px;background:#ffffff;color:#0f172a;font-family:'Noto Sans Gujarati','Noto Sans Devanagari',sans-serif;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid #cbd5e1;padding-bottom:10px;margin-bottom:12px;">
+            <div>
+              <div style="font-size:17px;font-weight:900;letter-spacing:0.3px;">સેમ્પલ કોટેશન</div>
+              <div style="font-size:12px;font-weight:700;color:#475569;margin-top:2px;">તારીખ: ${formatDisplayDate(e.date)}</div>
+            </div>
+            <div style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;">${escapeHtml(prod.short)}</div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:700;color:#64748b;">પાર્ટી / ગ્રાહક</div>
+            <div style="font-size:16px;font-weight:900;color:#0f172a;margin-top:2px;">${escapeHtml(partyLabel)}</div>
+          </div>
+
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;font-size:13px;">
+            <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-weight:700;">
+              <span>બાંધા:</span>
+              <span style="font-weight:900;">${fmtNum(b)} ${t('bandha')}</span>
+            </div>
+            ${r > 0 ? `
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-weight:700;">
+                <span>રેટ:</span>
+                <span style="font-weight:900;">${fmtRs(r)}</span>
+              </div>
+            ` : ''}
+            ${fp > 0 ? `
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-weight:700;">
+                <span>ફ્રી પેકેટ:</span>
+                <span style="font-weight:900;">${fmtNum(fp)}</span>
+              </div>
+            ` : ''}
+            <div style="display:flex;justify-content:space-between;align-items:center;border-top:1.5px solid #cbd5e1;padding-top:8px;margin-top:6px;">
+              <span style="font-size:14px;font-weight:900;">કુલ રકમ:</span>
+              <span style="font-size:18px;font-weight:900;">${fmtRs(amt)}</span>
+            </div>
+          </div>
+
+          ${e.note ? `<div style="margin-top:10px;font-size:12px;font-weight:700;color:#334155;">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
+        </div>
+      `;
+    }
+
+    function cleanupQuotationPrintMode() {
+      document.body.classList.remove('printing-quotation');
+      const layer = document.getElementById('quotationPrintLayer');
+      if (layer) {
+        layer.innerHTML = '';
+        layer.classList.add('hidden');
+      }
+    }
+
+    window.addEventListener('afterprint', cleanupQuotationPrintMode);
+
     function printSaleSampleQuotation(entryId) {
       const e = getSalesEntryForQuotation(entryId);
       if (!e) return;
-      openSaleSampleQuotationModal(entryId);
+      const layer = document.getElementById('quotationPrintLayer');
+      if (layer) {
+        layer.innerHTML = buildSingleQuotationSlipHtml(e);
+        layer.classList.remove('hidden');
+      }
       document.body.classList.add('printing-quotation');
       setTimeout(() => {
         window.print();
-      }, 120);
+        setTimeout(cleanupQuotationPrintMode, 1500);
+      }, 150);
     }
 
     function shareSaleSampleQuotationWhatsApp(entryId) {
