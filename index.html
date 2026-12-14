@@ -5049,44 +5049,51 @@
     }
 
 
-    async function pickPhoneContactForParty(nameInpId, phoneInpId, addrInpId) {
-      if (navigator.contacts && typeof navigator.contacts.select === 'function') {
-        try {
-          const props = ['name', 'tel', 'address'];
-          const opts = { multiple: false };
-          const contacts = await navigator.contacts.select(props, opts);
-          if (Array.isArray(contacts) && contacts.length > 0) {
-            const c = contacts[0];
-            const cName = Array.isArray(c.name) ? (c.name[0] || '') : (c.name || '');
-            let cTel = '';
-            if (Array.isArray(c.tel) && c.tel.length > 0) {
-              cTel = String(c.tel[0] || '').replace(/[^\d+]/g, '');
-              const digitsOnly = cTel.replace(/\D/g, '');
-              if (digitsOnly.length > 10) cTel = digitsOnly.slice(-10);
-              else cTel = digitsOnly;
-            }
-            let cAddr = '';
-            if (Array.isArray(c.address) && c.address.length > 0) {
-              const a0 = c.address[0];
-              if (typeof a0 === 'string') cAddr = a0;
-              else if (a0 && typeof a0 === 'object') {
-                cAddr = [a0.addressLine, a0.city, a0.region, a0.postalCode].filter(Boolean).join(', ');
-              }
-            }
+    function savePartyDraftSnapshot(isEdit) {
+      try {
+        const routeId = isEdit
+          ? (document.getElementById('editPartyRouteSel')?.value || '')
+          : (document.getElementById('newPartyRouteSel')?.value || '');
+        const name = isEdit
+          ? (document.getElementById('editPartyNameInp')?.value || '')
+          : (document.getElementById('newPartyNameInp')?.value || '');
+        const phone = isEdit
+          ? (document.getElementById('editPartyPhoneInp')?.value || '')
+          : (document.getElementById('newPartyPhoneInp')?.value || '');
+        const address = isEdit
+          ? (document.getElementById('editPartyAddrInp')?.value || '')
+          : (document.getElementById('newPartyAddrInp')?.value || '');
+        sessionStorage.setItem('guj_jw_party_draft_v1', JSON.stringify({ isEdit: !!isEdit, routeId, name, phone, address }));
+      } catch (e) {}
+    }
 
-            const nEl = document.getElementById(nameInpId);
-            const pEl = document.getElementById(phoneInpId);
-            const aEl = addrInpId ? document.getElementById(addrInpId) : null;
-            if (nEl && cName) nEl.value = cName;
-            if (pEl && cTel) pEl.value = cTel;
-            if (aEl && cAddr) aEl.value = cAddr;
-            showToast('✅');
-            return;
-          }
-        } catch (err) {
-          // User cancelled or browser blocked contact picker; fall back gracefully
-        }
+    function parsePastedContactBlock(rawText) {
+      const txt = String(rawText || '').trim();
+      if (!txt) return { name: '', phone: '' };
+      const phoneMatch = txt.match(/(?:\+?91[-\s]?)?([6-9]\d{9})|\b(\d{10})\b/);
+      const phone = phoneMatch ? (phoneMatch[1] || phoneMatch[2] || '') : '';
+      let namePart = txt;
+      if (phoneMatch) {
+        namePart = namePart.replace(phoneMatch[0], ' ');
       }
+      namePart = namePart.replace(/[+\-:|()\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return { name: namePart, phone };
+    }
+
+    function onPasteContactHelperChange() {
+      const raw = document.getElementById('cbPasteArea')?.value || '';
+      const parsed = parsePastedContactBlock(raw);
+      const nEl = document.getElementById('cbDirectNameInp');
+      const pEl = document.getElementById('cbDirectPhoneInp');
+      if (nEl && parsed.name) nEl.value = parsed.name;
+      if (pEl && parsed.phone) pEl.value = parsed.phone;
+    }
+
+    async function pickPhoneContactForParty(nameInpId, phoneInpId, addrInpId) {
+      savePartyDraftSnapshot(nameInpId.indexOf('edit') === 0);
+
+      // Avoid native browser Contact Picker when it triggers Chrome tab back-outs on Android search;
+      // open the stable in-app Contact Fill & Search modal instead so typing never exits Chrome.
 
       // Fallback when browser doesn't expose navigator.contacts.select directly:
       // Let user paste/type contact info or search existing saved parties/workers to auto-fill Name & Mobile, then edit freely.
@@ -5112,7 +5119,9 @@
         <div id="cbMatchBox" class="max-h-36 overflow-y-auto space-y-1 mb-2.5"></div>
 
         <div class="border-t border-slate-200 pt-2 space-y-2">
-          <div class="text-[10px] font-extrabold text-slate-600">${appLang === 'en' ? 'Or enter/paste directly:' : appLang === 'hi' ? 'या सीधे नाम और नंबर डालें:' : 'અથવા સીધું નામ અને નંબર નાખી ભરો:'}</div>
+          <div class="text-[10px] font-extrabold text-slate-600">${appLang === 'en' ? 'Paste shared contact text (auto-splits Name & Mobile):' : appLang === 'hi' ? 'कॉन्टैक्ट टेक्स्ट पेस्ट करें (नाम और नंबर अपने आप अलग होंगे):' : 'કોન્ટેક્ટ ટેક્સ્ટ પેસ્ટ કરો (નામ અને નંબર આપોઆપ અલગ થશે):'}</div>
+          <textarea id="cbPasteArea" rows="2" oninput="onPasteContactHelperChange()" placeholder="${appLang === 'en' ? 'e.g. Shankar Kirana Mahendrabhai 9876543210' : appLang === 'hi' ? 'जैसे शंकर किराणा महेंद्रभाई 9876543210' : 'દા.ત. શંકર કિરાણા મહેન્દ્રભાઈ 9876543210'}"
+            class="w-full py-1.5 px-2.5 rounded-xl border border-slate-300 text-xs font-semibold"></textarea>
           <input id="cbDirectNameInp" type="text" placeholder="${appLang === 'en' ? 'Contact Name' : appLang === 'hi' ? 'कॉन्टैक्ट नाम' : 'કોન્ટેક્ટ નામ'}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
           <input id="cbDirectPhoneInp" type="tel" maxlength="10" placeholder="9876543210" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
           <button type="button" onclick="applyCbDirectToForm('${nameInpId}', '${phoneInpId}')"
