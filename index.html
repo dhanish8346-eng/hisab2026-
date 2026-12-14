@@ -8810,8 +8810,8 @@ function splitBandhaPackets(rawPackets) {
       const e = getSalesEntryForQuotation(entryId);
       if (!e) return;
       const slipHtml = buildSingleQuotationSlipHtml(e);
-      const docHtml = `<!DOCTYPE html>
-<html lang="gu">
+      const docHtml = `<!-- doc -->
+<div class="quot-standalone-doc" data-lang="gu">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8829,7 +8829,7 @@ function splitBandhaPackets(rawPackets) {
   <div class="no-pr"><button type="button" class="pr-btn" onclick="window.print()">🖨️ પ્રિન્ટ / PDF</button></div>
   ${slipHtml}
 </body>
-</html>`;
+</div>`;
       const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
