@@ -5233,6 +5233,66 @@
       showToast(`#${targetPos}`);
     }
 
+
+    function openEditSalesPartyModal(partyId) {
+      if (!canUserAccessAccounts()) return;
+      const party = (db.salesParties || []).find(p => p.id === partyId);
+      if (!party) return;
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-slate-900">✏️ ${appLang === 'en' ? 'Edit Route Party' : appLang === 'hi' ? 'रूट पार्टी एडिट करें' : 'રૂટ પાર્ટી એડિટ કરો'}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Route *' : appLang === 'hi' ? 'रूट *' : 'રૂટ *'}</label>
+        <select id="editPartyRouteSel" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          ${(db.salesRoutes || []).map(rt => `<option value="${rt.id}" ${rt.id === party.routeId ? 'selected' : ''}>${escapeHtml(dispName(rt.name))}</option>`).join('')}
+        </select>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party / Shop Name *' : appLang === 'hi' ? 'पार्टी या दुकान का नाम *' : 'પાર્ટીનું નામ / દુકાનનું નામ *'}</label>
+        <input id="editPartyNameInp" type="text" value="${escapeHtml(party.name || '')}" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mobile Number' : appLang === 'hi' ? 'मोबाइल नंबर' : 'મોબાઈલ નંબર'}</label>
+        <input id="editPartyPhoneInp" type="tel" inputmode="numeric" maxlength="10" value="${escapeHtml(party.phone || '')}" placeholder="9876543210" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Address' : appLang === 'hi' ? 'पता (Address)' : 'એડ્રેસ (સરનામું)'}</label>
+        <input id="editPartyAddrInp" type="text" value="${escapeHtml(party.address || '')}" placeholder="${appLang === 'en' ? 'Area / Market / City' : appLang === 'hi' ? 'एरिया / मार्केट / पता' : 'વિસ્તાર / માર્કેટ / સરનામું'}" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="saveEditedSalesParty('${party.id}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow">${t('saveChangesBtn')}</button>
+      `);
+    }
+
+    async function saveEditedSalesParty(partyId) {
+      if (!canUserAccessAccounts()) return;
+      const party = (db.salesParties || []).find(p => p.id === partyId);
+      if (!party) return;
+
+      const newRouteId = document.getElementById('editPartyRouteSel')?.value || party.routeId;
+      const newName = (document.getElementById('editPartyNameInp')?.value || '').trim();
+      const newPhone = (document.getElementById('editPartyPhoneInp')?.value || '').trim();
+      const newAddr = (document.getElementById('editPartyAddrInp')?.value || '').trim();
+      if (!newName) return showToast('!');
+
+      const oldRouteId = party.routeId;
+      party.name = newName;
+      party.phone = newPhone;
+      party.address = newAddr;
+
+      if (oldRouteId !== newRouteId) {
+        party.routeId = newRouteId;
+        const oldOrdered = getRoutePartiesOrdered(oldRouteId);
+        const newOrdered = getRoutePartiesOrdered(newRouteId);
+        const others = (db.salesParties || []).filter(p => p.routeId !== oldRouteId && p.routeId !== newRouteId);
+        db.salesParties = [...others, ...oldOrdered, ...newOrdered];
+      }
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
     async function saveNewSalesParty() {
       if (!canUserAccessAccounts()) return;
       const routeId = document.getElementById('newPartyRouteSel')?.value;
@@ -6456,9 +6516,15 @@
                             ${(pt.phone || pt.address) ? `<div class="text-[10px] font-semibold text-slate-500 mt-0.5">${pt.phone ? '📞 ' + escapeHtml(pt.phone) : ''}${pt.phone && pt.address ? ' • ' : ''}${pt.address ? '📍 ' + escapeHtml(dispName(pt.address)) : ''}</div>` : ''}
                           </div>
                         </div>
-                        <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${ps.dueAmount > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-800'}">
-                          ${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(ps.dueAmount)}
-                        </span>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" onclick="openEditSalesPartyModal('${pt.id}')"
+                            class="text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-lg">
+                            ✏️
+                          </button>
+                          <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${ps.dueAmount > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-800'}">
+                            ${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(ps.dueAmount)}
+                          </span>
+                        </div>
                       </div>
                       <div class="text-[10px] font-bold text-slate-600 flex flex-wrap gap-2">
                         <span>${appLang === 'en' ? 'Sold:' : appLang === 'hi' ? 'बेचा:' : 'વેચેલ:'} <b>${fmtNum(ps.soldBandha)} ${t('bandha')}</b> (${fmtRs(ps.soldAmount)})</span>
@@ -6783,6 +6849,8 @@
                   </div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="openEditSalesPartyModal('${pt.id}')"
+                    class="px-1.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[10px] font-extrabold">✏️</button>
                   <button type="button" onclick="setDayRoutePartyStatus('${daySalesCheckDate}', '${pt.id}', 'took')"
                     class="px-2 py-1 rounded-lg border text-[10px] font-extrabold ${st === 'took' ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300'}">🟢</button>
                   <button type="button" onclick="setDayRoutePartyStatus('${daySalesCheckDate}', '${pt.id}', 'no_goods')"
@@ -6909,11 +6977,15 @@
                       <div class="text-[11px] font-semibold text-purple-900">Dr: ${escapeHtml(dispName(e.debitHead))} → Cr: ${escapeHtml(dispName(e.creditHead))}</div>
                     ` : ''}
                     ${e.note ? `<div class="text-[10px] text-slate-600">📝 ${escapeHtml(dispName(e.note))}</div>` : ''}
-                    ${(session && session.role === 'admin') ? `
-                      <div class="pt-1 flex justify-end">
+                    <div class="pt-1 flex items-center justify-end gap-1.5">
+                      ${e.kind === 'sales' ? `
+                        <button type="button" onclick="openSaleSampleQuotationModal('${e.id}')" class="text-[10px] font-extrabold bg-amber-100 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-lg">📋 સેમ્પલ કોટેશન</button>
+                        <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg">📲 WhatsApp</button>
+                      ` : ''}
+                      ${(session && session.role === 'admin') ? `
                         <button type="button" onclick="deleteAccountEntry('${e.id}')" class="text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-lg">🗑️ ${t('confirmDelBtn')}</button>
-                      </div>
-                    ` : ''}
+                      ` : ''}
+                    </div>
                   </div>
                 `;
               }).join('')}
@@ -7264,6 +7336,113 @@
       await cloudAutoPush();
       renderCurrentView();
       showToast('✅');
+    }
+
+
+    function buildSaleSampleQuotationText(e) {
+      const party = (db.salesParties || []).find(p => p.id === e.partyId);
+      const rt = (db.salesRoutes || []).find(r => r.id === (e.routeId || (party && party.routeId)));
+      const prodObj = getProduct(e.product);
+      const pName = dispName(e.partyName || (party && party.name) || '');
+      const pPhone = (party && party.phone) ? party.phone : '';
+      const pAddr = (party && party.address) ? dispName(party.address) : '';
+      const rName = rt ? dispName(rt.name) : '';
+
+      const lines = [
+        `📋 *સેમ્પલ કોટેશન / અંદાજપત્ર (SAMPLE QUOTATION / ESTIMATE)*`,
+        `⚠️ *આ કોઈ પાકું કે કાચું બિલ નથી | આ કોઈ ચલણ નથી*`,
+        `----------------------------------------`,
+        `📅 તારીખ: ${formatDisplayDate(e.date)}`,
+        pName ? `🏢 પાર્ટી / દુકાન: ${pName}` : '',
+        rName ? `🛣️ રૂટ: ${rName}` : '',
+        pPhone ? `📞 મોબાઈલ: ${pPhone}` : '',
+        pAddr ? `📍 એડ્રેસ: ${pAddr}` : '',
+        `🎨 પ્રોડક્ટ: ${prodObj.short}`,
+        (Number(e.bandha) > 0) ? `📦 બાંધા: ${fmtNum(e.bandha)}` : '',
+        `💰 અંદાજિત રકમ: *${fmtRs(e.amount)}*`,
+        e.note ? `📝 નોંધ: ${dispName(e.note)}` : '',
+        `----------------------------------------`,
+        `📌 *મહત્વની નોંધ (એકાઉન્ટિંગ & લીગલ):*`,
+        `• આ કોઈ પાકું બિલ (Tax Invoice) કે કાચું બિલ નથી.`,
+        `• આ કોઈ ડિલિવરી ચલણ (Delivery Challan) કે માલ મોકલ્યાનો/વેચાણનો પુરાવો નથી.`,
+        `• આ ફક્ત અંદાજપત્ર / કોટેશન (Sample Quotation / Estimate) છે જેથી તમે ખરીદી કરવી કે નહીં તેનો નિર્ણય લઈ શકો.`,
+        `• આ કોઈ કાયદેસરનું વેચાણ કે GST/કર-પાત્ર વ્યવહાર ગણાય નહીં.`
+      ].filter(Boolean);
+
+      return lines.join('\n');
+    }
+
+    function openSaleSampleQuotationModal(entryId) {
+      if (!canUserAccessAccounts()) return;
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const e = accEntries.find(x => x.id === entryId);
+      if (!e) return;
+
+      const party = (db.salesParties || []).find(p => p.id === e.partyId);
+      const rt = (db.salesRoutes || []).find(r => r.id === (e.routeId || (party && party.routeId)));
+      const prodObj = getProduct(e.product);
+      const pName = dispName(e.partyName || (party && party.name) || '-');
+      const pPhone = (party && party.phone) ? party.phone : '';
+      const pAddr = (party && party.address) ? dispName(party.address) : '';
+      const rName = rt ? dispName(rt.name) : '';
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">
+          <div>
+            <div class="inline-block text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-400 mb-1">
+              📋 સેમ્પલ કોટેશન / અંદાજપત્ર • SAMPLE QUOTATION
+            </div>
+            <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(pName)}</h3>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-2.5 text-[11px] font-extrabold text-amber-950 text-center mb-2.5">
+          ⚠️ આ કોઈ પાકું કે કાચું બિલ નથી • આ કોઈ ચલણ નથી • ફક્ત સેમ્પલ કોટેશન છે
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs space-y-1.5 mb-2.5">
+          <div class="flex justify-between"><span class="text-slate-500 font-bold">📅 તારીખ:</span><span class="font-extrabold text-slate-900">${formatDisplayDate(e.date)}</span></div>
+          ${rName ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">🛣️ રૂટ:</span><span class="font-extrabold text-slate-900">${escapeHtml(rName)}</span></div>` : ''}
+          ${pPhone ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📞 મોબાઈલ:</span><span class="font-extrabold text-slate-900">${escapeHtml(pPhone)}</span></div>` : ''}
+          ${pAddr ? `<div class="flex justify-between gap-2"><span class="text-slate-500 font-bold shrink-0">📍 એડ્રેસ:</span><span class="font-extrabold text-slate-900 text-right">${escapeHtml(pAddr)}</span></div>` : ''}
+          <div class="flex justify-between"><span class="text-slate-500 font-bold">🎨 પ્રોડક્ટ:</span><span class="font-extrabold ${prodObj.textCol}">${prodObj.short}</span></div>
+          ${Number(e.bandha) > 0 ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📦 બાંધા:</span><span class="font-extrabold text-slate-900">${fmtNum(e.bandha)}</span></div>` : ''}
+          <div class="pt-1.5 border-t border-slate-200 flex justify-between items-center">
+            <span class="text-slate-700 font-extrabold">💰 અંદાજિત રકમ:</span>
+            <span class="text-base font-extrabold text-emerald-700">${fmtRs(e.amount)}</span>
+          </div>
+          ${e.note ? `<div class="text-[11px] text-slate-700 bg-white p-2 rounded-xl border border-slate-200">📝 ${escapeHtml(dispName(e.note))}</div>` : ''}
+        </div>
+
+        <div class="bg-slate-100 border border-slate-300 rounded-2xl p-2.5 text-[10px] font-bold text-slate-700 leading-relaxed space-y-1 mb-3">
+          <div class="font-extrabold text-slate-900">📌 એકાઉન્ટિંગ & લીગલ નોંધ:</div>
+          <div>• આ કોઈ પાકું બિલ (Tax Invoice) કે કાચું બિલ નથી.</div>
+          <div>• આ કોઈ ડિલિવરી ચલણ (Delivery Challan) કે વેચાણનો પુરાવો નથી.</div>
+          <div>• આ ફક્ત અંદાજ / કોટેશન (Sample Quotation) છે જેના આધારે આગળ ખરીદીનો નિર્ણય લઈ શકાય.</div>
+          <div>• આ કોઈ કાયદેસરનું વેચાણ કે GST/કર-પાત્ર વ્યવહાર ગણાય નહીં.</div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')"
+            class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+            📲 WhatsApp
+          </button>
+          <button type="button" onclick="window.print()"
+            class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shadow">
+            🖨️ ${t('printPdfBtn')}
+          </button>
+        </div>
+      `);
+    }
+
+    function shareSaleSampleQuotationWhatsApp(entryId) {
+      if (!canUserAccessAccounts()) return;
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const e = accEntries.find(x => x.id === entryId);
+      if (!e) return;
+      const txt = buildSaleSampleQuotationText(e);
+      window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank');
     }
 
     async function deleteAccountEntry(entryId) {
