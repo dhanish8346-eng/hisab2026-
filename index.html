@@ -6852,6 +6852,7 @@
         if (staffCollected > 0) {
           db.accounts.entries.push({
             id: 'acc_' + nowTs + '_sp',
+            linkedSaleId: 'acc_' + nowTs + '_s',
             kind: 'sales_pocket_in',
             staffId: stfId,
             staffName: byName,
@@ -6913,6 +6914,7 @@
       if (cashPart > 0) {
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_c',
+          linkedSaleId: 'acc_' + nowTs + '_s',
           kind: 'cash',
           dir: 'in',
           holderId: cashHolderId,
@@ -6931,6 +6933,7 @@
       if (bankPart > 0) {
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_b',
+          linkedSaleId: 'acc_' + nowTs + '_s',
           kind: 'bank',
           dir: 'in',
           partyId: party ? party.id : '',
@@ -6961,20 +6964,26 @@
       const rtLabel = rt ? dispName(rt.name) : '';
       const pSum = getPartySalesSummary(party ? party.id : '', party ? party.name : '');
       const isSalesStaff = session && session.role === 'staff';
+      const defaultColDate = (currentTab === 'accounts' && daySalesCheckDate) ? daySalesCheckDate : getTodayISO();
 
       if (isSalesStaff) {
         openModal(`
           <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
             <div>
-              <h3 class="text-base font-extrabold text-amber-800">💼 ${appLang === 'en' ? 'Collect Payment into Selling Pocket' : appLang === 'hi' ? 'सेलिंग पॉकेट में पेमेंट जमा लें' : 'સેલિંગ પોકેટમાં પેમેન્ટ જમા લો'}</h3>
+              <h3 class="text-base font-extrabold text-amber-800">🕒 ${appLang === 'en' ? 'Collect Old / Pending Due' : appLang === 'hi' ? 'पुराना / बाकी पेमेंट जमा लें' : 'જૂના બાકી પૈસા જમા લો (પોકેટમાં)'}</h3>
               <p class="text-xs font-bold text-slate-600">🏢 ${escapeHtml(partyLabel)} ${rtLabel ? '• 🛣️ ' + escapeHtml(rtLabel) : ''}</p>
             </div>
             <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
           </div>
 
-          <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5 mb-3 text-xs flex items-center justify-between">
-            <span class="font-bold text-amber-950">${appLang === 'en' ? 'Party Pending Due:' : appLang === 'hi' ? 'पार्टी बाकी राशि:' : 'પાર્ટી બાકી રકમ:'}</span>
-            <span class="text-sm font-extrabold text-amber-800">${fmtRs(pSum.dueAmount)}</span>
+          <div class="bg-rose-50 border border-rose-300 rounded-2xl p-2.5 mb-2.5 text-xs flex items-center justify-between">
+            <span class="font-extrabold text-rose-900">🕒 ${appLang === 'en' ? 'Old Pending Due:' : appLang === 'hi' ? 'पुराना बाकी:' : 'જૂનું બાકી લેણું:'}</span>
+            <span class="text-sm font-extrabold text-rose-700">${fmtRs(pSum.dueAmount)}</span>
+          </div>
+
+          <div class="mb-2.5">
+            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today's Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
+            <input id="pcolStaffDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
           </div>
 
           <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
@@ -6982,7 +6991,7 @@
             class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 text-base font-extrabold mb-2.5" />
 
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
-          <input id="partyCashNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+          <input id="partyCashNoteInp" type="text" placeholder="${appLang === 'en' ? 'Old due collected' : appLang === 'hi' ? 'पुराना बाकी जमा' : 'જૂના બાકી પૈસા જમા'}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
           <button type="button" onclick="submitPartyCashIn('${party ? party.id : ''}', '${rt ? rt.id : ''}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-lg">
             ${t('saveBtn')}
@@ -6994,25 +7003,30 @@
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-amber-800">💵 ${appLang === 'en' ? 'Receive Party Payment (Cash / Bank)' : appLang === 'hi' ? 'पार्टी पेमेंट जमा लें (कैश / बैंक)' : 'પાર્ટી પેમેન્ટ જમા લો (કેશ / બેંક)'}</h3>
+            <h3 class="text-base font-extrabold text-amber-800">🕒 ${appLang === 'en' ? 'Collect Old / Pending Payment' : appLang === 'hi' ? 'पुराना / बाकी पेमेंट जमा लें' : 'જૂના બાકી પૈસા જમા લો (કેશ / બેંક)'}</h3>
             <p class="text-xs font-bold text-slate-600">🏢 ${escapeHtml(partyLabel)} ${rtLabel ? '• 🛣️ ' + escapeHtml(rtLabel) : ''}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
 
-        <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5 mb-3 text-xs flex items-center justify-between">
-          <span class="font-bold text-amber-950">${appLang === 'en' ? 'Party Pending Due:' : appLang === 'hi' ? 'पार्टी बाकी राशि:' : 'પાર્ટી બાકી રકમ:'}</span>
-          <span class="text-sm font-extrabold text-amber-800">${fmtRs(pSum.dueAmount)}</span>
+        <div class="bg-rose-50 border border-rose-300 rounded-2xl p-2.5 mb-2.5 text-xs flex items-center justify-between">
+          <span class="font-extrabold text-rose-900">🕒 ${appLang === 'en' ? 'Old Pending Due:' : appLang === 'hi' ? 'पुराना बाकी:' : 'જૂનું બાકી લેણું:'}</span>
+          <span class="text-sm font-extrabold text-rose-700">${fmtRs(pSum.dueAmount)}</span>
+        </div>
+
+        <div class="mb-2.5">
+          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (Adds to Today's Cash/Bank)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश/बैंक में जुड़ेगी)' : 'જમા તારીખ (આજની કેશ / બેંકમાં જમા થશે)'}</label>
+          <input id="pcolDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
         </div>
 
         <p class="text-[10px] font-bold text-slate-600 mb-1.5">
-          ${appLang === 'en' ? 'Enter Cash, Bank, or split both (e.g. half Cash + half Bank) to settle balance to 0.' : appLang === 'hi' ? 'बैलेंस 0 करने के लिए कैश, बैंक या दोनों (आधा कैश + आधा बैंक) डालें।' : 'બેલેન્સ ઝીરો કરવા કેશ, બેંક અથવા બંને (અડધું કેશ + અડધું બેંક) નાખો.'}
+          ${appLang === 'en' ? 'Enter Cash, Bank, or split both on the selected date to match cash tally and reduce party due.' : appLang === 'hi' ? 'कैश मिलान और पार्टी बाकी घटाने के लिए तारीख पर कैश, बैंक या दोनों डालें।' : 'આજની કેશ/બેંક મેચ કરવા અને પાર્ટીનું જૂનું બાકી ઘટાડવા કેશ, બેંક અથવા બંને નાખો.'}
         </p>
 
         ${buildBankAndModeSelectorHtml('pcol', party ? party.id : '', rt ? rt.id : '', false)}
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
-        <input id="partyCashNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+        <input id="partyCashNoteInp" type="text" placeholder="${appLang === 'en' ? 'Old pending due collected' : appLang === 'hi' ? 'पुराना बाकी जमा' : 'જૂના બાકી પૈસા જમા'}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
         <button type="button" onclick="submitPartyCashIn('${party ? party.id : ''}', '${rt ? rt.id : ''}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-lg">
           ${t('saveBtn')}
@@ -7027,16 +7041,24 @@
     async function submitPartyCashIn(partyId, routeId) {
       if (!canUserAccessAccounts()) return;
       const party = (db.salesParties || []).find(p => p.id === partyId);
-      const note = (document.getElementById('partyCashNoteInp')?.value || '').trim();
+      const rawNote = (document.getElementById('partyCashNoteInp')?.value || '').trim();
       const isSalesStaff = session && session.role === 'staff';
 
       if (!db.accounts) db.accounts = { entries: [] };
       const nowTs = Date.now();
-      const dt = getTodayISO();
+      const dt = (isSalesStaff
+        ? document.getElementById('pcolStaffDateInp')?.value
+        : document.getElementById('pcolDateInp')?.value) || getTodayISO();
       const tm = getNowTime24();
       const byName = (session && session.name) || '👑 એડમિન';
       const rId = routeId || (party ? party.routeId : '');
       const pName = party ? party.name : '';
+      const defaultOldTag = appLang === 'en'
+        ? `Old Due Collected (${dispName(pName)})`
+        : appLang === 'hi'
+          ? `पुराना बाकी जमा (${dispName(pName)})`
+          : `જૂના બાકી જમા (${dispName(pName)})`;
+      const finalNote = rawNote || defaultOldTag;
 
       if (isSalesStaff) {
         const amt = Math.max(0, Number(document.getElementById('pcolStaffAmtInp')?.value) || 0);
@@ -7048,6 +7070,7 @@
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_sp',
           kind: 'sales_pocket_in',
+          isOldDueCollection: true,
           staffId: stfId,
           staffName: byName,
           staffPhone: stfPhone,
@@ -7057,7 +7080,7 @@
           amount: amt,
           date: dt,
           time: tm,
-          note: note || dispName(pName),
+          note: finalNote,
           createdAt: nowTs,
           createdBy: byName
         });
@@ -7083,6 +7106,7 @@
           id: 'acc_' + nowTs + '_c',
           kind: 'cash',
           dir: 'in',
+          isOldDueCollection: true,
           holderId: cashHolderId,
           partyId: party ? party.id : '',
           routeId: rId,
@@ -7090,7 +7114,7 @@
           amount: cashAmt,
           date: dt,
           time: tm,
-          note: note || `${getHolderDisplayName(cashHolderId)} • ${dispName(pName)}`,
+          note: rawNote || `${appLang === 'en' ? 'Old Due' : appLang === 'hi' ? 'पुराना बाकी' : 'જૂના બાકી'} • ${getHolderDisplayName(cashHolderId)} • ${dispName(pName)}`,
           createdAt: nowTs,
           createdBy: byName
         });
@@ -7101,6 +7125,7 @@
           id: 'acc_' + nowTs + '_b',
           kind: 'bank',
           dir: 'in',
+          isOldDueCollection: true,
           partyId: party ? party.id : '',
           routeId: rId,
           partyName: pName,
@@ -7109,7 +7134,7 @@
           amount: bankAmt,
           date: dt,
           time: tm,
-          note: note || `${dispName(pName)} • ${getBankAccountName(bankId)} • ${getTransferModeLabel(transferMode)}`,
+          note: rawNote || `${appLang === 'en' ? 'Old Due' : appLang === 'hi' ? 'पुराना बाकी' : 'જૂના બાકી'} • ${dispName(pName)} • ${getBankAccountName(bankId)} • ${getTransferModeLabel(transferMode)}`,
           createdAt: nowTs + 1,
           createdBy: byName
         });
@@ -8324,8 +8349,24 @@ function splitBandhaPackets(rawPackets) {
         { id: 'journal', label: labels.journal }
       ];
 
+      const saleIdsSet = new Set(accEntries.filter(x => x.kind === 'sales').map(x => x.id));
+      const saleTsPrefixes = new Set(
+        accEntries
+          .filter(x => x.kind === 'sales' && x.id && x.id.endsWith('_s'))
+          .map(x => x.id.slice(0, -2))
+      );
+      const isLinkedSaleChild = (e) => {
+        if (!e || e.kind === 'sales' || e.isOldDueCollection === true) return false;
+        if (e.linkedSaleId && saleIdsSet.has(e.linkedSaleId)) return true;
+        if (e.id) {
+          const m = e.id.match(/^(acc_\d+)_(?:c|b|sp)$/);
+          if (m && saleTsPrefixes.has(m[1])) return true;
+        }
+        return false;
+      };
+
       const filteredEntries = activeAccountSubTab === 'all' || activeAccountSubTab === 'stock'
-        ? accEntries
+        ? accEntries.filter(e => !isLinkedSaleChild(e))
         : accEntries.filter(e => e.kind === activeAccountSubTab);
 
       const bankList = Object.values(cb.byBank || {});
@@ -8627,12 +8668,82 @@ function splitBandhaPackets(rawPackets) {
                   admin_adj: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${e.adjDir === 'less' ? 'bg-rose-600 text-white' : 'bg-emerald-700 text-white'}">🔐 ${e.adjDir === 'less' ? '➖ Less' : '➕ Add'}</span>`
                 }[e.kind] || '';
                 const prodObj = getProduct(e.product);
+                let saleBreakdownHtml = '';
+                let salePaidTickBadge = '';
+                if (e.kind === 'sales') {
+                  const totSaleAmt = Number(e.amount) || 0;
+                  const cAmt = Math.max(0, Number(e.cashPart) || 0);
+                  const bAmt = Math.max(0, Number(e.bankPart) || 0);
+                  const isPocketSale = e.paymentMode === 'pocket' || (!!e.staffId && bAmt === 0 && cAmt > 0);
+                  const paidSum = Math.round((cAmt + bAmt) * 100) / 100;
+                  const dueRem = Math.max(0, Math.round((totSaleAmt - paidSum) * 100) / 100);
+
+                  if (paidSum > 0 && dueRem === 0) {
+                    salePaidTickBadge = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-400">✓ ${fmtRs(paidSum)} ${appLang === 'en' ? 'Full Paid' : appLang === 'hi' ? 'पूरा जमा' : 'પૂરા આવ્યા'}</span>`;
+                  }
+
+                  const boxes = [];
+                  if (cAmt > 0) {
+                    if (isPocketSale) {
+                      boxes.push(`
+                        <div class="rounded-xl px-2.5 py-1.5 bg-teal-50 border border-teal-300">
+                          <div class="text-[10px] font-extrabold text-teal-900">💼 ${appLang === 'en' ? 'Pocket Received' : appLang === 'hi' ? 'पॉकेट जमा' : 'પોકેટમાં આવ્યા'}</div>
+                          <div class="text-xs font-extrabold text-teal-800">${fmtRs(cAmt)}</div>
+                          <div class="text-[9px] font-bold text-teal-700 truncate">${escapeHtml(dispName(e.createdBy || ''))}</div>
+                        </div>
+                      `);
+                    } else {
+                      boxes.push(`
+                        <div class="rounded-xl px-2.5 py-1.5 bg-amber-50 border border-amber-300">
+                          <div class="text-[10px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? 'Cash Received' : appLang === 'hi' ? 'कैश जमा' : 'કેશ આવ્યા'}</div>
+                          <div class="text-xs font-extrabold text-amber-900">${fmtRs(cAmt)}</div>
+                          <div class="text-[9px] font-bold text-amber-800 truncate">${escapeHtml(getHolderDisplayName(e.cashHolderId))}</div>
+                        </div>
+                      `);
+                    }
+                  }
+                  if (bAmt > 0) {
+                    const bTitle = e.bankId ? getBankAccountName(e.bankId) : (appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક');
+                    const bMode = e.transferMode ? getTransferModeLabel(e.transferMode) : '';
+                    boxes.push(`
+                      <div class="rounded-xl px-2.5 py-1.5 bg-indigo-50 border border-indigo-300">
+                        <div class="text-[10px] font-extrabold text-indigo-950">🏦 ${escapeHtml(bTitle)}</div>
+                        <div class="text-xs font-extrabold text-indigo-800">${fmtRs(bAmt)}</div>
+                        ${bMode ? `<div class="text-[9px] font-bold text-indigo-700 truncate">${escapeHtml(bMode)}</div>` : ''}
+                      </div>
+                    `);
+                  }
+                  if (dueRem > 0) {
+                    boxes.push(`
+                      <div class="rounded-xl px-2.5 py-1.5 bg-rose-50 border-2 border-rose-400">
+                        <div class="text-[10px] font-extrabold text-rose-900">🔴 ${appLang === 'en' ? 'Due' : appLang === 'hi' ? 'बाकी' : 'બાકી રકમ'}</div>
+                        <div class="text-xs font-extrabold text-rose-700">${fmtRs(dueRem)}</div>
+                        <div class="text-[9px] font-bold text-rose-600">${appLang === 'en' ? 'Pending' : appLang === 'hi' ? 'लेना बाकी' : 'લેવાના બાકી'}</div>
+                      </div>
+                    `);
+                  } else if (paidSum > 0) {
+                    boxes.push(`
+                      <div class="rounded-xl px-2.5 py-1.5 bg-emerald-50 border-2 border-emerald-400">
+                        <div class="text-[10px] font-extrabold text-emerald-900">✓ ${appLang === 'en' ? 'Received' : appLang === 'hi' ? 'पूरा जमा' : 'પૂરા આવ્યા'}</div>
+                        <div class="text-xs font-extrabold text-emerald-700">${fmtRs(paidSum)} ✓</div>
+                        <div class="text-[9px] font-bold text-emerald-700">${appLang === 'en' ? 'Full Paid' : appLang === 'hi' ? 'पूरा हिसाब' : 'પૂરું પેમેન્ટ જમા'}</div>
+                      </div>
+                    `);
+                  }
+
+                  if (boxes.length > 0) {
+                    const gridCols = boxes.length === 1 ? 'grid-cols-1' : (boxes.length === 2 ? 'grid-cols-2' : 'grid-cols-3');
+                    saleBreakdownHtml = `<div class="grid ${gridCols} gap-1.5 pt-1">${boxes.join('')}</div>`;
+                  }
+                }
                 return `
-                  <div class="rounded-2xl p-2.5 border border-slate-200 bg-slate-50/70 text-xs space-y-1">
+                  <div class="rounded-2xl p-2.5 border border-slate-200 bg-slate-50/70 text-xs space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-1.5 flex-wrap">
                         ${kindBadge}
                         ${(e.kind === 'sales' || e.kind === 'purchase') ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${prodObj.badgeBg}">${prodObj.short}</span>` : ''}
+                        ${salePaidTickBadge}
+                        ${e.isOldDueCollection ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300">🕒 ${appLang === 'en' ? 'Old Due In' : appLang === 'hi' ? 'पुराना बाकी जमा' : 'જૂના પૈસા જમા'}</span>` : ''}
                         ${e.kind === 'cash' ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950">🤝 ${escapeHtml(getHolderDisplayName(e.holderId))}</span>` : ''}
                         ${(e.kind === 'bank' && e.bankId) ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-900">🏦 ${escapeHtml(getBankAccountName(e.bankId))} • ${escapeHtml(getTransferModeLabel(e.transferMode))}</span>` : ''}
                       </div>
@@ -8645,6 +8756,7 @@ function splitBandhaPackets(rawPackets) {
                     ${(Number(e.bandha) > 0 || Number(e.freePackets) > 0 || Number(e.weight) > 0) ? `
                       <div class="text-[11px] font-semibold text-slate-600">${fmtNum(e.bandha)} ${t('bandha')}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}${Number(e.freePackets) > 0 ? ` • 🎁 ${fmtNum(e.freePackets)} ${appLang === 'en' ? 'Free Pkts' : appLang === 'hi' ? 'फ्री पैकेट' : 'ફ્રી પેકેટ'}` : ''}${Number(e.weight) > 0 ? ' • ' + fmtNum(e.weight) + ' kg' : ''}</div>
                     ` : ''}
+                    ${saleBreakdownHtml}
                     ${(e.kind === 'journal' && (e.debitHead || e.creditHead)) ? `
                       <div class="text-[11px] font-semibold text-purple-900">Dr: ${escapeHtml(dispName(e.debitHead))} → Cr: ${escapeHtml(dispName(e.creditHead))}</div>
                     ` : ''}
@@ -9550,8 +9662,9 @@ function splitBandhaPackets(rawPackets) {
         computedParty = `${computedDr} → ${computedCr}`;
       }
 
+      const mainAccEntryId = 'acc_' + nowTs + '_' + Math.random().toString(36).slice(2, 6);
       db.accounts.entries.push({
-        id: 'acc_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
+        id: mainAccEntryId,
         kind,
         journalTransferType,
         fromHolderId: jFromHolder,
@@ -9587,6 +9700,7 @@ function splitBandhaPackets(rawPackets) {
       if (kind === 'sales' && cashPart > 0) {
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_c',
+          linkedSaleId: mainAccEntryId,
           kind: 'cash',
           dir: 'in',
           holderId: 'admin',
@@ -9604,6 +9718,7 @@ function splitBandhaPackets(rawPackets) {
         const defBank = (Array.isArray(db.bankAccounts) && db.bankAccounts[0]) ? db.bankAccounts[0].id : 'bnk_company';
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_b',
+          linkedSaleId: mainAccEntryId,
           kind: 'bank',
           dir: 'in',
           partyId: matchedParty ? matchedParty.id : '',
@@ -9746,7 +9861,13 @@ function splitBandhaPackets(rawPackets) {
     async function deleteAccountEntry(entryId) {
       if (!session || session.role !== 'admin' || canUserReadOnlyAccounts()) return;
       if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
-      db.accounts.entries = db.accounts.entries.filter(e => e.id !== entryId);
+      const legacyTsPrefix = (entryId && entryId.endsWith('_s')) ? entryId.slice(0, -2) : '';
+      db.accounts.entries = db.accounts.entries.filter(e => {
+        if (e.id === entryId) return false;
+        if (e.linkedSaleId === entryId) return false;
+        if (legacyTsPrefix && (e.id === legacyTsPrefix + '_c' || e.id === legacyTsPrefix + '_b' || e.id === legacyTsPrefix + '_sp')) return false;
+        return true;
+      });
       await cloudAutoPush();
       renderCurrentView();
       showToast('🗑️');
