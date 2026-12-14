@@ -7842,11 +7842,14 @@ function splitBandhaPackets(rawPackets) {
             ${e.note ? `<div class="text-xs font-semibold text-slate-700">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
           </div>
 
-          <div class="grid grid-cols-2 gap-2 no-print-quot">
-            <button type="button" onclick="printSaleSampleQuotation('${e.id}')" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold shadow">
-              🖨️ પ્રિન્ટ કાઢો
+          <div class="grid grid-cols-3 gap-1.5 no-print-quot">
+            <button type="button" onclick="printSaleSampleQuotation('${e.id}')" class="py-2.5 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold shadow">
+              🖨️ પ્રિન્ટ / PDF
             </button>
-            <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+            <button type="button" onclick="downloadSingleQuotationFile('${e.id}')" class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold shadow">
+              📄 Slip ફાઈલ
+            </button>
+            <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow">
               📲 WhatsApp
             </button>
           </div>
@@ -7907,21 +7910,16 @@ function splitBandhaPackets(rawPackets) {
 
     function cleanupQuotationPrintMode() {
       document.body.classList.remove('printing-quotation');
-      const mainApp = document.getElementById('mainApp');
-      const modalBackdrop = document.getElementById('modalBackdrop');
+      const hiddenEls = document.querySelectorAll('[data-quot-hidden="1"]');
+      hiddenEls.forEach(el => {
+        el.style.removeProperty('display');
+        el.removeAttribute('data-quot-hidden');
+      });
       const layer = document.getElementById('quotationPrintLayer');
-      if (mainApp && mainApp.dataset.prevDisplay !== undefined) {
-        mainApp.style.display = mainApp.dataset.prevDisplay;
-        delete mainApp.dataset.prevDisplay;
-      }
-      if (modalBackdrop && modalBackdrop.dataset.prevDisplay !== undefined) {
-        modalBackdrop.style.display = modalBackdrop.dataset.prevDisplay;
-        delete modalBackdrop.dataset.prevDisplay;
-      }
       if (layer) {
         layer.innerHTML = '';
         layer.classList.add('hidden');
-        layer.style.display = 'none';
+        layer.style.removeProperty('display');
       }
     }
 
@@ -7931,64 +7929,63 @@ function splitBandhaPackets(rawPackets) {
       const e = getSalesEntryForQuotation(entryId);
       if (!e) return;
       const slipHtml = buildSingleQuotationSlipHtml(e);
+      const layer = document.getElementById('quotationPrintLayer');
+      if (!layer) return;
 
-      // Try opening a clean standalone print window first so Android Chrome prints ONLY this slip
-      try {
-        const pw = window.open('', '_blank', 'width=480,height=640');
-        if (pw && pw.document) {
-          pw.document.open();
-          pw.document.write(`<!DOCTYPE html>
+      // Hide every direct child of body except #quotationPrintLayer with !important
+      Array.from(document.body.children).forEach(ch => {
+        if (ch !== layer) {
+          ch.setAttribute('data-quot-hidden', '1');
+          ch.style.setProperty('display', 'none', 'important');
+        }
+      });
+
+      layer.innerHTML = slipHtml;
+      layer.classList.remove('hidden');
+      layer.style.setProperty('display', 'block', 'important');
+      document.body.classList.add('printing-quotation');
+
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          window.print();
+          setTimeout(cleanupQuotationPrintMode, 2500);
+        }, 200);
+      });
+    }
+
+    function downloadSingleQuotationFile(entryId) {
+      const e = getSalesEntryForQuotation(entryId);
+      if (!e) return;
+      const slipHtml = buildSingleQuotationSlipHtml(e);
+      const docHtml = `<!DOCTYPE html>
 <html lang="gu">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>સેમ્પલ કોટેશન</title>
+  <title>સેમ્પલ કોટેશન - ${escapeHtml(dispName(e.partyName || ''))}</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700;800;900&family=Noto+Sans+Gujarati:wght@400;700;800;900&display=swap" rel="stylesheet">
   <style>
     * { font-family: 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif; box-sizing: border-box; }
     body { margin: 0; padding: 16px; background: #ffffff; color: #0f172a; }
     .no-pr { text-align: center; margin-bottom: 14px; }
-    .pr-btn { padding: 10px 20px; border: 0; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
+    .pr-btn { padding: 10px 22px; border: 0; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
     @media print { .no-pr { display: none !important; } body { padding: 0; } }
   </style>
 </head>
 <body>
   <div class="no-pr"><button type="button" class="pr-btn" onclick="window.print()">🖨️ પ્રિન્ટ / PDF</button></div>
   ${slipHtml}
-  <script>
-    window.addEventListener('load', function() {
-      setTimeout(function() { window.print(); }, 250);
-    });
-  <\/script>
 </body>
-</html>`);
-          pw.document.close();
-          return;
-        }
-      } catch (err) {}
-
-      // Fallback: hide #mainApp and #modalBackdrop directly in DOM and show only #quotationPrintLayer
-      const mainApp = document.getElementById('mainApp');
-      const modalBackdrop = document.getElementById('modalBackdrop');
-      const layer = document.getElementById('quotationPrintLayer');
-      if (mainApp) {
-        mainApp.dataset.prevDisplay = mainApp.style.display || '';
-        mainApp.style.display = 'none';
-      }
-      if (modalBackdrop) {
-        modalBackdrop.dataset.prevDisplay = modalBackdrop.style.display || '';
-        modalBackdrop.style.display = 'none';
-      }
-      if (layer) {
-        layer.innerHTML = slipHtml;
-        layer.classList.remove('hidden');
-        layer.style.display = 'block';
-      }
-      document.body.classList.add('printing-quotation');
-      setTimeout(() => {
-        window.print();
-        setTimeout(cleanupQuotationPrintMode, 1800);
-      }, 150);
+</html>`;
+      const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeParty = String(e.partyName || 'quotation').replace(/[^a-zA-Z0-9઀-૿_-]+/g, '_');
+      a.download = `quotation_${safeParty}_${e.date || getTodayISO()}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('✅ Slip ફાઈલ ડાઉનલોડ થઈ');
     }
 
     function shareSaleSampleQuotationWhatsApp(entryId) {
