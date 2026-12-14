@@ -3755,7 +3755,10 @@
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <h3 class="text-base font-extrabold text-amber-900">${t('zeroHisabTitle')}</h3>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="closeModal(); openPartnerTransferModal('cash');" class="text-[10px] font-extrabold bg-emerald-600 text-white px-2.5 py-1.5 rounded-xl">🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}</button>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
         </div>
         <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 text-xs text-amber-950 space-y-1.5 mb-3">
           <p>${t('zeroHisabDesc')}</p>
@@ -5698,6 +5701,20 @@
               byBank[e.bankId].balance = Math.round((byBank[e.bankId].balance - amt) * 100) / 100;
             }
           }
+        } else if (e.kind === 'partner_cash_transfer') {
+          const fH = e.fromHolderId || 'admin';
+          const tH = e.toHolderId || 'admin';
+          cashByHolder[fH] = Math.round(((cashByHolder[fH] || 0) - amt) * 100) / 100;
+          cashByHolder[tH] = Math.round(((cashByHolder[tH] || 0) + amt) * 100) / 100;
+        } else if (e.kind === 'partner_bank_transfer') {
+          if (e.fromBankId && byBank[e.fromBankId]) {
+            byBank[e.fromBankId].outAmt = Math.round((byBank[e.fromBankId].outAmt + amt) * 100) / 100;
+            byBank[e.fromBankId].balance = Math.round((byBank[e.fromBankId].balance - amt) * 100) / 100;
+          }
+          if (e.toBankId && byBank[e.toBankId]) {
+            byBank[e.toBankId].inAmt = Math.round((byBank[e.toBankId].inAmt + amt) * 100) / 100;
+            byBank[e.toBankId].balance = Math.round((byBank[e.toBankId].balance + amt) * 100) / 100;
+          }
         } else if (e.kind === 'journal') {
           journalCount += 1;
         }
@@ -5726,6 +5743,134 @@
         salesAmt: Math.round(salesAmt * 100) / 100,
         journalCount
       };
+    }
+
+
+    function openPartnerTransferModal(initialMode) {
+      if (!canUserAccessAccounts()) return;
+      const mode = initialMode === 'bank' ? 'bank' : 'cash';
+      const holders = getCashHoldersList();
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">🔄 ${appLang === 'en' ? 'Partner ↔ Partner / Admin Transfer' : appLang === 'hi' ? 'पार्टनर ↔ पार्टनर / एडमिन ट्रांसफर' : 'પાર્ટનર ↔ પાર્ટનર / એડમિન ટ્રાન્સફર'}</h3>
+            <p class="text-[11px] font-bold text-slate-500">${appLang === 'en' ? 'Move cash or bank balance between partners while keeping total unchanged' : appLang === 'hi' ? 'कुल राशि बदले बिना पार्टनर के बीच कैश या बैंक ट्रांसफर करें' : 'કુલ ટોટલ કેશ/બેલેન્સ એ જ રહેશે, એકમાંથી બીજામાં જમા/બાદ થશે'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 mb-3">
+          <button type="button" onclick="openPartnerTransferModal('cash')"
+            class="py-2 px-2.5 rounded-xl border text-xs font-extrabold ${mode === 'cash' ? 'bg-amber-500 text-slate-950 border-amber-600 shadow' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            💵 ${appLang === 'en' ? 'Cash to Cash' : appLang === 'hi' ? 'कैश से कैश' : 'કેશ થી કેશ'}
+          </button>
+          <button type="button" onclick="openPartnerTransferModal('bank')"
+            class="py-2 px-2.5 rounded-xl border text-xs font-extrabold ${mode === 'bank' ? 'bg-indigo-600 text-white border-indigo-700 shadow' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            🏦 ${appLang === 'en' ? 'Bank to Bank' : appLang === 'hi' ? 'बैंक से बैंक' : 'બેંક થી બેંક'}
+          </button>
+        </div>
+
+        ${mode === 'cash' ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Cash Given From (Deduct)' : appLang === 'hi' ? 'किसके कैश से कटेगा?' : 'કોની કેશમાંથી બાદ થશે? (આપનાર)'} *</label>
+          <select id="ptCashFromSel" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
+            ${holders.map((h, i) => `<option value="${h.id}" ${i === 0 ? 'selected' : ''}>${escapeHtml(h.name)}</option>`).join('')}
+          </select>
+
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Cash Received By (Add)' : appLang === 'hi' ? 'किसके कैश में जुड़ेगा?' : 'કોની કેશમાં ઉમેરાશે? (લેનાર)'} *</label>
+          <select id="ptCashToSel" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
+            ${holders.map((h, i) => `<option value="${h.id}" ${i === 1 ? 'selected' : ''}>${escapeHtml(h.name)}</option>`).join('')}
+          </select>
+        ` : `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'From Bank Account (Deduct)' : appLang === 'hi' ? 'किस बैंक खाते से कटेगा?' : 'કયા બેંક ખાતામાંથી બાદ થશે?'} *</label>
+          <select id="ptBankFromSel" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
+            ${banks.map((b, i) => `<option value="${b.id}" ${i === 0 ? 'selected' : ''}>${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+          </select>
+
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'To Bank Account (Add)' : appLang === 'hi' ? 'किस बैंक खाते में जुड़ेगा?' : 'કયા બેંક ખાતામાં ઉમેરાશે?'} *</label>
+          <select id="ptBankToSel" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
+            ${banks.map((b, i) => `<option value="${b.id}" ${i === 1 ? 'selected' : ''}>${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+          </select>
+
+          <label class="block text-xs font-bold text-slate-700 mb-1">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'ट्रांसफर माध्यम' : 'ટ્રાન્સફર માધ્યમ'}</label>
+          <select id="ptBankModeSel" class="w-full py-2 px-3 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold mb-2.5">
+            ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}">${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+          </select>
+        `}
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+        <input id="ptAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
+        <input id="ptNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitPartnerTransfer('${mode}')" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg">
+          ✅ ${appLang === 'en' ? 'Transfer Now' : appLang === 'hi' ? 'अभी ट्रांसफर करें' : 'ટ્રાન્સફર સેવ કરો'}
+        </button>
+      `);
+    }
+
+    async function submitPartnerTransfer(mode) {
+      if (!canUserAccessAccounts()) return;
+      const amount = Number(document.getElementById('ptAmtInp')?.value) || 0;
+      if (amount <= 0) return showToast('!');
+      const note = (document.getElementById('ptNoteInp')?.value || '').trim();
+
+      if (!db.accounts) db.accounts = { entries: [] };
+      const nowTs = Date.now();
+      const dt = getTodayISO();
+      const tm = getNowTime24();
+      const byName = (session && session.name) || '👑 એડમિન';
+
+      if (mode === 'bank') {
+        const fromBankId = document.getElementById('ptBankFromSel')?.value || '';
+        const toBankId = document.getElementById('ptBankToSel')?.value || '';
+        const transferMode = document.getElementById('ptBankModeSel')?.value || 'transfer';
+        if (!fromBankId || !toBankId || fromBankId === toBankId) {
+          return showToast(appLang === 'en' ? 'Select two different bank accounts' : appLang === 'hi' ? 'अलग-अलग बैंक खाते चुनें' : 'બે અલગ બેંક ખાતા પસંદ કરો');
+        }
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_pbt',
+          kind: 'partner_bank_transfer',
+          fromBankId,
+          toBankId,
+          transferMode,
+          partyName: `${getBankAccountName(fromBankId)} → ${getBankAccountName(toBankId)}`,
+          amount,
+          date: dt,
+          time: tm,
+          note: note || `${getBankAccountName(fromBankId)} → ${getBankAccountName(toBankId)} (${getTransferModeLabel(transferMode)})`,
+          createdAt: nowTs,
+          createdBy: byName
+        });
+      } else {
+        const fromHolderId = document.getElementById('ptCashFromSel')?.value || 'admin';
+        const toHolderId = document.getElementById('ptCashToSel')?.value || 'admin';
+        if (fromHolderId === toHolderId) {
+          return showToast(appLang === 'en' ? 'Select two different persons' : appLang === 'hi' ? 'अलग-अलग व्यक्ति चुनें' : 'બે અલગ વ્યક્તિ પસંદ કરો');
+        }
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_pct',
+          kind: 'partner_cash_transfer',
+          fromHolderId,
+          toHolderId,
+          partyName: `${getHolderDisplayName(fromHolderId)} → ${getHolderDisplayName(toHolderId)}`,
+          amount,
+          date: dt,
+          time: tm,
+          note: note || `${getHolderDisplayName(fromHolderId)} → ${getHolderDisplayName(toHolderId)}`,
+          createdAt: nowTs,
+          createdBy: byName
+        });
+      }
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
     }
 
     function openTotalCashBreakdownModal() {
@@ -6105,6 +6250,10 @@
               <p class="text-[11px] text-indigo-200 mt-0.5">${labels.sub}</p>
             </div>
             <div class="flex gap-1 shrink-0">
+              <button type="button" onclick="openPartnerTransferModal('cash')"
+                class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
+                🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
+              </button>
               <button type="button" onclick="openAddPartnerModal('', '', false)"
                 class="text-[10px] font-extrabold bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 px-2 py-1 rounded-xl border border-emerald-400/30">
                 + ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}
@@ -6197,7 +6346,7 @@
 
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
           <div class="flex items-center justify-between">
-            <h3 class="text-sm font-extrabold text-slate-900">${labels.stock} (${fmtNum(stk.totalBandha)} ${t('bandha')} • ${fmtNum(stk.totalWeight)} kg)</h3>
+            <h3 class="text-sm font-extrabold text-slate-900">${labels.stock} (${fmtNum(stk.totalBandha)} ${t('bandha')})</h3>
           </div>
           <div class="grid grid-cols-2 gap-2">
             ${PRODUCTS.map(p => {
@@ -6211,10 +6360,9 @@
                   <div class="mt-1">
                     <span class="text-lg font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)}</span>
                     <span class="text-[10px] font-bold ${p.textCol}"> ${t('bandha')}</span>
-                    <span class="text-[11px] font-bold ${p.textCol} ml-1">(${fmtNum(s.stockWeight)} kg)</span>
                   </div>
                   <div class="text-[10px] font-semibold text-slate-700 mt-1 space-y-0.5">
-                    <div>${labels.retFromWorkers} <b>${fmtNum(s.returnedBandha)}</b> (${fmtNum(s.returnedWeight)}kg)</div>
+                    <div>${labels.retFromWorkers} <b>${fmtNum(s.returnedBandha)}</b> ${t('bandha')}</div>
                     <div>${labels.purLbl} <b>${fmtNum(s.purchaseBandha)}</b> | ${labels.slsLbl} <b>${fmtNum(s.salesBandha)}</b></div>
                   </div>
                 </div>
