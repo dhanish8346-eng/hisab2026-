@@ -1162,14 +1162,14 @@
       if (!s) return '';
       if (appLang === 'gu') {
         let converted = s.replace(/[\u0900-\u097F]/g, ch => HI_TO_GU_MAP[ch] || ch);
-        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK)/i.test(converted.trim())) {
+        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK|IDBI|ICICI|HDFC|SBI|AXIS|KOTAK|BOB|PNB|INDUSIND)/i.test(converted.trim())) {
           converted = latinToIndic(converted, 'gu');
         }
         return converted;
       }
       if (appLang === 'hi') {
         let converted = s.replace(/[\u0A80-\u0AFF]/g, ch => GU_TO_HI_MAP[ch] || ch);
-        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK)/i.test(converted.trim())) {
+        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK|IDBI|ICICI|HDFC|SBI|AXIS|KOTAK|BOB|PNB|INDUSIND)/i.test(converted.trim())) {
           converted = latinToIndic(converted, 'hi');
         }
         return converted;
@@ -1331,11 +1331,7 @@
         partners: [
           { id: 'prt_jagdish', name: 'જગદીશભાઈ' }
         ],
-        bankAccounts: [
-          { id: 'bnk_company', name: 'Company Bank', holderId: 'company' },
-          { id: 'bnk_admin', name: 'IDBI Bank (Admin)', holderId: 'admin' },
-          { id: 'bnk_partner', name: 'ICICI Bank (જગદીશભાઈ)', holderId: 'prt_jagdish' }
-        ]
+        bankAccounts: []
       };
     }
 
@@ -1506,11 +1502,7 @@
         salesRoutes: Array.isArray(remote.salesRoutes) ? remote.salesRoutes : (db.salesRoutes || []),
         salesParties: Array.isArray(remote.salesParties) ? remote.salesParties : (db.salesParties || []),
         partners: Array.isArray(remote.partners) ? remote.partners : (Array.isArray(db.partners) ? db.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }]),
-        bankAccounts: Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0 ? remote.bankAccounts : (Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0 ? db.bankAccounts : [
-          { id: 'bnk_company', name: 'Company Bank', holderId: 'company' },
-          { id: 'bnk_admin', name: 'IDBI Bank (Admin)', holderId: 'admin' },
-          { id: 'bnk_partner', name: 'ICICI Bank (જગદીશભાઈ)', holderId: 'prt_jagdish' }
-        ])
+        bankAccounts: Array.isArray(remote.bankAccounts) ? remote.bankAccounts : (Array.isArray(db.bankAccounts) ? db.bankAccounts : [])
       };
 
       if (selectedWorkerId && !db.workers.some(w => w.id === selectedWorkerId)) {
@@ -4754,23 +4746,98 @@
       `);
     }
 
+
+    function getPartnerBlockReason(partnerId) {
+      const cb = getCashBankSummary();
+      const cashBal = Number((cb.cashByHolder && cb.cashByHolder[partnerId]) || 0);
+      const linkedBanks = Object.values(cb.byBank || {}).filter(b => b.holderId === partnerId && Math.abs(Number(b.balance) || 0) > 0);
+      const linkedBankBal = linkedBanks.reduce((acc, b) => Math.round((acc + (Number(b.balance) || 0)) * 100) / 100, 0);
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const entryCount = accEntries.filter(e =>
+        e.holderId === partnerId || e.cashHolderId === partnerId || e.fromHolderId === partnerId || e.toHolderId === partnerId
+      ).length;
+
+      if (Math.abs(cashBal) > 0 || Math.abs(linkedBankBal) > 0 || entryCount > 0) {
+        return {
+          blocked: true,
+          cashBal,
+          linkedBankBal,
+          entryCount
+        };
+      }
+      return { blocked: false, cashBal: 0, linkedBankBal: 0, entryCount: 0 };
+    }
+
+    function getBankAccountBlockReason(bankId) {
+      const cb = getCashBankSummary();
+      const bankBal = Number((cb.byBank && cb.byBank[bankId] && cb.byBank[bankId].balance) || 0);
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const entryCount = accEntries.filter(e =>
+        e.bankId === bankId || e.fromBankId === bankId || e.toBankId === bankId
+      ).length;
+
+      if (Math.abs(bankBal) > 0 || entryCount > 0) {
+        return {
+          blocked: true,
+          bankBal,
+          entryCount
+        };
+      }
+      return { blocked: false, bankBal: 0, entryCount: 0 };
+    }
+
+    function showMustZeroBeforeDeletePopup(titleText, detailText, transferMode) {
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <h3 class="text-base font-extrabold text-rose-700">⚠️ ${escapeHtml(titleText)}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3.5 text-xs text-rose-950 font-bold leading-relaxed space-y-2 mb-4">
+          <p>${appLang === 'en'
+            ? 'This item still has a balance or recorded entries. Please settle/transfer its balance to ₹0 first — only then can it be deleted.'
+            : appLang === 'hi'
+              ? 'इसमें अभी बैलेंस या एंट्री मौजूद है। पहले इस राशि/एंट्री को ज़ीरो (₹0) या ट्रांसफर करें, उसके बाद ही यह डिलीट होगा।'
+              : 'આમાં હજુ બેલેન્સ અથવા એન્ટ્રી બોલે છે. પહેલા આ કેશ/બેલેન્સ/અમાઉન્ટને ટ્રાન્સફર કરીને ઝીરો (₹0) કરો, ત્યારબાદ જ ડીલીટ થશે.'
+          }</p>
+          <div class="bg-white/90 border border-rose-200 rounded-xl p-2.5 text-slate-900">${detailText}</div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="closeModal(); openPartnerTransferModal('${transferMode || 'cash'}');"
+            class="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow">
+            🔄 ${appLang === 'en' ? 'Transfer to Zero' : appLang === 'hi' ? 'ट्रांसफर करें' : 'ટ્રાન્સફર કરો'}
+          </button>
+          <button type="button" onclick="closeModal()"
+            class="py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        </div>
+      `);
+    }
+
     async function deletePartner(partnerId, reopenPartyId, reopenRouteId, isSaleModal) {
       if (!canUserAccessAccounts()) return;
+      const pObj = getPartnersList().find(p => p.id === partnerId);
+      const pName = pObj ? dispName(pObj.name) : partnerId;
+      const chk = getPartnerBlockReason(partnerId);
+      if (chk.blocked) {
+        const infoHtml = `
+          <div>🤝 <b>${escapeHtml(pName)}</b></div>
+          <div class="mt-1">💵 ${appLang === 'en' ? 'Cash Balance:' : appLang === 'hi' ? 'कैश बैलेंस:' : 'કેશ બેલેન્સ:'} <b>${fmtRs(chk.cashBal)}</b></div>
+          ${Math.abs(chk.linkedBankBal) > 0 ? `<div>🏦 ${appLang === 'en' ? 'Linked Bank Balance:' : appLang === 'hi' ? 'बैंक बैलेंस:' : 'બેંક બેલેન્સ:'} <b>${fmtRs(chk.linkedBankBal)}</b></div>` : ''}
+          <div>📋 ${appLang === 'en' ? 'Entries:' : appLang === 'hi' ? 'एंट्री:' : 'એન્ટ્રી:'} <b>${chk.entryCount}</b></div>
+        `;
+        showMustZeroBeforeDeletePopup(
+          appLang === 'en' ? 'Cannot Delete Partner' : appLang === 'hi' ? 'पार्टनर डिलीट नहीं हो सकता' : 'પાર્ટનર ડીલીટ થઈ શકશે નહીં',
+          infoHtml,
+          'cash'
+        );
+        return;
+      }
+
       if (!Array.isArray(db.partners)) db.partners = [];
       db.partners = db.partners.filter(p => p.id !== partnerId);
-
-      // Reassign any cash or bank entries tied to this deleted partner to 'admin' so no balance is lost
-      if (db.accounts && Array.isArray(db.accounts.entries)) {
-        db.accounts.entries.forEach(e => {
-          if (e.holderId === partnerId) e.holderId = 'admin';
-          if (e.cashHolderId === partnerId) e.cashHolderId = 'admin';
-        });
-      }
-      if (Array.isArray(db.bankAccounts)) {
-        db.bankAccounts.forEach(b => {
-          if (b.holderId === partnerId) b.holderId = 'admin';
-        });
-      }
 
       await cloudAutoPush();
       showToast('🗑️');
@@ -4857,22 +4924,73 @@
         { id: 'company', name: appLang === 'en' ? 'Company Account' : appLang === 'hi' ? 'कंपनी खाता' : 'કંપની ખાતું' },
         ...getCashHoldersList()
       ];
+      const existingBanks = Array.isArray(db.bankAccounts) ? db.bankAccounts : [];
 
       openModal(`
         <div class="flex items-center justify-between mb-3">
-          <h3 class="text-base font-extrabold text-slate-900">🏦 ${appLang === 'en' ? 'Add Bank Account' : appLang === 'hi' ? 'नया बैंक खाता जोड़ें' : 'નવું બેંક ખાતું ઉમેરો'}</h3>
+          <h3 class="text-base font-extrabold text-slate-900">🏦 ${appLang === 'en' ? 'Bank Accounts & Delete' : appLang === 'hi' ? 'बैंक खाते जोड़ें / हटाएं' : 'બેંક ખાતા ઉમેરો / ડીલીટ કરો'}</h3>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
-        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Bank Name / Account Label *' : appLang === 'hi' ? 'बैंक का नाम / खाता *' : 'બેંકનું નામ / ખાતું *'}</label>
-        <input id="newBankAccNameInp" type="text" placeholder="IDBI / ICICI / HDFC / SBI" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Bank Name (Write in English e.g. IDBI Bank) *' : appLang === 'hi' ? 'बैंक का नाम (इंग्लिश में लिखें जैसे IDBI Bank) *' : 'બેંકનું નામ (ઇંગ્લિશમાં લખો દા.ત. IDBI Bank) *'}</label>
+        <input id="newBankAccNameInp" type="text" placeholder="IDBI Bank / ICICI Bank / IndusInd Bank" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Account Belongs To' : appLang === 'hi' ? 'यह खाता किसका है?' : 'આ ખાતું કોનું છે?'}</label>
         <select id="newBankHolderSel" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-3">
           ${holders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
         </select>
 
-        <button type="button" onclick="saveNewBankAccount('${reopenPartyId || ''}', '${reopenRouteId || ''}', ${isSaleModal ? 'true' : 'false'})" class="w-full py-3 rounded-2xl bg-indigo-600 text-white font-extrabold text-sm">${t('saveBtn')}</button>
+        <button type="button" onclick="saveNewBankAccount('${reopenPartyId || ''}', '${reopenRouteId || ''}', ${isSaleModal ? 'true' : 'false'})" class="w-full py-3 rounded-2xl bg-indigo-600 text-white font-extrabold text-sm mb-3">${t('saveBtn')}</button>
+
+        ${existingBanks.length > 0 ? `
+          <div class="border-t border-slate-200 pt-2.5 space-y-1.5">
+            <div class="text-[11px] font-extrabold text-slate-700">${appLang === 'en' ? 'Saved Bank Accounts (Tap Delete to Remove):' : appLang === 'hi' ? 'मौजूदा बैंक खाते (हटाने के लिए डिलीट दबाएं):' : 'સેવ થયેલ બેંક ખાતા (હટાવવા ડીલીટ દબાવો):'}</div>
+            ${existingBanks.map(b => `
+              <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                <div class="truncate pr-2">
+                  <span class="font-extrabold text-slate-900">🏦 ${escapeHtml(b.name)}</span>
+                  <span class="text-[10px] font-bold text-slate-500 ml-1">(${escapeHtml(getHolderDisplayName(b.holderId))})</span>
+                </div>
+                <button type="button" onclick="deleteBankAccount('${b.id}', '${reopenPartyId || ''}', '${reopenRouteId || ''}', ${isSaleModal ? 'true' : 'false'})"
+                  class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
+                  🗑️ ${t('confirmDelBtn')}
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
       `);
+    }
+
+    async function deleteBankAccount(bankId, reopenPartyId, reopenRouteId, isSaleModal) {
+      if (!canUserAccessAccounts()) return;
+      const bObj = (Array.isArray(db.bankAccounts) ? db.bankAccounts : []).find(b => b.id === bankId);
+      const bName = bObj ? bObj.name : bankId;
+      const chk = getBankAccountBlockReason(bankId);
+      if (chk.blocked) {
+        const infoHtml = `
+          <div>🏦 <b>${escapeHtml(bName)}</b></div>
+          <div class="mt-1">💰 ${appLang === 'en' ? 'Bank Balance:' : appLang === 'hi' ? 'बैंक बैलेंस:' : 'બેંક બેલેન્સ:'} <b>${fmtRs(chk.bankBal)}</b></div>
+          <div>📋 ${appLang === 'en' ? 'Entries:' : appLang === 'hi' ? 'एंट्री:' : 'એન્ટ્રી:'} <b>${chk.entryCount}</b></div>
+        `;
+        showMustZeroBeforeDeletePopup(
+          appLang === 'en' ? 'Cannot Delete Bank Account' : appLang === 'hi' ? 'बैंक खाता डिलीट नहीं हो सकता' : 'બેંક ખાતું ડીલીટ થઈ શકશે નહીં',
+          infoHtml,
+          'bank'
+        );
+        return;
+      }
+
+      if (!Array.isArray(db.bankAccounts)) db.bankAccounts = [];
+      db.bankAccounts = db.bankAccounts.filter(b => b.id !== bankId);
+      await cloudAutoPush();
+      showToast('🗑️');
+      if (reopenPartyId) {
+        if (isSaleModal) openPartySaleModal(reopenPartyId, reopenRouteId);
+        else openPartyCashInModal(reopenPartyId, reopenRouteId);
+      } else {
+        openAddBankAccountModal('', '', false);
+        renderCurrentView();
+      }
     }
 
     async function saveNewBankAccount(reopenPartyId, reopenRouteId, isSaleModal) {
