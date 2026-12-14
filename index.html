@@ -6346,6 +6346,28 @@
       showToast('✅');
     }
 
+    function splitBandhaPackets(rawPackets) {
+      const totPkts = Math.round((Number(rawPackets) || 0) * 100) / 100;
+      const sign = totPkts < 0 ? -1 : 1;
+      const absPkts = Math.abs(totPkts);
+      const bandhas = sign * Math.floor((absPkts + 1e-6) / 17);
+      const remPkts = Math.round((absPkts - Math.abs(bandhas) * 17) * 100) / 100;
+      const packets = sign * (remPkts >= 16.999 ? 0 : remPkts);
+      const adjBandhas = (remPkts >= 16.999) ? (bandhas + sign) : bandhas;
+      return {
+        bandhas: adjBandhas,
+        packets: Math.round(packets * 100) / 100,
+        totalPackets: totPkts
+      };
+    }
+
+    function formatBandhaPktsShort(rawPackets) {
+      const sp = splitBandhaPackets(rawPackets);
+      const bWord = t('bandha');
+      const pWord = appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ';
+      return `${fmtNum(sp.bandhas)} ${bWord} • ${fmtNum(sp.packets)} ${pWord}`;
+    }
+
     function getStockSummary() {
       const byProd = {};
       PRODUCTS.forEach(p => {
@@ -6356,11 +6378,16 @@
           purchaseBandha: 0,
           purchaseWeight: 0,
           salesBandha: 0,
+          salesBandhaOnly: 0,
+          freePacketsSold: 0,
           salesWeight: 0,
           adjBandha: 0,
           adjAddBandha: 0,
           adjLessBandha: 0,
           stockBandha: 0,
+          stockPackets: 0,
+          stockWholeBandha: 0,
+          stockRemPackets: 0,
           stockWeight: 0
         };
       });
@@ -6389,9 +6416,9 @@
           byProd[pid].purchaseWeight = Math.round((byProd[pid].purchaseWeight + w) * 1000) / 1000;
         } else if (e.kind === 'sales') {
           const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
-          const freeBandhaEquiv = fp / 17;
-          byProd[pid].salesBandha = Math.round((byProd[pid].salesBandha + b + freeBandhaEquiv) * 1000) / 1000;
+          byProd[pid].salesBandhaOnly = Math.round((byProd[pid].salesBandhaOnly + b) * 100) / 100;
           byProd[pid].freePacketsSold = Math.round(((byProd[pid].freePacketsSold || 0) + fp) * 100) / 100;
+          byProd[pid].salesBandha = Math.round((byProd[pid].salesBandhaOnly + (byProd[pid].freePacketsSold / 17)) * 1000) / 1000;
           byProd[pid].salesWeight = Math.round((byProd[pid].salesWeight + w) * 1000) / 1000;
         } else if (e.kind === 'admin_adj' && e.adjTarget === 'stock') {
           const adjB = Number(e.adjBandha) || b || 0;
@@ -6410,18 +6437,38 @@
       });
 
       let totalBandha = 0;
+      let totalPackets = 0;
+      let totalSalesBandhaOnly = 0;
+      let totalFreePacketsSold = 0;
       let totalWeight = 0;
       PRODUCTS.forEach(p => {
         const st = byProd[p.id];
-        st.stockBandha = (st.returnedBandha + st.purchaseBandha + st.adjBandha) - st.salesBandha;
+        const inPkts = (st.returnedBandha + st.purchaseBandha + st.adjBandha) * 17;
+        const outPkts = (st.salesBandhaOnly * 17) + (st.freePacketsSold || 0);
+        const netPkts = Math.round((inPkts - outPkts) * 100) / 100;
+        const split = splitBandhaPackets(netPkts);
+        st.stockPackets = split.totalPackets;
+        st.stockWholeBandha = split.bandhas;
+        st.stockRemPackets = split.packets;
+        st.stockBandha = Math.round((netPkts / 17) * 1000) / 1000;
         st.stockWeight = Math.round(((st.returnedWeight + st.purchaseWeight) - st.salesWeight) * 1000) / 1000;
         totalBandha += st.stockBandha;
+        totalPackets += netPkts;
+        totalSalesBandhaOnly += st.salesBandhaOnly;
+        totalFreePacketsSold += (st.freePacketsSold || 0);
         totalWeight = Math.round((totalWeight + st.stockWeight) * 1000) / 1000;
       });
 
+      const globalSplit = splitBandhaPackets(totalPackets);
+
       return {
         byProd,
-        totalBandha,
+        totalBandha: Math.round(totalBandha * 1000) / 1000,
+        totalPackets: Math.round(totalPackets * 100) / 100,
+        totalWholeBandha: globalSplit.bandhas,
+        totalRemPackets: globalSplit.packets,
+        totalSalesBandhaOnly: Math.round(totalSalesBandhaOnly * 100) / 100,
+        totalFreePacketsSold: Math.round(totalFreePacketsSold * 100) / 100,
         totalWeight,
         totalAdjAddBandha,
         totalAdjLessBandha,
@@ -6860,15 +6907,14 @@
               <div class="grid grid-cols-2 gap-1.5">
                 ${PRODUCTS.map(p => {
                   const s = stk.byProd[p.id];
-                  const pktCount = Math.round(((Number(s.stockBandha) || 0) * 17) * 100) / 100;
                   return `
                     <div class="${p.cardBg} border rounded-xl px-2.5 py-1.5">
-                      <div class="flex items-center justify-between">
+                      <div class="flex items-center justify-between gap-1">
                         <span class="text-[11px] font-extrabold ${p.textCol} truncate">${p.short}</span>
-                        <span class="text-xs font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)} ${t('bandha')}</span>
+                        <span class="text-xs font-extrabold ${p.numCol}">${formatBandhaPktsShort(s.stockPackets)}</span>
                       </div>
                       ${window._showStockPkts ? `
-                        <div class="text-[9px] font-bold ${p.textCol} text-right mt-0.5">${fmtNum(s.stockBandha)} ${t('bandha')} • ${fmtNum(pktCount)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</div>
+                        <div class="text-[9px] font-bold ${p.textCol} text-right mt-0.5">${appLang === 'en' ? 'Total:' : appLang === 'hi' ? 'कुल:' : 'કુલ:'} ${fmtNum(s.stockPackets)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</div>
                       ` : ''}
                     </div>
                   `;
@@ -7301,7 +7347,7 @@
 
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-extrabold text-slate-900">${labels.stock} (${fmtNum(stk.totalBandha)} ${t('bandha')})</h3>
+            <h3 class="text-sm font-extrabold text-slate-900">${labels.stock} (${formatBandhaPktsShort(stk.totalPackets)})</h3>
             <button type="button" onclick="window._showStockPkts=!window._showStockPkts; renderCurrentView();"
               class="text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-2 py-0.5 rounded-lg">
               ${window._showStockPkts
@@ -7313,13 +7359,14 @@
           ${window._showStockPkts ? `
             <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-[11px] font-bold text-slate-700 flex items-center justify-between">
               <span>${appLang === 'en' ? 'Total Packets:' : appLang === 'hi' ? 'कुल पैकेट:' : 'કુલ પેકેટ:'}</span>
-              <span class="font-extrabold text-slate-950">${fmtNum(stk.totalBandha)} ${t('bandha')} • ${fmtNum((Number(stk.totalBandha) || 0) * 17)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</span>
+              <span class="font-extrabold text-slate-950">${formatBandhaPktsShort(stk.totalPackets)} • ${appLang === 'en' ? 'Total' : appLang === 'hi' ? 'कुल' : 'કુલ'} ${fmtNum(stk.totalPackets)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</span>
             </div>
           ` : ''}
           <div class="grid grid-cols-2 gap-2">
             ${PRODUCTS.map(p => {
               const s = stk.byProd[p.id];
-              const pktCount = Math.round(((Number(s.stockBandha) || 0) * 17) * 100) / 100;
+              const pWord = appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ';
+              const freeWord = appLang === 'en' ? 'Free Pkts' : appLang === 'hi' ? 'फ्री पैकेट' : 'ફ્રી પેકેટ';
               return `
                 <div class="${p.cardBg} border-2 rounded-2xl p-2.5">
                   <div class="flex items-center justify-between">
@@ -7327,19 +7374,18 @@
                     <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/85 ${p.textCol}">${labels.curStock}</span>
                   </div>
                   <div class="mt-1">
-                    <span class="text-lg font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)}</span>
-                    <span class="text-[10px] font-bold ${p.textCol}"> ${t('bandha')}</span>
+                    <span class="text-base font-extrabold ${p.numCol}">${formatBandhaPktsShort(s.stockPackets)}</span>
                   </div>
                   <button type="button" onclick="window._showStockPkts=!window._showStockPkts; renderCurrentView();"
-                    class="block text-left text-[10px] font-bold ${p.textCol} opacity-80 underline decoration-dotted mt-0.5">
+                    class="block text-left text-[10px] font-bold ${p.textCol} opacity-85 underline decoration-dotted mt-0.5">
                     ${window._showStockPkts
-                      ? `${fmtNum(s.stockBandha)} ${t('bandha')} • ${fmtNum(pktCount)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}`
+                      ? `${appLang === 'en' ? 'Total:' : appLang === 'hi' ? 'कुल:' : 'કુલ:'} ${fmtNum(s.stockPackets)} ${pWord}`
                       : (appLang === 'en' ? 'Packets' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ')
                     }
                   </button>
                   <div class="text-[10px] font-semibold text-slate-700 mt-1 space-y-0.5">
                     <div>${labels.retFromWorkers} <b>${fmtNum(s.returnedBandha)}</b> ${t('bandha')}</div>
-                    <div>${labels.purLbl} <b>${fmtNum(s.purchaseBandha)}</b> | ${labels.slsLbl} <b>${fmtNum(s.salesBandha)}</b></div>
+                    <div>${labels.purLbl} <b>${fmtNum(s.purchaseBandha)}</b> | ${labels.slsLbl} <b>${fmtNum(s.salesBandhaOnly)}</b> ${t('bandha')}${Number(s.freePacketsSold) > 0 ? ` + <b>${fmtNum(s.freePacketsSold)}</b> ${freeWord}` : ''}</div>
                   </div>
                 </div>
               `;
@@ -7402,8 +7448,8 @@
                       <span class="truncate">${escapeHtml(dispName(e.partyName || e.debitHead || e.staffName || ''))}</span>
                       <span class="text-sm font-extrabold text-indigo-800 shrink-0">${fmtRs(e.amount)}</span>
                     </div>
-                    ${(Number(e.bandha) > 0 || Number(e.weight) > 0) ? `
-                      <div class="text-[11px] font-semibold text-slate-600">${fmtNum(e.bandha)} ${t('bandha')}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}${Number(e.weight) > 0 ? ' • ' + fmtNum(e.weight) + ' kg' : ''}</div>
+                    ${(Number(e.bandha) > 0 || Number(e.freePackets) > 0 || Number(e.weight) > 0) ? `
+                      <div class="text-[11px] font-semibold text-slate-600">${fmtNum(e.bandha)} ${t('bandha')}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}${Number(e.freePackets) > 0 ? ` • 🎁 ${fmtNum(e.freePackets)} ${appLang === 'en' ? 'Free Pkts' : appLang === 'hi' ? 'फ्री पैकेट' : 'ફ્રી પેકેટ'}` : ''}${Number(e.weight) > 0 ? ' • ' + fmtNum(e.weight) + ' kg' : ''}</div>
                     ` : ''}
                     ${(e.kind === 'journal' && (e.debitHead || e.creditHead)) ? `
                       <div class="text-[11px] font-semibold text-purple-900">Dr: ${escapeHtml(dispName(e.debitHead))} → Cr: ${escapeHtml(dispName(e.creditHead))}</div>
