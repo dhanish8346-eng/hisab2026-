@@ -5725,6 +5725,9 @@
           purchaseWeight: 0,
           salesBandha: 0,
           salesWeight: 0,
+          adjBandha: 0,
+          adjAddBandha: 0,
+          adjLessBandha: 0,
           stockBandha: 0,
           stockWeight: 0
         };
@@ -5740,6 +5743,10 @@
         }
       });
 
+      let totalAdjAddBandha = 0;
+      let totalAdjLessBandha = 0;
+      let totalAdjNetBandha = 0;
+
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
       accEntries.forEach(e => {
         const pid = byProd[e.product] ? e.product : 'green';
@@ -5751,6 +5758,19 @@
         } else if (e.kind === 'sales') {
           byProd[pid].salesBandha += b;
           byProd[pid].salesWeight = Math.round((byProd[pid].salesWeight + w) * 1000) / 1000;
+        } else if (e.kind === 'admin_adj' && e.adjTarget === 'stock') {
+          const adjB = Number(e.adjBandha) || b || 0;
+          if (e.adjDir === 'less') {
+            byProd[pid].adjBandha -= adjB;
+            byProd[pid].adjLessBandha += adjB;
+            totalAdjLessBandha += adjB;
+            totalAdjNetBandha -= adjB;
+          } else {
+            byProd[pid].adjBandha += adjB;
+            byProd[pid].adjAddBandha += adjB;
+            totalAdjAddBandha += adjB;
+            totalAdjNetBandha += adjB;
+          }
         }
       });
 
@@ -5758,18 +5778,26 @@
       let totalWeight = 0;
       PRODUCTS.forEach(p => {
         const st = byProd[p.id];
-        st.stockBandha = (st.returnedBandha + st.purchaseBandha) - st.salesBandha;
+        st.stockBandha = (st.returnedBandha + st.purchaseBandha + st.adjBandha) - st.salesBandha;
         st.stockWeight = Math.round(((st.returnedWeight + st.purchaseWeight) - st.salesWeight) * 1000) / 1000;
         totalBandha += st.stockBandha;
         totalWeight = Math.round((totalWeight + st.stockWeight) * 1000) / 1000;
       });
 
-      return { byProd, totalBandha, totalWeight };
+      return {
+        byProd,
+        totalBandha,
+        totalWeight,
+        totalAdjAddBandha,
+        totalAdjLessBandha,
+        totalAdjNetBandha
+      };
     }
 
     function getCashBankSummary() {
       let cashIn = 0, cashOut = 0, bankIn = 0, bankOut = 0;
       let purchaseAmt = 0, salesAmt = 0, journalCount = 0;
+      let adjCashAdd = 0, adjCashLess = 0, adjBankAdd = 0, adjBankLess = 0;
       const byBank = {};
       const cashByHolder = { admin: 0 };
       getPartnersList().forEach(p => { cashByHolder[p.id] = 0; });
@@ -5833,6 +5861,36 @@
             byBank[e.toBankId].inAmt = Math.round((byBank[e.toBankId].inAmt + amt) * 100) / 100;
             byBank[e.toBankId].balance = Math.round((byBank[e.toBankId].balance + amt) * 100) / 100;
           }
+        } else if (e.kind === 'admin_adj') {
+          const isLess = e.adjDir === 'less';
+          if (e.adjTarget === 'cash') {
+            const hId = e.holderId || 'admin';
+            if (isLess) {
+              cashOut += amt;
+              adjCashLess = Math.round((adjCashLess + amt) * 100) / 100;
+              cashByHolder[hId] = Math.round(((cashByHolder[hId] || 0) - amt) * 100) / 100;
+            } else {
+              cashIn += amt;
+              adjCashAdd = Math.round((adjCashAdd + amt) * 100) / 100;
+              cashByHolder[hId] = Math.round(((cashByHolder[hId] || 0) + amt) * 100) / 100;
+            }
+          } else if (e.adjTarget === 'bank') {
+            if (isLess) {
+              bankOut += amt;
+              adjBankLess = Math.round((adjBankLess + amt) * 100) / 100;
+              if (e.bankId && byBank[e.bankId]) {
+                byBank[e.bankId].outAmt = Math.round((byBank[e.bankId].outAmt + amt) * 100) / 100;
+                byBank[e.bankId].balance = Math.round((byBank[e.bankId].balance - amt) * 100) / 100;
+              }
+            } else {
+              bankIn += amt;
+              adjBankAdd = Math.round((adjBankAdd + amt) * 100) / 100;
+              if (e.bankId && byBank[e.bankId]) {
+                byBank[e.bankId].inAmt = Math.round((byBank[e.bankId].inAmt + amt) * 100) / 100;
+                byBank[e.bankId].balance = Math.round((byBank[e.bankId].balance + amt) * 100) / 100;
+              }
+            }
+          }
         } else if (e.kind === 'journal') {
           journalCount += 1;
         }
@@ -5859,6 +5917,10 @@
         byBank,
         purchaseAmt: Math.round(purchaseAmt * 100) / 100,
         salesAmt: Math.round(salesAmt * 100) / 100,
+        adjCashAdd,
+        adjCashLess,
+        adjBankAdd,
+        adjBankLess,
         journalCount
       };
     }
@@ -6450,6 +6512,14 @@
                 + ${qa.label}
               </button>
             `).join('')}
+            <button type="button" onclick="openAdminPowerAdjModal('add', 'stock')"
+              class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition bg-emerald-500 text-slate-950 border border-emerald-300">
+              🔐 + ${appLang === 'en' ? 'Add' : appLang === 'hi' ? 'जोड़ें' : 'એડ'}
+            </button>
+            <button type="button" onclick="openAdminPowerAdjModal('less', 'cash')"
+              class="py-2 px-2 rounded-xl text-[11px] font-extrabold shadow-sm active:scale-95 transition bg-rose-500 text-white border border-rose-300">
+              🔐 - ${appLang === 'en' ? 'Less' : appLang === 'hi' ? 'घटाएं' : 'લેસ'}
+            </button>
           </div>
         </div>
 
@@ -6489,6 +6559,28 @@
           </div>
         </div>
 
+        ${(stk.totalAdjAddBandha > 0 || stk.totalAdjLessBandha > 0 || cb.adjCashAdd > 0 || cb.adjCashLess > 0 || cb.adjBankAdd > 0 || cb.adjBankLess > 0) ? `
+          <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-amber-300 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-extrabold text-amber-950">🔐 ${appLang === 'en' ? 'Admin Adjustments / Shortage Summary' : appLang === 'hi' ? 'एडमिन समायोजन / घट सारांश' : 'એડમિન વધઘટ / ઘટ હિસાબ'}</h3>
+              <div class="flex gap-1">
+                <button type="button" onclick="openAdminPowerAdjModal('add', 'stock')" class="text-[10px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-lg">+ ${appLang === 'en' ? 'Add' : appLang === 'hi' ? 'जोड़ें' : 'એડ'}</button>
+                <button type="button" onclick="openAdminPowerAdjModal('less', 'cash')" class="text-[10px] font-extrabold bg-rose-600 text-white px-2 py-0.5 rounded-lg">- ${appLang === 'en' ? 'Less' : appLang === 'hi' ? 'घटाएं' : 'લેસ'}</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+              <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2 text-emerald-950">
+                <div>➕ ${appLang === 'en' ? 'Added:' : appLang === 'hi' ? 'जमा (Add):' : 'એડ (+):'}</div>
+                <div class="font-extrabold mt-0.5">${fmtNum(stk.totalAdjAddBandha)} ${t('bandha')} • ${fmtRs((cb.adjCashAdd || 0) + (cb.adjBankAdd || 0))}</div>
+              </div>
+              <div class="bg-rose-50 border border-rose-200 rounded-xl p-2 text-rose-950">
+                <div>➖ ${appLang === 'en' ? 'Less / Shortage:' : appLang === 'hi' ? 'घट / कम (Less):' : 'લેસ / ઘટ (-):'}</div>
+                <div class="font-extrabold mt-0.5">${fmtNum(stk.totalAdjLessBandha)} ${t('bandha')} • ${fmtRs((cb.adjCashLess || 0) + (cb.adjBankLess || 0))}</div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2">
           <h3 class="text-xs font-extrabold text-slate-800">${labels.allVouchers} (${filteredEntries.length})</h3>
           ${filteredEntries.length === 0 ? `
@@ -6503,7 +6595,8 @@
                   bank: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-indigo-600 text-white">${labels.bank} (${e.dir === 'in' ? '+' : '-'})</span>`,
                   journal: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-purple-600 text-white">${labels.journal}</span>`,
                   sales_pocket_in: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-teal-600 text-white">💼 + Selling Pocket</span>`,
-                  sales_pocket_settle: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-slate-700 text-white">🔄 Pocket Settle</span>`
+                  sales_pocket_settle: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-slate-700 text-white">🔄 Pocket Settle</span>`,
+                  admin_adj: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${e.adjDir === 'less' ? 'bg-rose-600 text-white' : 'bg-emerald-700 text-white'}">🔐 ${e.adjDir === 'less' ? '➖ Less' : '➕ Add'}</span>`
                 }[e.kind] || '';
                 const prodObj = getProduct(e.product);
                 return `
@@ -6540,6 +6633,188 @@
           `}
         </div>
       `;
+    }
+
+
+    function openAdminPowerAdjModal(dirMode, targetMode) {
+      if (!session || session.role !== 'admin') return;
+      const adjDir = dirMode === 'less' ? 'less' : 'add';
+      const adjTarget = ['stock', 'cash', 'bank'].includes(targetMode) ? targetMode : 'stock';
+      const holders = getCashHoldersList();
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+
+      const isAdd = adjDir === 'add';
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold ${isAdd ? 'text-emerald-800' : 'text-rose-800'}">
+              ${isAdd ? '➕' : '➖'} ${appLang === 'en'
+                ? (isAdd ? 'Admin Add (Opening / Increase)' : 'Admin Less (Shortage / Decrease)')
+                : appLang === 'hi'
+                  ? (isAdd ? 'एडमिन Add (शुरुआत / बढ़ोतरी)' : 'एडमिन Less (घट / कमी)')
+                  : (isAdd ? 'એડમિન એડ (+) — શરૂઆત / વધ' : 'એડમિન લેસ (-) — ઘટ / બાદ')
+              }
+            </h3>
+            <p class="text-[11px] font-bold text-slate-500">
+              ${appLang === 'en' ? 'PIN required even on unlocked phone' : appLang === 'hi' ? 'फ़ोन खुला होने पर भी एडमिन PIN ज़रूरी है' : 'ફોન ખુલ્લો હોય તો પણ એડમિન PIN ફરજિયાત છે'}
+            </p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 mb-3">
+          <button type="button" onclick="openAdminPowerAdjModal('add', '${adjTarget}')"
+            class="py-2 px-2.5 rounded-xl border text-xs font-extrabold ${isAdd ? 'bg-emerald-600 text-white border-emerald-700 shadow' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            ➕ ${appLang === 'en' ? 'Add (+)' : appLang === 'hi' ? 'जोड़ें (+)' : 'એડ (+)'}
+          </button>
+          <button type="button" onclick="openAdminPowerAdjModal('less', '${adjTarget}')"
+            class="py-2 px-2.5 rounded-xl border text-xs font-extrabold ${!isAdd ? 'bg-rose-600 text-white border-rose-700 shadow' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            ➖ ${appLang === 'en' ? 'Less (-)' : appLang === 'hi' ? 'घटाएं (-)' : 'લેસ (-)'}
+          </button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">
+          ${appLang === 'en' ? 'Select Account / Stock Type *' : appLang === 'hi' ? 'स्टॉक / कैश / बैंक चुनें *' : 'શેમાં એડ/લેસ કરવું છે? (સ્ટોક / કેશ / બેંક) *'}
+        </label>
+        <div class="grid grid-cols-3 gap-1.5 mb-3">
+          <button type="button" onclick="openAdminPowerAdjModal('${adjDir}', 'stock')"
+            class="py-2 px-2 rounded-xl border text-xs font-extrabold ${adjTarget === 'stock' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-300'}">
+            📦 ${appLang === 'en' ? 'Stock' : appLang === 'hi' ? 'स्टॉक' : 'સ્ટોક'}
+          </button>
+          <button type="button" onclick="openAdminPowerAdjModal('${adjDir}', 'cash')"
+            class="py-2 px-2 rounded-xl border text-xs font-extrabold ${adjTarget === 'cash' ? 'bg-amber-500 text-slate-950 border-amber-600' : 'bg-slate-50 text-slate-700 border-slate-300'}">
+            💵 ${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}
+          </button>
+          <button type="button" onclick="openAdminPowerAdjModal('${adjDir}', 'bank')"
+            class="py-2 px-2 rounded-xl border text-xs font-extrabold ${adjTarget === 'bank' ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-slate-50 text-slate-700 border-slate-300'}">
+            🏦 ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}
+          </button>
+        </div>
+
+        ${adjTarget === 'stock' ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
+          <select id="admAdjProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
+          </select>
+          <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')} *</label>
+          <input id="admAdjBandhaInp" type="number" inputmode="numeric" placeholder="300"
+            class="w-full py-2.5 px-3 rounded-xl border-2 border-slate-400 text-base font-extrabold mb-2.5" />
+        ` : adjTarget === 'cash' ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">🤝 ${appLang === 'en' ? 'Cash Holder' : appLang === 'hi' ? 'कैश किसके पास?' : 'કેશ કોની પાસે?'}</label>
+          <select id="admAdjCashHolderSel" class="w-full py-2 px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-extrabold mb-2.5">
+            ${holders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+          </select>
+          <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+          <input id="admAdjAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="500"
+            class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 text-base font-extrabold mb-2.5" />
+        ` : `
+          <label class="block text-xs font-bold text-slate-700 mb-1">🏦 ${appLang === 'en' ? 'Bank Account' : appLang === 'hi' ? 'बैंक खाता' : 'બેંક ખાતું'}</label>
+          <select id="admAdjBankSel" class="w-full py-2 px-3 rounded-xl border border-indigo-300 bg-indigo-50/40 text-xs font-extrabold mb-2.5">
+            ${banks.map(b => `<option value="${b.id}">${escapeHtml(b.name)} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+          </select>
+          <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+          <input id="admAdjAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+            class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-2.5" />
+        `}
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
+        <input id="admAdjNoteInp" type="text" placeholder="${appLang === 'en' ? 'Opening stock / Cash shortage' : appLang === 'hi' ? 'शुरुआती स्टॉक / कैश घट' : 'શરૂઆતનો સ્ટોક / કેશ ઘટ'}"
+          class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-2.5 mb-3">
+          <label class="block text-xs font-extrabold text-amber-950 mb-1">🔐 ${t('adminPinLabel')} *</label>
+          <input id="admAdjPinInp" type="password" inputmode="numeric" maxlength="4" placeholder="••••"
+            class="w-full text-center text-xl tracking-[0.45em] font-extrabold py-2 px-3 rounded-xl border border-amber-400 bg-white" />
+        </div>
+
+        <button type="button" onclick="submitAdminPowerAdj('${adjDir}', '${adjTarget}')"
+          class="w-full py-3 rounded-2xl ${isAdd ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} text-white font-extrabold text-sm shadow-lg">
+          ✅ ${appLang === 'en' ? 'Verify PIN & Save' : appLang === 'hi' ? 'PIN डालकर सेव करें' : 'PIN નાખી સેવ કરો'}
+        </button>
+      `);
+    }
+
+    async function submitAdminPowerAdj(adjDir, adjTarget) {
+      if (!session || session.role !== 'admin') return;
+      const pin = (document.getElementById('admAdjPinInp')?.value || '').trim();
+      if (pin !== ADMIN_PIN) {
+        return showToast(appLang === 'en' ? '❌ Wrong Admin PIN!' : appLang === 'hi' ? '❌ गलत एडमिन PIN!' : '❌ ખોટો એડમિન PIN!');
+      }
+
+      if (!db.accounts) db.accounts = { entries: [] };
+      const nowTs = Date.now();
+      const dt = getTodayISO();
+      const tm = getNowTime24();
+      const byName = session.name || '👑 એડમિન';
+      const note = (document.getElementById('admAdjNoteInp')?.value || '').trim();
+
+      if (adjTarget === 'stock') {
+        const bandha = Number(document.getElementById('admAdjBandhaInp')?.value) || 0;
+        if (bandha <= 0) return showToast('!');
+        const product = document.getElementById('admAdjProdSel')?.value || 'green';
+        const prodObj = getProduct(product);
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_adj_s',
+          kind: 'admin_adj',
+          adjTarget: 'stock',
+          adjDir,
+          partyName: `${adjDir === 'less' ? '➖ Less' : '➕ Add'} • ${prodObj.short}`,
+          product,
+          bandha,
+          adjBandha: bandha,
+          weight: 0,
+          amount: 0,
+          date: dt,
+          time: tm,
+          note: note || (adjDir === 'less' ? 'Stock Less' : 'Stock Add'),
+          createdAt: nowTs,
+          createdBy: byName
+        });
+      } else if (adjTarget === 'cash') {
+        const amount = Number(document.getElementById('admAdjAmtInp')?.value) || 0;
+        if (amount <= 0) return showToast('!');
+        const holderId = document.getElementById('admAdjCashHolderSel')?.value || 'admin';
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_adj_c',
+          kind: 'admin_adj',
+          adjTarget: 'cash',
+          adjDir,
+          holderId,
+          partyName: `${adjDir === 'less' ? '➖ Cash Less' : '➕ Cash Add'} (${getHolderDisplayName(holderId)})`,
+          amount,
+          date: dt,
+          time: tm,
+          note: note || (adjDir === 'less' ? 'Cash Shortage / Less' : 'Cash Opening / Add'),
+          createdAt: nowTs,
+          createdBy: byName
+        });
+      } else {
+        const amount = Number(document.getElementById('admAdjAmtInp')?.value) || 0;
+        if (amount <= 0) return showToast('!');
+        const bankId = document.getElementById('admAdjBankSel')?.value || '';
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_adj_b',
+          kind: 'admin_adj',
+          adjTarget: 'bank',
+          adjDir,
+          bankId,
+          partyName: `${adjDir === 'less' ? '➖ Bank Less' : '➕ Bank Add'} (${getBankAccountName(bankId)})`,
+          amount,
+          date: dt,
+          time: tm,
+          note: note || (adjDir === 'less' ? 'Bank Less' : 'Bank Opening / Add'),
+          createdAt: nowTs,
+          createdBy: byName
+        });
+      }
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
     }
 
     function openAccountEntryModal(kind) {
