@@ -1243,6 +1243,26 @@
       }).join('');
     }
 
+    function dispName(rawText) {
+      const s = String(rawText || '');
+      if (!s) return '';
+      if (appLang === 'gu') {
+        let converted = s.replace(/[\u0900-\u097F]/g, ch => HI_TO_GU_MAP[ch] || ch);
+        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK|IDBI|ICICI|HDFC|SBI|AXIS|KOTAK|BOB|PNB|INDUSIND)/i.test(converted.trim())) {
+          converted = latinToIndic(converted, 'gu');
+        }
+        return converted;
+      }
+      if (appLang === 'hi') {
+        let converted = s.replace(/[\u0A80-\u0AFF]/g, ch => GU_TO_HI_MAP[ch] || ch);
+        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK|IDBI|ICICI|HDFC|SBI|AXIS|KOTAK|BOB|PNB|INDUSIND)/i.test(converted.trim())) {
+          converted = latinToIndic(converted, 'hi');
+        }
+        return converted;
+      }
+      return indicToEnglish(s);
+    }
+
     function setAppLanguage(lang) {
       if (!['gu', 'hi', 'en'].includes(lang)) return;
       appLang = lang;
