@@ -1914,6 +1914,14 @@
       };
     }
 
+    function toggleStaffPocketSourceUi() {
+      const mode = document.getElementById('staffPocketSourceModeSel')?.value || 'cash';
+      const cashWrap = document.getElementById('staffPocketCashWrap');
+      const bankWrap = document.getElementById('staffPocketBankWrap');
+      if (cashWrap) cashWrap.classList.toggle('hidden', mode !== 'cash');
+      if (bankWrap) bankWrap.classList.toggle('hidden', mode !== 'bank');
+    }
+
     function openGiveStaffPocketModal(preStaffId) {
       if (!session || session.role !== 'admin') return;
       const staffList = db.staffUsers.filter(u => u.status !== 'deactivated');
@@ -1922,6 +1930,16 @@
         ...staffList.map(u => ({ id: u.id, name: '👷 ' + dispName(u.name) }))
       ];
       const selId = preStaffId || ADMIN_POCKET_ID;
+      const cashHolders = getCashHoldersList();
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+
+      const lblSource = appLang === 'en'
+        ? 'Pay Pocket From (Cash / Bank) *'
+        : appLang === 'hi'
+          ? 'पॉकेट में पैसे कहाँ से दे रहे हैं? (कैश / बैंक) *'
+          : 'પોકેટમાં પૈસા ક્યાંથી આપો છો? (કેશ / બેંક) *';
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
@@ -1942,6 +1960,31 @@
         </select>
 
         <div id="staffPocketPreviewBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-3 text-xs"></div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${lblSource}</label>
+        <select id="staffPocketSourceModeSel" onchange="toggleStaffPocketSourceUi()"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 bg-amber-50/40 text-xs font-extrabold mb-2.5">
+          <option value="cash" selected>💵 ${appLang === 'en' ? 'Cash (Deducts from Cash)' : appLang === 'hi' ? 'कैश (कैश से घटेगा)' : 'કેશ (સીધું કેશમાંથી ઘટશે)'}</option>
+          <option value="bank">🏦 ${appLang === 'en' ? 'Bank Account (Deducts from Bank)' : appLang === 'hi' ? 'बैंक खाता (बैंक से घटेगा)' : 'બેંક ખાતું (બેંકમાંથી ઘટશે)'}</option>
+        </select>
+
+        <div id="staffPocketCashWrap" class="bg-amber-50/70 border border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-1.5">
+          <label class="block text-[11px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? 'Deduct Cash From:' : appLang === 'hi' ? 'किसकी कैश से घटेगा?' : 'કોની કેશમાંથી ઘટશે?'}</label>
+          <select id="staffPocketCashHolderSel" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold">
+            ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div id="staffPocketBankWrap" class="hidden bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+          <label class="block text-[11px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? 'Deduct From Bank Account:' : appLang === 'hi' ? 'किस बैंक खाते से घटेगा?' : 'કયા બેંક ખાતામાંથી ઘટશે?'}</label>
+          <select id="staffPocketBankSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+            ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+          </select>
+          <label class="block text-[11px] font-extrabold text-indigo-950">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'ट्रांसफर माध्यम' : 'ટ્રાન્સફર માધ્યમ'}</label>
+          <select id="staffPocketTransferModeSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+            ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}">${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+          </select>
+        </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('balanceAmtLabel')}</label>
         <input id="staffPocketAmtInp" type="number" step="1" inputmode="numeric" placeholder="6000"
@@ -1988,6 +2031,10 @@
     async function submitStaffPocketFund() {
       if (!session || session.role !== 'admin') return;
       const targetId = document.getElementById('staffPocketSel').value;
+      const sourceMode = document.getElementById('staffPocketSourceModeSel')?.value || 'cash';
+      const cashHolderId = document.getElementById('staffPocketCashHolderSel')?.value || 'admin';
+      const bankId = document.getElementById('staffPocketBankSel')?.value || '';
+      const transferMode = document.getElementById('staffPocketTransferModeSel')?.value || 'gpay';
       const amt = Number(document.getElementById('staffPocketAmtInp').value) || 0;
       const date = document.getElementById('staffPocketDateInp').value || getTodayISO();
       const time = document.getElementById('staffPocketTimeInp').value || getNowTime24();
@@ -2003,13 +2050,21 @@
         targetPhone = stf.phone || '';
       }
 
+      const nowTs = Date.now();
+      const txId = 'tx_' + nowTs + '_' + Math.random().toString(36).slice(2, 6);
+      const byName = session.name || '👑 એડમિન';
+
       db.transactions.push({
-        id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        id: txId,
         workerId: null,
         staffId: targetId,
         staffName: targetName,
         staffPhone: targetPhone,
         type: 'staff_fund',
+        sourceMode: sourceMode,
+        cashHolderId: sourceMode === 'cash' ? cashHolderId : '',
+        bankId: sourceMode === 'bank' ? bankId : '',
+        transferMode: sourceMode === 'bank' ? transferMode : '',
         product: 'green',
         bandha: 0,
         weight: 0,
@@ -2019,9 +2074,46 @@
         date: date,
         time: time,
         note: note || 'પોકેટ બેલેન્સ',
-        createdAt: Date.now(),
-        createdBy: session.name || '👑 એડમિન'
+        createdAt: nowTs,
+        createdBy: byName
       });
+
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) {
+        db.accounts = { entries: [] };
+      }
+
+      if (sourceMode === 'bank') {
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_sf_b',
+          kind: 'bank',
+          dir: 'out',
+          refStaffFundId: txId,
+          partyName: targetName,
+          bankId: bankId,
+          transferMode: transferMode,
+          amount: amt,
+          date: date,
+          time: time,
+          note: note || (`Pocket: ${dispName(targetName)} (${getBankAccountName(bankId)})`),
+          createdAt: nowTs + 1,
+          createdBy: byName
+        });
+      } else {
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_sf_c',
+          kind: 'cash',
+          dir: 'out',
+          refStaffFundId: txId,
+          holderId: cashHolderId,
+          partyName: targetName,
+          amount: amt,
+          date: date,
+          time: time,
+          note: note || (`Pocket: ${dispName(targetName)} (${getHolderDisplayName(cashHolderId)})`),
+          createdAt: nowTs + 1,
+          createdBy: byName
+        });
+      }
 
       closeModal();
       await cloudAutoPush();
@@ -2957,6 +3049,7 @@
       ];
 
       const subTabs = [
+        { id: 'total_all', label: appLang === 'en' ? '🌐 Total Report' : appLang === 'hi' ? '🌐 टोटल रिपोर्ट' : '🌐 ટોટલ રિપોર્ટ' },
         { id: 'all_sections', label: t('subAll') },
         { id: 'shortage', label: t('subShortage') },
         { id: 'product', label: t('subProduct') },
@@ -2966,7 +3059,7 @@
         { id: 'daily', label: t('subDaily') }
       ];
 
-      const showSec = (sec) => reportSubView === 'all_sections' || reportSubView === sec;
+      const showSec = (sec) => reportSubView === 'all_sections' || reportSubView === 'total_all' || reportSubView === sec;
 
       container.innerHTML = `
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-3 no-print">
@@ -3272,6 +3365,295 @@
             `}
           </div>
         ` : ''}
+        ${(reportSubView === 'total_all' || reportSubView === 'all_sections') ? renderTotalAllInOneSection() : ''}
+      `;
+    }
+
+    function buildTotalAllInOneReportData() {
+      const inRange = (d) => {
+        if (reportPreset === 'all') return true;
+        const dt = d || '';
+        if (reportFromDate && dt < reportFromDate) return false;
+        if (reportToDate && dt > reportToDate) return false;
+        return true;
+      };
+
+      const jobRep = buildComprehensiveReportData();
+      const accEntries = ((db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : []).filter(e => inRange(e.date));
+
+      let salesAmt = 0, salesBandha = 0, salesFreePkts = 0, salesCashPart = 0, salesBankPart = 0;
+      let purchaseAmt = 0, purchaseBandha = 0, purchaseWeight = 0, purchaseCashPart = 0, purchaseBankPart = 0;
+      let cashIn = 0, cashOut = 0;
+      let bankIn = 0, bankOut = 0;
+      let partyReceivedAmt = 0;
+      let journalCount = 0;
+
+      const byParty = {};
+      const byMode = {
+        cash: { label: appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ', amt: 0, count: 0 },
+        bank: { label: appLang === 'en' ? 'Bank / UPI / GPay' : appLang === 'hi' ? 'बैंक / UPI / GPay' : 'બેંક / UPI / GPay', amt: 0, count: 0 },
+        credit: { label: appLang === 'en' ? 'Credit / Due' : appLang === 'hi' ? 'उधार / बाकी' : 'ઉધાર / બાકી', amt: 0, count: 0 },
+        other: { label: appLang === 'en' ? 'Other / Transfer' : appLang === 'hi' ? 'अन्य / ट्रांसफर' : 'અન્ય / ટ્રાન્સફર', amt: 0, count: 0 }
+      };
+
+      const ensureParty = (pid, pname) => {
+        const key = pid || ('name_' + String(pname || '').trim().toLowerCase());
+        if (!key || key === 'name_') return null;
+        if (!byParty[key]) {
+          byParty[key] = {
+            id: pid || '',
+            name: pname || '-',
+            salesAmt: 0,
+            salesBandha: 0,
+            receivedAmt: 0,
+            dueAmt: 0
+          };
+        }
+        return byParty[key];
+      };
+
+      accEntries.forEach(e => {
+        const amt = Number(e.amount) || 0;
+        const b = Number(e.bandha) || 0;
+        const w = Number(e.weight) || 0;
+        const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
+
+        if (e.kind === 'sales') {
+          salesAmt = Math.round((salesAmt + amt) * 100) / 100;
+          salesBandha = Math.round((salesBandha + b) * 100) / 100;
+          salesFreePkts = Math.round((salesFreePkts + fp) * 100) / 100;
+
+          const cP = Math.max(0, Number(e.cashPart) || 0);
+          const bP = Math.max(0, Number(e.bankPart) || 0);
+          salesCashPart = Math.round((salesCashPart + cP) * 100) / 100;
+          salesBankPart = Math.round((salesBankPart + bP) * 100) / 100;
+
+          if (cP > 0 || bP > 0) {
+            if (cP > 0) { byMode.cash.amt = Math.round((byMode.cash.amt + cP) * 100) / 100; byMode.cash.count += 1; }
+            if (bP > 0) { byMode.bank.amt = Math.round((byMode.bank.amt + bP) * 100) / 100; byMode.bank.count += 1; }
+            const remCredit = Math.max(0, Math.round((amt - cP - bP) * 100) / 100);
+            if (remCredit > 0) { byMode.credit.amt = Math.round((byMode.credit.amt + remCredit) * 100) / 100; byMode.credit.count += 1; }
+          } else if (e.paymentMode === 'cash') {
+            byMode.cash.amt = Math.round((byMode.cash.amt + amt) * 100) / 100; byMode.cash.count += 1;
+          } else if (e.paymentMode === 'bank') {
+            byMode.bank.amt = Math.round((byMode.bank.amt + amt) * 100) / 100; byMode.bank.count += 1;
+          } else {
+            byMode.credit.amt = Math.round((byMode.credit.amt + amt) * 100) / 100; byMode.credit.count += 1;
+          }
+
+          const prt = ensureParty(e.partyId, e.partyName);
+          if (prt) {
+            prt.salesAmt = Math.round((prt.salesAmt + amt) * 100) / 100;
+            prt.salesBandha = Math.round((prt.salesBandha + b) * 100) / 100;
+          }
+        } else if (e.kind === 'purchase') {
+          purchaseAmt = Math.round((purchaseAmt + amt) * 100) / 100;
+          purchaseBandha = Math.round((purchaseBandha + b) * 100) / 100;
+          purchaseWeight = Math.round((purchaseWeight + w) * 1000) / 1000;
+          if (e.paymentMode === 'cash') {
+            purchaseCashPart = Math.round((purchaseCashPart + amt) * 100) / 100;
+            byMode.cash.amt = Math.round((byMode.cash.amt + amt) * 100) / 100;
+            byMode.cash.count += 1;
+          } else if (e.paymentMode === 'bank') {
+            purchaseBankPart = Math.round((purchaseBankPart + amt) * 100) / 100;
+            byMode.bank.amt = Math.round((byMode.bank.amt + amt) * 100) / 100;
+            byMode.bank.count += 1;
+          } else {
+            byMode.credit.amt = Math.round((byMode.credit.amt + amt) * 100) / 100;
+            byMode.credit.count += 1;
+          }
+        } else if (e.kind === 'cash') {
+          if (e.dir === 'in') {
+            cashIn = Math.round((cashIn + amt) * 100) / 100;
+            if (e.partyId || e.partyName) {
+              partyReceivedAmt = Math.round((partyReceivedAmt + amt) * 100) / 100;
+              const prt = ensureParty(e.partyId, e.partyName);
+              if (prt) prt.receivedAmt = Math.round((prt.receivedAmt + amt) * 100) / 100;
+            }
+          } else {
+            cashOut = Math.round((cashOut + amt) * 100) / 100;
+          }
+          byMode.cash.amt = Math.round((byMode.cash.amt + amt) * 100) / 100;
+          byMode.cash.count += 1;
+        } else if (e.kind === 'bank') {
+          if (e.dir === 'in') {
+            bankIn = Math.round((bankIn + amt) * 100) / 100;
+            if (e.partyId || e.partyName) {
+              partyReceivedAmt = Math.round((partyReceivedAmt + amt) * 100) / 100;
+              const prt = ensureParty(e.partyId, e.partyName);
+              if (prt) prt.receivedAmt = Math.round((prt.receivedAmt + amt) * 100) / 100;
+            }
+          } else {
+            bankOut = Math.round((bankOut + amt) * 100) / 100;
+          }
+          byMode.bank.amt = Math.round((byMode.bank.amt + amt) * 100) / 100;
+          byMode.bank.count += 1;
+        } else if (e.kind === 'sales_pocket_in') {
+          partyReceivedAmt = Math.round((partyReceivedAmt + amt) * 100) / 100;
+          const prt = ensureParty(e.partyId, e.partyName);
+          if (prt) prt.receivedAmt = Math.round((prt.receivedAmt + amt) * 100) / 100;
+          byMode.other.amt = Math.round((byMode.other.amt + amt) * 100) / 100;
+          byMode.other.count += 1;
+        } else if (e.kind === 'journal') {
+          journalCount += 1;
+          byMode.other.amt = Math.round((byMode.other.amt + amt) * 100) / 100;
+          byMode.other.count += 1;
+        } else {
+          byMode.other.amt = Math.round((byMode.other.amt + amt) * 100) / 100;
+          byMode.other.count += 1;
+        }
+      });
+
+      const staffFundsInRange = (Array.isArray(db.transactions) ? db.transactions : [])
+        .filter(tx => tx.type === 'staff_fund' && inRange(tx.date));
+      staffFundsInRange.forEach(tx => {
+        const amt = Number(tx.paidAmount) || 0;
+        if (amt <= 0) return;
+        const hasLinkedAcc = accEntries.some(e => e.refStaffFundId === tx.id);
+        if (!hasLinkedAcc) {
+          if (tx.sourceMode === 'bank') {
+            bankOut = Math.round((bankOut + amt) * 100) / 100;
+          } else {
+            cashOut = Math.round((cashOut + amt) * 100) / 100;
+          }
+        }
+      });
+
+      const partiesList = Object.values(byParty)
+        .map(p => {
+          const liveP = p.id ? getPartySalesSummary(p.id, p.name) : null;
+          p.dueAmt = liveP ? liveP.dueAmount : Math.max(0, Math.round((p.salesAmt - p.receivedAmt) * 100) / 100);
+          return p;
+        })
+        .sort((a, b) => (b.dueAmt + b.salesAmt) - (a.dueAmt + a.salesAmt));
+
+      const totalPartyDue = Math.round(partiesList.reduce((acc, p) => acc + p.dueAmt, 0) * 100) / 100;
+
+      return {
+        periodLabel: jobRep.periodLabel,
+        accCount: accEntries.length,
+        salesAmt,
+        salesBandha,
+        salesFreePkts,
+        salesCashPart,
+        salesBankPart,
+        purchaseAmt,
+        purchaseBandha,
+        purchaseWeight,
+        purchaseCashPart,
+        purchaseBankPart,
+        cashIn,
+        cashOut,
+        cashNet: Math.round((cashIn - cashOut) * 100) / 100,
+        bankIn,
+        bankOut,
+        bankNet: Math.round((bankIn - bankOut) * 100) / 100,
+        partyReceivedAmt,
+        totalPartyDue,
+        journalCount,
+        partiesList,
+        byMode,
+        jobRep
+      };
+    }
+
+    function renderTotalAllInOneSection() {
+      const tr = buildTotalAllInOneReportData();
+      const jr = tr.jobRep;
+
+      const lblTitle = appLang === 'en'
+        ? '🌐 Master Total Report (Sales • Purchase • Cash • Bank • Ledger)'
+        : appLang === 'hi'
+          ? '🌐 मास्टर टोटल रिपोर्ट (सेल्स • परचेज़ • कैश • बैंक • लेती-देती)'
+          : '🌐 માસ્ટર ટોટલ રિપોર્ટ (સેલ્સ • પરચેઝ • કેશ • બેંક • લેતી-દેતી)';
+
+      return `
+        <div class="bg-white rounded-3xl p-3.5 shadow-sm border-2 border-indigo-300 space-y-3 print-break-inside">
+          <div class="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200 pb-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-indigo-950">${lblTitle}</h3>
+              <p class="text-[10px] font-bold text-slate-500">${tr.periodLabel} • ${tr.accCount} ${appLang === 'en' ? 'Account Entries' : appLang === 'hi' ? 'अकाउंट एंट्री' : 'એકાઉન્ટ એન્ટ્રી'} + ${jr.totals.txCount} ${appLang === 'en' ? 'Job-Work Entries' : appLang === 'hi' ? 'जॉब-वर्क एंट्री' : 'જોબ-વર્ક એન્ટ્રી'}</p>
+            </div>
+            <span class="text-[10px] font-extrabold bg-indigo-100 text-indigo-900 border border-indigo-300 px-2.5 py-1 rounded-xl">
+              ${appLang === 'en' ? 'ALL-IN-ONE' : appLang === 'hi' ? 'ऑल-इन-वन' : 'ઓલ-ઈન-વન'}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2.5">
+              <div class="text-[10px] font-extrabold text-emerald-900">📈 ${appLang === 'en' ? 'Total Sales' : appLang === 'hi' ? 'कुल सेल्स' : 'કુલ સેલ્સ'}</div>
+              <div class="text-base font-extrabold text-emerald-700 mt-0.5">${fmtRs(tr.salesAmt)}</div>
+              <div class="text-[10px] font-bold text-slate-600">${fmtNum(tr.salesBandha)} ${t('bandha')}${tr.salesFreePkts > 0 ? ' • +' + fmtNum(tr.salesFreePkts) + ' Free' : ''}</div>
+            </div>
+
+            <div class="bg-blue-50 border border-blue-300 rounded-2xl p-2.5">
+              <div class="text-[10px] font-extrabold text-blue-900">🛒 ${appLang === 'en' ? 'Total Purchase' : appLang === 'hi' ? 'कुल परचेज़' : 'કુલ પરચેઝ'}</div>
+              <div class="text-base font-extrabold text-blue-700 mt-0.5">${fmtRs(tr.purchaseAmt)}</div>
+              <div class="text-[10px] font-bold text-slate-600">${fmtNum(tr.purchaseBandha)} ${t('bandha')} • ${fmtNum(tr.purchaseWeight)} kg</div>
+            </div>
+
+            <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5">
+              <div class="text-[10px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? 'Cash In / Out / Net' : appLang === 'hi' ? 'कैश आवक / जावक / नेट' : 'કેશ આવક / જાવક / નેટ'}</div>
+              <div class="text-sm font-extrabold text-amber-900 mt-0.5">${appLang === 'en' ? 'Net:' : appLang === 'hi' ? 'नेट:' : 'નેટ:'} ${fmtRs(tr.cashNet)}</div>
+              <div class="text-[10px] font-bold text-slate-600">+${fmtRs(tr.cashIn)} / -${fmtRs(tr.cashOut)}</div>
+            </div>
+
+            <div class="bg-indigo-50 border border-indigo-300 rounded-2xl p-2.5">
+              <div class="text-[10px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? 'Bank In / Out / Net' : appLang === 'hi' ? 'बैंक आवक / जावक / नेट' : 'બેંક આવક / જાવક / નેટ'}</div>
+              <div class="text-sm font-extrabold text-indigo-900 mt-0.5">${appLang === 'en' ? 'Net:' : appLang === 'hi' ? 'नेट:' : 'નેટ:'} ${fmtRs(tr.bankNet)}</div>
+              <div class="text-[10px] font-bold text-slate-600">+${fmtRs(tr.bankIn)} / -${fmtRs(tr.bankOut)}</div>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 text-white rounded-2xl p-3 text-xs space-y-1.5">
+            <div class="flex items-center justify-between font-extrabold text-amber-300">
+              <span>📒 ${appLang === 'en' ? 'Party Ledger (Leni-Deni)' : appLang === 'hi' ? 'पार्टी लेती-देती (उधार/जमा)' : 'પાર્ટી લેતી-દેતી (ઉધાર / જમા)'}</span>
+              <span>${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(tr.totalPartyDue)}</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-300 font-semibold">
+              <span>${appLang === 'en' ? 'Received in Period:' : appLang === 'hi' ? 'अवधि में जमा:' : 'સમયગાળામાં જમા:'} <b class="text-emerald-300">${fmtRs(tr.partyReceivedAmt)}</b></span>
+              <span>${appLang === 'en' ? 'Journal Vouchers:' : appLang === 'hi' ? 'जर्नल वाउचर:' : 'જનરલ વાઉચર:'} <b class="text-purple-300">${tr.journalCount}</b></span>
+            </div>
+            <div class="pt-1.5 border-t border-white/15 flex items-center justify-between text-[11px] text-slate-300 font-semibold">
+              <span>🧵 ${appLang === 'en' ? 'Ladies Wage / Paid:' : appLang === 'hi' ? 'लेडीज़ मज़दूरी / चुकाया:' : 'લેડીઝ મજૂરી / ચૂકવેલ:'}</span>
+              <span><b class="text-indigo-200">${fmtRs(jr.totals.wageEarned)}</b> / <b class="text-emerald-300">${fmtRs(jr.totals.wagePaid)}</b></span>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-extrabold text-slate-800">💳 ${appLang === 'en' ? 'Payment Mode Totals' : appLang === 'hi' ? 'पेमेंट माध्यम टोटल' : 'પેમેન્ટ માધ્યમ મુજબ ટોટલ'}</div>
+            <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+              ${Object.values(tr.byMode).map(m => `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 flex items-center justify-between">
+                  <span class="font-bold text-slate-700 truncate">${escapeHtml(m.label)}</span>
+                  <span class="font-extrabold text-slate-900 shrink-0">${fmtRs(m.amt)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          ${tr.partiesList.length > 0 ? `
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-extrabold text-slate-800">🏢 ${appLang === 'en' ? 'Party-wise Sales & Due' : appLang === 'hi' ? 'पार्टी अनुसार सेल्स और बाकी' : 'પાર્ટી મુજબ સેલ્સ & લેતી-દેતી'} (${tr.partiesList.length})</div>
+              <div class="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
+                ${tr.partiesList.map(p => `
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-extrabold text-slate-900 truncate">🏢 ${escapeHtml(dispName(p.name))}</div>
+                      <div class="text-[10px] font-bold text-slate-500">
+                        ${appLang === 'en' ? 'Sale:' : appLang === 'hi' ? 'सेल्स:' : 'સેલ્સ:'} <b class="text-emerald-700">${fmtRs(p.salesAmt)}</b> • ${appLang === 'en' ? 'Rec:' : appLang === 'hi' ? 'जमा:' : 'જમા:'} <b class="text-blue-700">${fmtRs(p.receivedAmt)}</b>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Due' : appLang === 'hi' ? 'बाकी' : 'બાકી'}</div>
+                      <div class="text-xs font-extrabold ${p.dueAmt > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(p.dueAmt)}</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
       `;
     }
 
