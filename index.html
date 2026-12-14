@@ -8373,8 +8373,7 @@ function splitBandhaPackets(rawPackets) {
           lines.push(`• *${dispName(rt.name)}*: ${fmtRs(rt.salesAmount)} (${fmtNum(rt.salesBandha)} ${t('bandha')})`);
         }
       });
-      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('
-'))}`, '_blank');
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
     }
 
     function downloadAccountReportCSV() {
