@@ -6165,6 +6165,32 @@
     }
 
     // Settle / Transfer money out of a Salesperson's Selling Pocket into Partner Cash + Bank Accounts!
+        function recalcSettlePocketRemaining(totalPocketBal) {
+      const pocket = Number(totalPocketBal) || 0;
+      const cashAmt = Math.max(0, Number(document.getElementById('spSettleCashInp')?.value) || 0);
+      let bankSum = 0;
+      document.querySelectorAll('[data-sp-bank-inp="1"]').forEach(inp => {
+        bankSum = Math.round((bankSum + Math.max(0, Number(inp.value) || 0)) * 100) / 100;
+      });
+      const enteredTotal = Math.round((cashAmt + bankSum) * 100) / 100;
+      const rem = Math.round((pocket - enteredTotal) * 100) / 100;
+
+      const remEl = document.getElementById('spPocketRemainingVal');
+      const entEl = document.getElementById('spPocketEnteredVal');
+      const boxEl = document.getElementById('spPocketLiveCalcBox');
+      if (entEl) entEl.textContent = fmtRs(enteredTotal);
+      if (remEl) remEl.textContent = fmtRs(rem);
+      if (boxEl) {
+        if (rem < 0) {
+          boxEl.className = 'bg-rose-950 text-white rounded-2xl p-3 mb-3 border-2 border-rose-400 space-y-1 text-xs';
+          if (remEl) remEl.className = 'text-lg font-extrabold text-rose-300';
+        } else {
+          boxEl.className = 'bg-slate-900 text-white rounded-2xl p-3 mb-3 border border-slate-700 space-y-1 text-xs';
+          if (remEl) remEl.className = 'text-lg font-extrabold ' + (rem === 0 ? 'text-emerald-300' : 'text-amber-300');
+        }
+      }
+    }
+
     function openSettleSalesPocketModal(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = db.staffUsers.find(u => u.id === staffId);
@@ -6184,21 +6210,30 @@
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
 
-        <div class="bg-slate-900 text-white rounded-2xl p-3 mb-3 flex items-center justify-between text-xs">
-          <span class="font-bold text-amber-300">${appLang === 'en' ? 'Current Selling Pocket Balance:' : appLang === 'hi' ? 'अभी सेलिंग पॉकेट बैलेंस:' : 'હાલ સેલિંગ પોકેટ બેલેન્સ:'}</span>
-          <span class="text-lg font-extrabold text-emerald-300">${fmtRs(sp.balance)}</span>
+        <div id="spPocketLiveCalcBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-3 border border-slate-700 space-y-1 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-300">${appLang === 'en' ? 'Current Selling Pocket Balance:' : appLang === 'hi' ? 'अभी सेलिंग पॉकेट बैलेंस:' : 'હાલ સેલિંગ પોકેટ બેલેન્સ:'}</span>
+            <span class="text-sm font-extrabold text-white">${fmtRs(sp.balance)}</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-300">
+            <span>${appLang === 'en' ? 'Entered Total:' : appLang === 'hi' ? 'कुल दर्ज राशि:' : 'નાખેલ કુલ રકમ:'} <b id="spPocketEnteredVal" class="text-amber-200">₹0</b></span>
+          </div>
+          <div class="pt-1.5 mt-1 border-t border-white/15 flex items-center justify-between">
+            <span class="font-extrabold text-amber-300">${appLang === 'en' ? 'Still Left With Staff:' : appLang === 'hi' ? 'अभी उसके पास बची राशि:' : 'હજુ તેની પાસે બાકી બેલેન્સ:'}</span>
+            <span id="spPocketRemainingVal" class="text-lg font-extrabold text-amber-300">${fmtRs(sp.balance)}</span>
+          </div>
         </div>
 
         <p class="text-[10px] font-bold text-slate-600 mb-2">
-          ${appLang === 'en' ? 'Split how much cash he handed over and how much he deposited into bank accounts:' : appLang === 'hi' ? 'बाँटें कि कितना कैश दिया और कितना किस बैंक खाते में डाला:' : 'તેણે કેટલી રોકડ આપી અને કેટલી કયા બેંક ખાતામાં નાખી તે વિગત ભરો (પોકેટ ઝીરો થઈ જશે):'}
+          ${appLang === 'en' ? 'Enter cash given and amounts deposited into each bank account:' : appLang === 'hi' ? 'दिया गया कैश और हर बैंक खाते में जमा राशि लिखें:' : 'કેટલી રોકડ આપી અને કયા-કયા બેંક ખાતામાં કેટલા નાખ્યા તે લખો (બાકી બેલેન્સ ઉપર તરત દેખાશે):'}
         </p>
 
         <div class="bg-amber-50/70 border border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-2">
-          <div class="text-[11px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? '1. Cash Handed Over (Рокડ)' : appLang === 'hi' ? '1. रोकड़ कैश जमा' : '૧. રોકડ કેશ જમા'}</div>
+          <div class="text-[11px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? '1. Cash Handed Over' : appLang === 'hi' ? '1. रोकड़ कैश जमा' : '૧. રોકડ કેશ જમા'}</div>
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-[10px] font-bold text-slate-600 mb-0.5">₹</label>
-              <input id="spSettleCashInp" type="number" step="0.01" inputmode="decimal" value="${sp.balance > 0 ? sp.balance : ''}" placeholder="0"
+              <input id="spSettleCashInp" type="number" step="0.01" inputmode="decimal" oninput="recalcSettlePocketRemaining(${sp.balance})" placeholder="0"
                 class="w-full py-2 px-2.5 rounded-xl border border-amber-400 bg-white text-sm font-extrabold" />
             </div>
             <div>
@@ -6211,36 +6246,21 @@
         </div>
 
         <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
-          <div class="text-[11px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? '2. Bank Deposit #1' : appLang === 'hi' ? '2. बैंक खाते में जमा #1' : '૨. બેંક ખાતામાં જમા #૧'}</div>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-0.5">₹</label>
-              <input id="spSettleBank1Inp" type="number" step="0.01" inputmode="decimal" placeholder="0"
-                class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-sm font-extrabold" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${appLang === 'en' ? 'Bank Account #1' : appLang === 'hi' ? 'बैंक खाता #1' : 'બેંક ખાતું #૧'}</label>
-              <select id="spSettleBank1Sel" class="w-full py-2 px-2 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
-                ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
-          <div class="text-[11px] font-extrabold text-blue-950">🏦 ${appLang === 'en' ? '3. Bank Deposit #2 (Optional)' : appLang === 'hi' ? '3. दूसरा बैंक खाता #2 (वैकल्पिक)' : '૩. બીજું બેંક ખાતું #૨ (જરૂર હોય તો)'}</div>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-0.5">₹</label>
-              <input id="spSettleBank2Inp" type="number" step="0.01" inputmode="decimal" placeholder="0"
-                class="w-full py-2 px-2.5 rounded-xl border border-blue-300 bg-white text-sm font-extrabold" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${appLang === 'en' ? 'Bank Account #2' : appLang === 'hi' ? 'बैंक खाता #2' : 'બેંક ખાતું #૨'}</label>
-              <select id="spSettleBank2Sel" class="w-full py-2 px-2 rounded-xl border border-blue-300 bg-white text-xs font-extrabold">
-                ${banks.map((b, idx) => `<option value="${b.id}" ${idx === 1 ? 'selected' : ''}>${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
-              </select>
-            </div>
+          <div class="text-[11px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? '2. Bank Account Deposits (All Accounts)' : appLang === 'hi' ? '2. बैंक खातों में जमा राशि (सभी खाते)' : '૨. બેંક ખાતામાં જમા રકમ (બધા ખાતા)'}</div>
+          <div class="space-y-2">
+            ${banks.map(b => `
+              <div class="bg-white border border-indigo-200 rounded-xl p-2 flex items-center justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-extrabold text-slate-900 truncate">🏦 ${escapeHtml(dispName(b.name))}</div>
+                  <div class="text-[10px] font-bold text-slate-500 truncate">${escapeHtml(getHolderDisplayName(b.holderId))}</div>
+                </div>
+                <div class="w-28 shrink-0">
+                  <input id="spSettleBankAmt_${b.id}" data-sp-bank-inp="1" data-bank-id="${b.id}" type="number" step="0.01" inputmode="decimal"
+                    oninput="recalcSettlePocketRemaining(${sp.balance})" placeholder="₹ 0"
+                    class="w-full py-1.5 px-2.5 rounded-xl border border-indigo-300 bg-indigo-50/30 text-right text-sm font-extrabold text-indigo-950" />
+                </div>
+              </div>
+            `).join('')}
           </div>
         </div>
 
@@ -6250,6 +6270,7 @@
           ✅ ${appLang === 'en' ? 'Transfer & Settle Pocket' : appLang === 'hi' ? 'ट्रांसफर करें और पॉकेट हिसाब पूरा करें' : 'ટ્રાન્સફર કરો & પોકેટ જમા લો'}
         </button>
       `);
+      recalcSettlePocketRemaining(sp.balance);
     }
 
     async function submitSettleSalesPocket(staffId) {
@@ -6259,14 +6280,21 @@
       const stfPhone = (stf && stf.phone) || '';
 
       const cashAmt = Math.max(0, Number(document.getElementById('spSettleCashInp')?.value) || 0);
-      const bank1Amt = Math.max(0, Number(document.getElementById('spSettleBank1Inp')?.value) || 0);
-      const bank2Amt = Math.max(0, Number(document.getElementById('spSettleBank2Inp')?.value) || 0);
-      const totalSettled = Math.round((cashAmt + bank1Amt + bank2Amt) * 100) / 100;
+      const bankDeposits = [];
+      let bankTotal = 0;
+      document.querySelectorAll('[data-sp-bank-inp="1"]').forEach(inp => {
+        const bAmt = Math.max(0, Number(inp.value) || 0);
+        const bId = inp.getAttribute('data-bank-id') || '';
+        if (bAmt > 0 && bId) {
+          bankDeposits.push({ bankId: bId, amount: bAmt });
+          bankTotal = Math.round((bankTotal + bAmt) * 100) / 100;
+        }
+      });
+
+      const totalSettled = Math.round((cashAmt + bankTotal) * 100) / 100;
       if (totalSettled <= 0) return showToast('!');
 
       const cashHolderId = document.getElementById('spSettleCashHolderSel')?.value || 'admin';
-      const bank1Id = document.getElementById('spSettleBank1Sel')?.value || '';
-      const bank2Id = document.getElementById('spSettleBank2Sel')?.value || '';
       const note = (document.getElementById('spSettleNoteInp')?.value || '').trim();
 
       if (!db.accounts) db.accounts = { entries: [] };
@@ -6275,7 +6303,7 @@
       const tm = getNowTime24();
       const byName = session.name || '👑 એડમિન';
 
-      // Deduct full settled amount from the salesperson's Selling Pocket
+      // Deduct settled amount from the salesperson's Selling Pocket
       db.accounts.entries.push({
         id: 'acc_' + nowTs + '_sps',
         kind: 'sales_pocket_settle',
@@ -6290,6 +6318,7 @@
         createdBy: byName
       });
 
+      let stepIdx = 1;
       if (cashAmt > 0) {
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_c',
@@ -6301,44 +6330,27 @@
           date: dt,
           time: tm,
           note: note || (`${dispName(stfName)} → ${getHolderDisplayName(cashHolderId)}`),
-          createdAt: nowTs + 1,
+          createdAt: nowTs + stepIdx++,
           createdBy: byName
         });
       }
 
-      if (bank1Amt > 0) {
+      bankDeposits.forEach((bd, idx) => {
         db.accounts.entries.push({
-          id: 'acc_' + nowTs + '_b1',
+          id: 'acc_' + nowTs + '_b' + idx,
           kind: 'bank',
           dir: 'in',
           partyName: stfName,
-          bankId: bank1Id,
+          bankId: bd.bankId,
           transferMode: 'transfer',
-          amount: bank1Amt,
+          amount: bd.amount,
           date: dt,
           time: tm,
-          note: note || (`${dispName(stfName)} → ${getBankAccountName(bank1Id)}`),
-          createdAt: nowTs + 2,
+          note: note || (`${dispName(stfName)} → ${getBankAccountName(bd.bankId)}`),
+          createdAt: nowTs + stepIdx++,
           createdBy: byName
         });
-      }
-
-      if (bank2Amt > 0) {
-        db.accounts.entries.push({
-          id: 'acc_' + nowTs + '_b2',
-          kind: 'bank',
-          dir: 'in',
-          partyName: stfName,
-          bankId: bank2Id,
-          transferMode: 'transfer',
-          amount: bank2Amt,
-          date: dt,
-          time: tm,
-          note: note || (`${dispName(stfName)} → ${getBankAccountName(bank2Id)}`),
-          createdAt: nowTs + 3,
-          createdBy: byName
-        });
-      }
+      });
 
       closeModal();
       await cloudAutoPush();
@@ -6346,7 +6358,75 @@
       showToast('✅');
     }
 
-    function splitBandhaPackets(rawPackets) {
+    function openStaffHandoverNoteModal(staffId, curBal) {
+      if (!session || session.role !== 'staff') return;
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-emerald-950">📤 ${appLang === 'en' ? 'Handover Details for Admin' : appLang === 'hi' ? 'एडमिन के लिए हिसाब विवरण' : 'એડમિન માટે જમા / ટ્રાન્સફર વિગત'}</h3>
+            <p class="text-xs font-bold text-slate-600">${appLang === 'en' ? 'Pocket Balance:' : appLang === 'hi' ? 'पॉकेट बैलेंस:' : 'પોકેટ બેલેન્સ:'} <b class="text-emerald-700">${fmtRs(curBal)}</b></p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+        <p class="text-[11px] font-semibold text-slate-600 mb-2.5">
+          ${appLang === 'en'
+            ? 'Enter how much you are giving in Cash and how much you transferred to Admin/Bank so Admin can settle your pocket.'
+            : appLang === 'hi'
+              ? 'कितना कैश दे रहे हैं और कितना खाते/बैंक में ट्रांसफर किया है लिखें ताकि एडमिन पॉकेट खाली कर सकें।'
+              : 'તમે કેટલી રોકડ આપો છો અને કેટલી ખાતા/બેંકમાં ટ્રાન્સફર કરી છે તેની નોંધ લખો, જેથી એડમિન તમારા પોકેટમાંથી જમા લઈ શકે.'
+          }
+        </p>
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">💵 ${appLang === 'en' ? 'Cash Given (₹)' : appLang === 'hi' ? 'कैश दिया (₹)' : 'રોકડ આપેલ (₹)'}</label>
+            <input id="stfHoCashInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2 px-2.5 rounded-xl border border-amber-400 text-sm font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">🏦 ${appLang === 'en' ? 'Bank / Acct Transfer (₹)' : appLang === 'hi' ? 'बैंक / खाता ट्रांसफर (₹)' : 'બેંક / ખાતા ટ્રાન્સફર (₹)'}</label>
+            <input id="stfHoBankInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2 px-2.5 rounded-xl border border-indigo-400 text-sm font-extrabold" />
+          </div>
+        </div>
+        <input id="stfHoNoteInp" type="text" placeholder="GPay / Cash"
+          class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+        <button type="button" onclick="submitStaffHandoverNote('${staffId}')"
+          class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg">
+          ✅ ${appLang === 'en' ? 'Send Details to Admin' : appLang === 'hi' ? 'विवरण सेव करें' : 'વિગત એડમિનને મોકલો'}
+        </button>
+      `);
+    }
+
+    async function submitStaffHandoverNote(staffId) {
+      if (!session || session.role !== 'staff') return;
+      const cAmt = Math.max(0, Number(document.getElementById('stfHoCashInp')?.value) || 0);
+      const bAmt = Math.max(0, Number(document.getElementById('stfHoBankInp')?.value) || 0);
+      const nTxt = (document.getElementById('stfHoNoteInp')?.value || '').trim();
+      if (cAmt <= 0 && bAmt <= 0 && !nTxt) return showToast('!');
+
+      const summaryNote = `[Handover] Cash: ${fmtRs(cAmt)}, Bank/Acct: ${fmtRs(bAmt)}${nTxt ? ' • ' + nTxt : ''}`;
+      if (!db.accounts) db.accounts = { entries: [] };
+      db.accounts.entries.push({
+        id: 'acc_' + Date.now() + '_hn',
+        kind: 'sales_pocket_handover_note',
+        staffId,
+        staffName: session.name,
+        staffPhone: session.phone || '',
+        cashPart: cAmt,
+        bankPart: bAmt,
+        amount: Math.round((cAmt + bAmt) * 100) / 100,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: summaryNote,
+        createdAt: Date.now(),
+        createdBy: session.name
+      });
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('✅');
+    }
+
+function splitBandhaPackets(rawPackets) {
       const totPkts = Math.round((Number(rawPackets) || 0) * 100) / 100;
       const sign = totPkts < 0 ? -1 : 1;
       const absPkts = Math.abs(totPkts);
