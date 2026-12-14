@@ -34,6 +34,25 @@
       #viewContainer {
         padding: 0 !important;
       }
+      body.printing-quotation #mainApp {
+        display: none !important;
+      }
+      body.printing-quotation #modalBackdrop {
+        display: block !important;
+        position: static !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+      }
+      body.printing-quotation #modalBox {
+        max-width: 100% !important;
+        max-height: none !important;
+        box-shadow: none !important;
+        border: none !important;
+        padding: 0 !important;
+      }
+      body.printing-quotation .no-print-quot {
+        display: none !important;
+      }
       .print-break-inside {
         break-inside: avoid;
       }
@@ -3921,6 +3940,7 @@
     }
 
     function closeModal() {
+      document.body.classList.remove('printing-quotation');
       document.getElementById('modalBackdrop').classList.add('hidden');
     }
 
@@ -7698,6 +7718,112 @@ function splitBandhaPackets(rawPackets) {
       `;
     }
 
+
+    function getSalesEntryForQuotation(entryId) {
+      const entries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      return entries.find(x => x.id === entryId) || null;
+    }
+
+    function openSaleSampleQuotationModal(entryId) {
+      const e = getSalesEntryForQuotation(entryId);
+      if (!e) return;
+      const prod = getProduct(e.product);
+      const b = Number(e.bandha) || 0;
+      const r = Number(e.saleRate) || 0;
+      const fp = Number(e.freePackets) || 0;
+      const amt = Number(e.amount) || 0;
+      const partyLabel = dispName(e.partyName || '');
+
+      openModal(`
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-2 no-print-quot">
+            <h3 class="text-base font-extrabold text-slate-900">📋 સેમ્પલ કોટેશન</h3>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+          </div>
+
+          <div class="border-2 border-slate-800 rounded-2xl p-4 bg-white text-slate-900 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-slate-300 pb-2">
+              <div>
+                <div class="text-sm font-extrabold uppercase tracking-wide">સેમ્પલ કોટેશન</div>
+                <div class="text-[11px] font-bold text-slate-600">તારીખ: ${formatDisplayDate(e.date)}</div>
+              </div>
+              <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50">${prod.short}</span>
+            </div>
+
+            <div>
+              <div class="text-[11px] font-bold text-slate-500">પાર્ટી / ગ્રાહક</div>
+              <div class="text-base font-extrabold text-slate-950">${escapeHtml(partyLabel)}</div>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs">
+              <div class="flex justify-between font-bold">
+                <span>બાંધા:</span>
+                <span class="font-extrabold text-slate-950">${fmtNum(b)} ${t('bandha')}</span>
+              </div>
+              ${r > 0 ? `
+                <div class="flex justify-between font-bold">
+                  <span>રેટ:</span>
+                  <span class="font-extrabold text-slate-950">${fmtRs(r)}</span>
+                </div>
+              ` : ''}
+              ${fp > 0 ? `
+                <div class="flex justify-between font-bold">
+                  <span>ફ્રી પેકેટ:</span>
+                  <span class="font-extrabold text-slate-950">${fmtNum(fp)}</span>
+                </div>
+              ` : ''}
+              <div class="pt-2 mt-1 border-t border-slate-300 flex justify-between items-center text-sm">
+                <span class="font-extrabold">કુલ રકમ:</span>
+                <span class="text-lg font-extrabold text-slate-950">${fmtRs(amt)}</span>
+              </div>
+            </div>
+
+            ${e.note ? `<div class="text-xs font-semibold text-slate-700">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 no-print-quot">
+            <button type="button" onclick="printSaleSampleQuotation('${e.id}')" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold shadow">
+              🖨️ પ્રિન્ટ કાઢો
+            </button>
+            <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+              📲 WhatsApp
+            </button>
+          </div>
+        </div>
+      `);
+    }
+
+    function printSaleSampleQuotation(entryId) {
+      const e = getSalesEntryForQuotation(entryId);
+      if (!e) return;
+      openSaleSampleQuotationModal(entryId);
+      document.body.classList.add('printing-quotation');
+      setTimeout(() => {
+        window.print();
+      }, 120);
+    }
+
+    function shareSaleSampleQuotationWhatsApp(entryId) {
+      const e = getSalesEntryForQuotation(entryId);
+      if (!e) return;
+      const prod = getProduct(e.product);
+      const b = Number(e.bandha) || 0;
+      const r = Number(e.saleRate) || 0;
+      const fp = Number(e.freePackets) || 0;
+      const amt = Number(e.amount) || 0;
+      const lines = [
+        `*સેમ્પલ કોટેશન*`,
+        `તારીખ: ${formatDisplayDate(e.date)}`,
+        `પાર્ટી: ${dispName(e.partyName || '')}`,
+        `પ્રોડક્ટ: ${prod.short}`,
+        `બાંધા: ${fmtNum(b)} ${t('bandha')}`,
+        ...(r > 0 ? [`રેટ: ${fmtRs(r)}`] : []),
+        ...(fp > 0 ? [`ફ્રી પેકેટ: ${fmtNum(fp)}`] : []),
+        `કુલ રકમ: *${fmtRs(amt)}*`,
+        ...(e.note ? [`નોંધ: ${dispName(e.note)}`] : [])
+      ];
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
+    }
 
     function openAdminPowerAdjModal(dirMode, targetMode) {
       if (!session || session.role !== 'admin') return;
