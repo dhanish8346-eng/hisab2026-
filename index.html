@@ -1920,7 +1920,7 @@
       if (!session) return false;
       if (session.role === 'admin') return true;
       const stf = getCurrentStaffRecord();
-      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true || stf.canPartnerReadOnly === true));
+      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true));
     }
 
     function canUserAccessSalesOnly() {
@@ -1928,12 +1928,12 @@
       if (session.role === 'admin') return false;
       const stf = getCurrentStaffRecord();
       if (!stf || stf.status !== 'approved') return false;
-      if (stf.canFullAccount === true || stf.canAccount === true || stf.canPartnerReadOnly === true) return false;
+      if (stf.canFullAccount === true || stf.canAccount === true) return false;
       return stf.canSalesOnly === true;
     }
 
     function canUserAccessAccounts() {
-      return canUserAccessFullAccount() || canUserAccessSalesOnly();
+      return canUserAccessFullAccount() || canUserAccessSalesOnly() || canUserReadOnlyAccounts();
     }
 
     const ADMIN_POCKET_ID = 'admin_self';
@@ -5923,11 +5923,6 @@
       if (!u) return;
       const nextVal = !(u.canPartnerReadOnly === true);
       u.canPartnerReadOnly = nextVal;
-      if (nextVal) {
-        u.canSalesOnly = false;
-        u.canFullAccount = false;
-        u.canAccount = false;
-      }
       await cloudAutoPush();
       renderCurrentView();
       showToast(nextVal ? '👁️ ✅' : '🔒 ❌');
