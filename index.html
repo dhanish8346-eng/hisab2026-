@@ -5057,7 +5057,7 @@
 
       openModal(`
         <div class="flex items-center justify-between mb-3">
-          <h3 class="text-base font-extrabold text-slate-900">🏢 ${appLang === 'en' ? 'Add Route Party' : appLang === 'hi' ? 'रूट पार्टी जोड़ें' : 'રૂટ પાર્ટી ઉમેરો'}</h3>
+          <h3 class="text-base font-extrabold text-slate-900">🏢 ${appLang === 'en' ? 'Add Route Party (Shop)' : appLang === 'hi' ? 'रूट पार्टी / दुकान जोड़ें' : 'રૂટ પાર્ટી / દુકાન ઉમેરો'}</h3>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
 
@@ -5066,24 +5066,114 @@
           ${db.salesRoutes.map(rt => `<option value="${rt.id}" ${rt.id === selRt ? 'selected' : ''}>${escapeHtml(dispName(rt.name))}</option>`).join('')}
         </select>
 
-        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party Name *' : appLang === 'hi' ? 'पार्टी का नाम *' : 'પાર્ટીનું નામ *'}</label>
-        <input id="newPartyNameInp" type="text" placeholder="..." class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-3" />
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party / Shop Name *' : appLang === 'hi' ? 'पार्टी या दुकान का नाम *' : 'પાર્ટીનું નામ / દુકાનનું નામ *'}</label>
+        <input id="newPartyNameInp" type="text" placeholder="${appLang === 'en' ? 'Party or Shop Name' : appLang === 'hi' ? 'पार्टी या दुकान का नाम' : 'પાર્ટી અથવા દુકાનનું નામ'}" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mobile Number' : appLang === 'hi' ? 'मोबाइल नंबर' : 'મોબાઈલ નંબર'}</label>
+        <input id="newPartyPhoneInp" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Address' : appLang === 'hi' ? 'पता (Address)' : 'એડ્રેસ (સરનામું)'}</label>
+        <input id="newPartyAddrInp" type="text" placeholder="${appLang === 'en' ? 'Area / Market / City' : appLang === 'hi' ? 'एरिया / मार्केट / पता' : 'વિસ્તાર / માર્કેટ / સરનામું'}" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
         <button type="button" onclick="saveNewSalesParty()" class="w-full py-3 rounded-2xl bg-blue-600 text-white font-extrabold text-sm">${t('saveBtn')}</button>
       `);
+    }
+
+
+    function getRoutePartiesOrdered(routeId) {
+      if (!routeId || !Array.isArray(db.salesParties)) return [];
+      const list = db.salesParties
+        .filter(pt => pt.routeId === routeId)
+        .slice()
+        .sort((a, b) => {
+          const sa = Number(a.seq) || 999999;
+          const sb = Number(b.seq) || 999999;
+          if (sa !== sb) return sa - sb;
+          return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+        });
+      // Normalize sequential numbers 1..N without changing relative order
+      list.forEach((pt, idx) => { pt.seq = idx + 1; });
+      return list;
+    }
+
+    function openMovePartyPositionModal(partyId, routeId) {
+      if (!canUserAccessAccounts()) return;
+      const ordered = getRoutePartiesOrdered(routeId);
+      const pt = ordered.find(x => x.id === partyId);
+      if (!pt) return;
+      const totalInRoute = ordered.length;
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">🔢 ${appLang === 'en' ? 'Set Route Serial Number' : appLang === 'hi' ? 'रूट सीरियल नंबर बदलें' : 'રૂટમાં પાર્ટીનો નંબર બદલો'}</h3>
+            <p class="text-xs font-bold text-slate-600">🏢 ${escapeHtml(dispName(pt.name))} (${appLang === 'en' ? 'Current #' : appLang === 'hi' ? 'वर्तमान #' : 'હાલ #'}${pt.seq})</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3 mb-3 text-[11px] font-semibold text-blue-950 leading-relaxed">
+          ${appLang === 'en'
+            ? 'Example: If you place this party at #5 out of 10, #1–#4 stay unchanged and #5–#10 shift down to #6–#11.'
+            : appLang === 'hi'
+              ? 'उदाहरण: 10 में से यदि इसे 5वें नंबर पर रखेंगे तो 1 से 4 वैसे ही रहेंगे और 5 से 10 खिसककर 6 से 11 हो जाएंगे।'
+              : 'ઉદાહરણ: ૧ થી ૧૦ માંથી આ પાર્ટીને ૫મા નંબર પર મૂકશો તો ૧ થી ૪ એમનેમ રહેશે અને ૫ થી ૧૦ ની પાર્ટી ૬ થી ૧૧ પર ખસી જશે.'
+          }
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'New Position (1 to ' + totalInRoute + ')' : appLang === 'hi' ? 'नया नंबर (1 से ' + totalInRoute + ')' : 'નવો નંબર (૧ થી ' + totalInRoute + ')'} *</label>
+        <input id="movePartySeqInp" type="number" min="1" max="${totalInRoute}" inputmode="numeric" value="${pt.seq}"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-blue-400 text-base font-extrabold mb-3" />
+
+        <button type="button" onclick="submitMovePartyPosition('${pt.id}', '${routeId}')"
+          class="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function submitMovePartyPosition(partyId, routeId) {
+      if (!canUserAccessAccounts()) return;
+      const ordered = getRoutePartiesOrdered(routeId);
+      const idx = ordered.findIndex(x => x.id === partyId);
+      if (idx === -1) return;
+
+      let targetPos = parseInt(document.getElementById('movePartySeqInp')?.value, 10);
+      if (!targetPos || isNaN(targetPos)) targetPos = idx + 1;
+      targetPos = Math.max(1, Math.min(ordered.length, targetPos));
+
+      const [movedItem] = ordered.splice(idx, 1);
+      ordered.splice(targetPos - 1, 0, movedItem);
+      ordered.forEach((item, i) => { item.seq = i + 1; });
+
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(`#${targetPos}`);
     }
 
     async function saveNewSalesParty() {
       if (!canUserAccessAccounts()) return;
       const routeId = document.getElementById('newPartyRouteSel')?.value;
       const name = (document.getElementById('newPartyNameInp')?.value || '').trim();
+      const phone = (document.getElementById('newPartyPhoneInp')?.value || '').trim();
+      const address = (document.getElementById('newPartyAddrInp')?.value || '').trim();
       if (!routeId || !name) return showToast('!');
       if (!Array.isArray(db.salesParties)) db.salesParties = [];
-      db.salesParties.push({ id: 'prt_' + Date.now(), name, routeId });
+
+      const ordered = getRoutePartiesOrdered(routeId);
+      const newObj = { id: 'prt_' + Date.now(), name, phone, address, routeId, seq: ordered.length + 1, createdAt: Date.now() };
+      ordered.push(newObj);
+      ordered.forEach((it, i) => { it.seq = i + 1; });
+
+      // Keep other routes' parties intact and update this route's ordered list
+      const others = db.salesParties.filter(pt => pt.routeId !== routeId);
+      db.salesParties = [...others, ...ordered];
+
       closeModal();
       await cloudAutoPush();
       renderCurrentView();
-      showToast('✅');
+      showToast(`#${newObj.seq} ✅`);
     }
 
     function getPartySalesSummary(partyId, partyNameFallback) {
@@ -6194,7 +6284,7 @@
 
         const activeRoute = myRoutes.find(r => r.id === selectedSalesRouteId) || null;
         const routeParties = activeRoute
-          ? (db.salesParties || []).filter(pt => pt.routeId === activeRoute.id)
+          ? getRoutePartiesOrdered(activeRoute.id)
           : [];
 
         const stfId = (stfRec && stfRec.id) || session.staffId;
@@ -6266,7 +6356,17 @@
                   return `
                     <div class="rounded-2xl p-3 border border-slate-200 bg-slate-50/80 space-y-2">
                       <div class="flex items-center justify-between gap-2">
-                        <div class="text-xs font-extrabold text-slate-900">🏢 ${escapeHtml(dispName(pt.name))}</div>
+                        <div class="flex items-start gap-2 min-w-0">
+                          <button type="button" onclick="openMovePartyPositionModal('${pt.id}', '${activeRoute ? activeRoute.id : ''}')"
+                            class="shrink-0 w-7 h-7 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center justify-center shadow-sm"
+                            title="${appLang === 'en' ? 'Change Number' : appLang === 'hi' ? 'नंबर बदलें' : 'નંબર બદલો'}">
+                            ${pt.seq}
+                          </button>
+                          <div class="min-w-0">
+                            <div class="text-xs font-extrabold text-slate-900 truncate">🏢 ${escapeHtml(dispName(pt.name))}</div>
+                            ${(pt.phone || pt.address) ? `<div class="text-[10px] font-semibold text-slate-500 mt-0.5">${pt.phone ? '📞 ' + escapeHtml(pt.phone) : ''}${pt.phone && pt.address ? ' • ' : ''}${pt.address ? '📍 ' + escapeHtml(dispName(pt.address)) : ''}</div>` : ''}
+                          </div>
+                        </div>
                         <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${ps.dueAmount > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-800'}">
                           ${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(ps.dueAmount)}
                         </span>
@@ -6441,7 +6541,15 @@
               <h2 class="text-base font-extrabold">${labels.title}</h2>
               <p class="text-[11px] text-indigo-200 mt-0.5">${labels.sub}</p>
             </div>
-            <div class="flex gap-1 shrink-0">
+            <div class="flex gap-1 flex-wrap justify-end shrink-0">
+              <button type="button" onclick="openAddSalesRouteModal()"
+                class="text-[10px] font-extrabold bg-teal-500/25 hover:bg-teal-500/35 text-teal-200 px-2 py-1 rounded-xl border border-teal-400/30">
+                + ${appLang === 'en' ? 'Route' : appLang === 'hi' ? 'रूट' : 'રૂટ'}
+              </button>
+              <button type="button" onclick="openAddSalesPartyModal()"
+                class="text-[10px] font-extrabold bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 px-2 py-1 rounded-xl border border-sky-400/30">
+                + ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}
+              </button>
               <button type="button" onclick="openPartnerTransferModal('cash')"
                 class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
                 🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
