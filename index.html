@@ -7842,15 +7842,20 @@ function splitBandhaPackets(rawPackets) {
             ${e.note ? `<div class="text-xs font-semibold text-slate-700">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
           </div>
 
-          <div class="grid grid-cols-3 gap-1.5 no-print-quot">
-            <button type="button" onclick="printSaleSampleQuotation('${e.id}')" class="py-2.5 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold shadow">
+          <div class="grid grid-cols-2 gap-1.5 no-print-quot">
+            <button type="button" onclick="generateQuotationSlipImage('${e.id}')" class="py-2.5 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow">
+              🖼️ સ્લિપ ઈમેજ (PNG)
+            </button>
+            <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="py-2.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+              📲 WhatsApp મેસેજ
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 no-print-quot">
+            <button type="button" onclick="printSaleSampleQuotation('${e.id}')" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-extrabold">
               🖨️ પ્રિન્ટ / PDF
             </button>
-            <button type="button" onclick="downloadSingleQuotationFile('${e.id}')" class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold shadow">
-              📄 Slip ફાઈલ
-            </button>
-            <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow">
-              📲 WhatsApp
+            <button type="button" onclick="downloadSingleQuotationFile('${e.id}')" class="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-[11px] font-extrabold">
+              📄 HTML સ્લિપ
             </button>
           </div>
         </div>
@@ -7951,6 +7956,209 @@ function splitBandhaPackets(rawPackets) {
           setTimeout(cleanupQuotationPrintMode, 2500);
         }, 200);
       });
+    }
+
+    function roundRectPath(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+    }
+
+    async function generateQuotationSlipImage(entryId) {
+      const e = getSalesEntryForQuotation(entryId);
+      if (!e) return;
+
+      const prod = getProduct(e.product);
+      const b = Number(e.bandha) || 0;
+      const r = Number(e.saleRate) || 0;
+      const fp = Number(e.freePackets) || 0;
+      const amt = Number(e.amount) || 0;
+      const partyObj = (db.salesParties || []).find(p => (e.partyId && p.id === e.partyId) || (e.partyName && p.name === e.partyName));
+      const routeObj = (db.salesRoutes || []).find(rt => rt.id === (e.routeId || (partyObj && partyObj.routeId)));
+      const partyLabel = dispName(e.partyName || (partyObj && partyObj.name) || '');
+      const routeLabel = routeObj ? dispName(routeObj.name) : '';
+      const phoneLabel = (partyObj && partyObj.phone) ? String(partyObj.phone) : '';
+      const dateStr = formatDisplayDate(e.date);
+      const noteStr = e.note ? dispName(e.note) : '';
+
+      const rows = [
+        ['તારીખ', dateStr],
+        ...(routeLabel ? [['રૂટ', routeLabel]] : []),
+        ...(phoneLabel ? [['મોબાઈલ', phoneLabel]] : []),
+        ['પ્રોડક્ટ', prod.short],
+        ['બાંધા', `${fmtNum(b)} ${t('bandha')}`],
+        ...(r > 0 ? [['રેટ', fmtRs(r)]] : []),
+        ...(fp > 0 ? [['ફ્રી પેકેટ', fmtNum(fp)]] : [])
+      ];
+
+      const width = 760;
+      const baseHeight = 460 + rows.length * 46 + (noteStr ? 44 : 0);
+      const height = Math.max(540, baseHeight);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const fontStack = "'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif";
+
+      // Outer white background
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, width, height);
+
+      // Slip card container
+      const pad = 28;
+      const cardX = pad;
+      const cardY = pad;
+      const cardW = width - pad * 2;
+      const cardH = height - pad * 2;
+
+      ctx.fillStyle = '#ffffff';
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
+      ctx.fill();
+
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#0f172a';
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
+      ctx.stroke();
+
+      // Header bar
+      let y = cardY + 38;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 26px ${fontStack}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('સેમ્પલ કોટેશન સ્લિપ', cardX + 26, y);
+
+      // Product badge on right
+      ctx.font = `800 18px ${fontStack}`;
+      const badgeW = Math.max(120, ctx.measureText(prod.short).width + 28);
+      const badgeX = cardX + cardW - 26 - badgeW;
+      ctx.fillStyle = '#f1f5f9';
+      roundRectPath(ctx, badgeX, y - 24, badgeW, 36, 10);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#94a3b8';
+      roundRectPath(ctx, badgeX, y - 24, badgeW, 36, 10);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.fillText(prod.short, badgeX + badgeW / 2, y);
+
+      // Divider
+      y += 20;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cardX + 26, y);
+      ctx.lineTo(cardX + cardW - 26, y);
+      ctx.stroke();
+
+      // Party name block
+      y += 32;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#64748b';
+      ctx.font = `700 16px ${fontStack}`;
+      ctx.fillText('પાર્ટી / ગ્રાહક', cardX + 26, y);
+
+      y += 34;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 26px ${fontStack}`;
+      ctx.fillText(partyLabel, cardX + 26, y);
+
+      // Details box
+      y += 22;
+      const boxX = cardX + 26;
+      const boxW = cardW - 52;
+      const boxH = rows.length * 44 + 78;
+      ctx.fillStyle = '#f8fafc';
+      roundRectPath(ctx, boxX, y, boxW, boxH, 16);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#e2e8f0';
+      roundRectPath(ctx, boxX, y, boxW, boxH, 16);
+      ctx.stroke();
+
+      let ry = y + 32;
+      rows.forEach(([lbl, val]) => {
+        ctx.font = `700 20px ${fontStack}`;
+        ctx.fillStyle = '#475569';
+        ctx.textAlign = 'left';
+        ctx.fillText(lbl + ':', boxX + 18, ry);
+
+        ctx.font = `900 21px ${fontStack}`;
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'right';
+        ctx.fillText(String(val), boxX + boxW - 18, ry);
+        ry += 42;
+      });
+
+      // Total divider & total amount
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(boxX + 16, ry - 14);
+      ctx.lineTo(boxX + boxW - 16, ry - 14);
+      ctx.stroke();
+
+      ry += 18;
+      ctx.font = `900 22px ${fontStack}`;
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'left';
+      ctx.fillText('કુલ રકમ:', boxX + 18, ry);
+
+      ctx.font = `900 28px ${fontStack}`;
+      ctx.fillStyle = '#047857';
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtRs(amt), boxX + boxW - 18, ry);
+
+      y = y + boxH + 26;
+      if (noteStr) {
+        ctx.font = `700 18px ${fontStack}`;
+        ctx.fillStyle = '#334155';
+        ctx.textAlign = 'left';
+        ctx.fillText('નોંધ: ' + noteStr, cardX + 26, y);
+        y += 34;
+      }
+
+      // Disclaimer footer
+      ctx.font = `700 15px ${fontStack}`;
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'center';
+      ctx.fillText('નોંધ: આ ફક્ત સેમ્પલ કોટેશન છે (પાકું બિલ કે ચલણ નથી).', cardX + cardW / 2, cardY + cardH - 22);
+
+      canvas.toBlob(async (blob) => {
+        if (!blob) return showToast('❌ Error');
+        const safeParty = String(e.partyName || 'quotation').replace(/[^a-zA-Z0-9઀-૿_-]+/g, '_');
+        const fileName = `slip_${safeParty}_${e.date || getTodayISO()}.png`;
+
+        try {
+          const fileObj = new File([blob], fileName, { type: 'image/png' });
+          if (navigator.share && navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+            await navigator.share({
+              files: [fileObj],
+              title: 'સેમ્પલ કોટેશન સ્લિપ',
+              text: `${partyLabel} - ${fmtRs(amt)}`
+            });
+            return;
+          }
+        } catch (shareErr) {
+          // If user cancels share or share is unavailable, fall back to direct PNG download
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        showToast('✅ સ્લિપ ઈમેજ (.png) ડાઉનલોડ થઈ');
+      }, 'image/png');
     }
 
     function downloadSingleQuotationFile(entryId) {
