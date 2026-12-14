@@ -8743,7 +8743,7 @@ function splitBandhaPackets(rawPackets) {
                   }
                 }
                 return `
-                  <div class="rounded-2xl p-2.5 border border-slate-200 bg-slate-50/70 text-xs space-y-1.5">
+                  <div onclick="if(!event.target.closest('button')) openVoucherDetailPopup('${e.id}');" class="rounded-2xl p-2.5 border border-slate-200 bg-slate-50/70 hover:bg-blue-50/50 active:scale-[0.99] cursor-pointer transition text-xs space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-1.5 flex-wrap">
                         ${kindBadge}
@@ -9862,6 +9862,402 @@ function splitBandhaPackets(rawPackets) {
       if (!e) return;
       const txt = buildSaleSampleQuotationText(e);
       window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank');
+    }
+
+    function openEditAccountEntryModal(entryId) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const entries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const e = entries.find(x => x.id === entryId);
+      if (!e) return;
+
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+      const cashHolders = getCashHoldersList();
+      const isSale = e.kind === 'sales';
+      const isPurchase = e.kind === 'purchase';
+      const isCash = e.kind === 'cash';
+      const isBank = e.kind === 'bank';
+      const isJournal = e.kind === 'journal' || ['cash_to_bank', 'bank_to_cash', 'cash_to_cash', 'bank_to_bank'].includes(e.kind);
+
+      const curCashPart = isSale ? Math.max(0, Number(e.cashPart) || 0) : (isCash && e.dir === 'in' ? (Number(e.amount) || 0) : 0);
+      const curBankPart = isSale ? Math.max(0, Number(e.bankPart) || 0) : (isBank && e.dir === 'in' ? (Number(e.amount) || 0) : 0);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-amber-900">✏️ ${appLang === 'en' ? 'Edit Voucher / Entry' : appLang === 'hi' ? 'वाउचर / एंट्री एडिट करें' : 'વાઉચર / એન્ટ્રી એડિટ કરો'}</h3>
+            <p class="text-[11px] font-bold text-slate-500">${escapeHtml(dispName(e.partyName || e.debitHead || e.staffName || ''))}</p>
+          </div>
+          <button type="button" onclick="openVoucherDetailPopup('${e.id}')" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        ${!isJournal ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party / Account Name *' : appLang === 'hi' ? 'पार्टी / खाता नाम *' : 'પાર્ટી / ખાતાનું નામ *'}</label>
+          <input id="editAccPartyInp" type="text" value="${escapeHtml(e.partyName || '')}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
+        ` : `
+          <label class="block text-xs font-bold text-slate-700 mb-1">Debit (Dr)</label>
+          <input id="editAccDebitInp" type="text" value="${escapeHtml(e.debitHead || '')}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2" />
+          <label class="block text-xs font-bold text-slate-700 mb-1">Credit (Cr)</label>
+          <input id="editAccCreditInp" type="text" value="${escapeHtml(e.creditHead || '')}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
+        `}
+
+        ${(isSale || isPurchase) ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
+          <select id="editAccProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            ${PRODUCTS.map(p => `<option value="${p.id}" ${e.product === p.id ? 'selected' : ''}>${getProdFullName(p)}</option>`).join('')}
+          </select>
+          <div class="grid grid-cols-2 gap-2 mb-2.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')}</label>
+              <input id="editAccBandhaInp" type="number" inputmode="numeric" value="${e.bandha || 0}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">${t('weightKgLbl')}</label>
+              <input id="editAccWeightInp" type="number" step="0.001" inputmode="decimal" value="${e.weight || 0}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            </div>
+          </div>
+          ${isSale ? `
+            <div class="grid grid-cols-2 gap-2 mb-2.5">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Rate / Bandha (₹)' : appLang === 'hi' ? 'रेट / बांधा (₹)' : 'રેટ / બાંધો (₹)'}</label>
+                <input id="editAccSaleRateInp" type="number" step="0.01" inputmode="decimal" value="${e.saleRate || 0}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-amber-900 mb-1">🎁 ${appLang === 'en' ? 'Free Packets' : appLang === 'hi' ? 'फ्री पैकेट' : 'ફ્રી પેકેટ'}</label>
+                <input id="editAccFreePktsInp" type="number" step="1" min="0" inputmode="numeric" value="${e.freePackets || 0}" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-amber-50/50 text-xs font-extrabold" />
+              </div>
+            </div>
+          ` : ''}
+        ` : ''}
+
+        ${isCash ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Type' : appLang === 'hi' ? 'प्रकार' : 'પ્રકાર'}</label>
+          <select id="editAccDirSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="in" ${e.dir === 'in' ? 'selected' : ''}>${appLang === 'en' ? 'Receipt (+ In)' : appLang === 'hi' ? 'जमा (+ In)' : 'જમા (+ In)'}</option>
+            <option value="out" ${e.dir !== 'in' ? 'selected' : ''}>${appLang === 'en' ? 'Payment (- Out)' : appLang === 'hi' ? 'भुगतान (- Out)' : 'ચૂકવણી (- Out)'}</option>
+          </select>
+          <label class="block text-xs font-bold text-slate-700 mb-1">🤝 ${appLang === 'en' ? 'Cash With Whom?' : appLang === 'hi' ? 'कैश किसके पास?' : 'કેશ કોની પાસે?'}</label>
+          <select id="editAccCashHolderSel" class="w-full py-2 px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-extrabold mb-2.5">
+            ${cashHolders.map(h => `<option value="${h.id}" ${(e.holderId || 'admin') === h.id ? 'selected' : ''}>${escapeHtml(h.name)}</option>`).join('')}
+          </select>
+        ` : ''}
+
+        ${isBank ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Type' : appLang === 'hi' ? 'प्रकार' : 'પ્રકાર'}</label>
+          <select id="editAccDirSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="in" ${e.dir === 'in' ? 'selected' : ''}>${appLang === 'en' ? 'Receipt (+ In)' : appLang === 'hi' ? 'जमा (+ In)' : 'જમા (+ In)'}</option>
+            <option value="out" ${e.dir !== 'in' ? 'selected' : ''}>${appLang === 'en' ? 'Payment (- Out)' : appLang === 'hi' ? 'भुगतान (- Out)' : 'ચૂકવણી (- Out)'}</option>
+          </select>
+          <label class="block text-xs font-bold text-slate-700 mb-1">🏦 ${appLang === 'en' ? 'Bank Account' : appLang === 'hi' ? 'बैंक खाता' : 'બેંક ખાતું'}</label>
+          <select id="editAccBankSel" class="w-full py-2 px-3 rounded-xl border border-indigo-300 bg-indigo-50/40 text-xs font-extrabold mb-2.5">
+            ${banks.map(b => `<option value="${b.id}" ${e.bankId === b.id ? 'selected' : ''}>${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+          </select>
+          <label class="block text-xs font-bold text-slate-700 mb-1">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'ट्रांसफर माध्यम' : 'ટ્રાન્સફર માધ્યમ'}</label>
+          <select id="editAccTransferSel" class="w-full py-2 px-3 rounded-xl border border-indigo-300 bg-indigo-50/40 text-xs font-extrabold mb-2.5">
+            ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${(e.transferMode || 'gpay') === m.id ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+          </select>
+        ` : ''}
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Total Amount (₹) *' : appLang === 'hi' ? 'कुल राशि (₹) *' : 'કુલ રકમ (₹) *'}</label>
+        <input id="editAccAmtInp" type="number" step="0.01" inputmode="decimal" value="${e.amount || 0}" class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-2.5" />
+
+        ${isSale ? `
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="text-[11px] font-extrabold text-slate-800">💳 ${appLang === 'en' ? 'Received Split (Cash / Bank)' : appLang === 'hi' ? 'मिली राशि (कैश / बैंक)' : 'મળેલ રકમ (કેશ / બેંક)'}</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">💵 ${appLang === 'en' ? 'Cash Received (₹)' : appLang === 'hi' ? 'कैश मिला (₹)' : 'કેશ આવ્યા (₹)'}</label>
+                <input id="editAccCashPartInp" type="number" step="0.01" inputmode="decimal" value="${curCashPart}" class="w-full py-1.5 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">🏦 ${appLang === 'en' ? 'Bank Received (₹)' : appLang === 'hi' ? 'बैंक में आया (₹)' : 'બેંકમાં આવ્યા (₹)'}</label>
+                <input id="editAccBankPartInp" type="number" step="0.01" inputmode="decimal" value="${curBankPart}" class="w-full py-1.5 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">🤝 ${appLang === 'en' ? 'Cash Holder' : appLang === 'hi' ? 'कैश किसके पास?' : 'કેશ કોની પાસે?'}</label>
+                <select id="editAccSaleCashHolderSel" class="w-full py-1.5 px-2 rounded-xl border border-amber-300 bg-white text-[11px] font-extrabold">
+                  ${cashHolders.map(h => `<option value="${h.id}" ${(e.cashHolderId || 'admin') === h.id ? 'selected' : ''}>${escapeHtml(h.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">🏦 ${appLang === 'en' ? 'Bank Account' : appLang === 'hi' ? 'बैंक खाता' : 'બેંક ખાતું'}</label>
+                <select id="editAccSaleBankSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                  ${banks.map(b => `<option value="${b.id}" ${e.bankId === b.id ? 'selected' : ''}>${escapeHtml(dispName(b.name))}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">${t('dateField')}</label>
+            <input id="editAccDateInp" type="date" value="${e.date || getTodayISO()}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">${t('timeField')}</label>
+            <input id="editAccTimeInp" type="time" value="${e.time || getNowTime24()}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+        </div>
+
+        <input id="editAccNoteInp" type="text" value="${escapeHtml(e.note || '')}" placeholder="${escapeHtml(t('notePh'))}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="saveEditedAccountEntry('${e.id}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-lg">
+          ${t('saveChangesBtn')}
+        </button>
+      `);
+    }
+
+    async function saveEditedAccountEntry(entryId) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
+      const e = db.accounts.entries.find(x => x.id === entryId);
+      if (!e) return;
+
+      const amt = Number(document.getElementById('editAccAmtInp')?.value) || 0;
+      if (amt <= 0) return showToast('!');
+
+      const isSale = e.kind === 'sales';
+      const isPurchase = e.kind === 'purchase';
+      const isCash = e.kind === 'cash';
+      const isBank = e.kind === 'bank';
+      const isJournal = e.kind === 'journal' || ['cash_to_bank', 'bank_to_cash', 'cash_to_cash', 'bank_to_bank'].includes(e.kind);
+
+      const dt = document.getElementById('editAccDateInp')?.value || e.date || getTodayISO();
+      const tm = document.getElementById('editAccTimeInp')?.value || e.time || getNowTime24();
+      const nt = (document.getElementById('editAccNoteInp')?.value || '').trim();
+
+      if (isJournal) {
+        const drV = (document.getElementById('editAccDebitInp')?.value || '').trim();
+        const crV = (document.getElementById('editAccCreditInp')?.value || '').trim();
+        e.debitHead = drV;
+        e.creditHead = crV;
+        e.partyName = `${drV} / ${crV}`.trim();
+      } else {
+        const pName = (document.getElementById('editAccPartyInp')?.value || '').trim();
+        const matchedParty = (Array.isArray(db.salesParties) ? db.salesParties : []).find(pt =>
+          String(pt.name || '').trim().toLowerCase() === pName.toLowerCase() ||
+          String(dispName(pt.name || '')).trim().toLowerCase() === pName.toLowerCase()
+        );
+        e.partyName = pName;
+        if (matchedParty) {
+          e.partyId = matchedParty.id;
+          e.routeId = matchedParty.routeId;
+        }
+      }
+
+      if (isSale || isPurchase) {
+        e.product = document.getElementById('editAccProdSel')?.value || e.product || 'green';
+        e.bandha = Number(document.getElementById('editAccBandhaInp')?.value) || 0;
+        e.weight = Number(document.getElementById('editAccWeightInp')?.value) || 0;
+      }
+
+      if (isSale) {
+        const sRate = Number(document.getElementById('editAccSaleRateInp')?.value) || 0;
+        const fPkts = Math.max(0, Number(document.getElementById('editAccFreePktsInp')?.value) || 0);
+        const cPart = Math.max(0, Number(document.getElementById('editAccCashPartInp')?.value) || 0);
+        const bPart = Math.max(0, Number(document.getElementById('editAccBankPartInp')?.value) || 0);
+        const cHolder = document.getElementById('editAccSaleCashHolderSel')?.value || e.cashHolderId || 'admin';
+        const bAcc = document.getElementById('editAccSaleBankSel')?.value || e.bankId || '';
+
+        if (sRate > 0) e.saleRate = sRate;
+        e.freePackets = fPkts;
+        e.freePerBandha = e.bandha > 0 ? Math.round((fPkts / e.bandha) * 100) / 100 : 0;
+        e.cashPart = cPart;
+        e.bankPart = bPart;
+        e.cashHolderId = cHolder;
+        if (bAcc) e.bankId = bAcc;
+
+        const paidSum = Math.round((cPart + bPart) * 100) / 100;
+        if (e.paymentMode !== 'pocket') {
+          e.paymentMode = paidSum >= amt ? (bPart > 0 && cPart === 0 ? 'bank' : 'cash') : 'credit';
+        }
+
+        const legacyTsPrefix = (entryId && entryId.endsWith('_s')) ? entryId.slice(0, -2) : '';
+        const isChildCash = (x) => x.kind === 'cash' && (x.linkedSaleId === entryId || (legacyTsPrefix && x.id === legacyTsPrefix + '_c'));
+        const isChildBank = (x) => x.kind === 'bank' && (x.linkedSaleId === entryId || (legacyTsPrefix && x.id === legacyTsPrefix + '_b'));
+
+        const existingChildCash = db.accounts.entries.find(isChildCash);
+        if (cPart > 0 && e.paymentMode !== 'pocket') {
+          if (existingChildCash) {
+            existingChildCash.amount = cPart;
+            existingChildCash.holderId = cHolder;
+            existingChildCash.partyId = e.partyId || '';
+            existingChildCash.routeId = e.routeId || '';
+            existingChildCash.partyName = e.partyName;
+            existingChildCash.date = dt;
+            existingChildCash.time = tm;
+            existingChildCash.note = nt || (`${getHolderDisplayName(cHolder)} • ${dispName(e.partyName)}`);
+          } else {
+            db.accounts.entries.push({
+              id: 'acc_' + Date.now() + '_c',
+              linkedSaleId: entryId,
+              kind: 'cash',
+              dir: 'in',
+              holderId: cHolder,
+              partyId: e.partyId || '',
+              routeId: e.routeId || '',
+              partyName: e.partyName,
+              amount: cPart,
+              date: dt,
+              time: tm,
+              note: nt || (`${getHolderDisplayName(cHolder)} • ${dispName(e.partyName)}`),
+              createdAt: Date.now() + 1,
+              createdBy: e.createdBy || ((session && session.name) || '👑 એડમિન')
+            });
+          }
+        } else if (existingChildCash) {
+          db.accounts.entries = db.accounts.entries.filter(x => x.id !== existingChildCash.id);
+        }
+
+        const existingChildBank = db.accounts.entries.find(isChildBank);
+        if (bPart > 0) {
+          const defBank = bAcc || ((Array.isArray(db.bankAccounts) && db.bankAccounts[0]) ? db.bankAccounts[0].id : 'bnk_company');
+          if (existingChildBank) {
+            existingChildBank.amount = bPart;
+            existingChildBank.bankId = defBank;
+            existingChildBank.transferMode = e.transferMode || 'gpay';
+            existingChildBank.partyId = e.partyId || '';
+            existingChildBank.routeId = e.routeId || '';
+            existingChildBank.partyName = e.partyName;
+            existingChildBank.date = dt;
+            existingChildBank.time = tm;
+            existingChildBank.note = nt || (`${getBankAccountName(defBank)} • ${getTransferModeLabel(e.transferMode || 'gpay')}`);
+          } else {
+            db.accounts.entries.push({
+              id: 'acc_' + Date.now() + '_b',
+              linkedSaleId: entryId,
+              kind: 'bank',
+              dir: 'in',
+              partyId: e.partyId || '',
+              routeId: e.routeId || '',
+              partyName: e.partyName,
+              bankId: defBank,
+              transferMode: e.transferMode || 'gpay',
+              amount: bPart,
+              date: dt,
+              time: tm,
+              note: nt || (`${getBankAccountName(defBank)} • ${getTransferModeLabel(e.transferMode || 'gpay')}`),
+              createdAt: Date.now() + 2,
+              createdBy: e.createdBy || ((session && session.name) || '👑 એડમિન')
+            });
+          }
+        } else if (existingChildBank) {
+          db.accounts.entries = db.accounts.entries.filter(x => x.id !== existingChildBank.id);
+        }
+      }
+
+      if (isCash) {
+        e.dir = document.getElementById('editAccDirSel')?.value || e.dir || 'in';
+        e.holderId = document.getElementById('editAccCashHolderSel')?.value || e.holderId || 'admin';
+      }
+
+      if (isBank) {
+        e.dir = document.getElementById('editAccDirSel')?.value || e.dir || 'in';
+        e.bankId = document.getElementById('editAccBankSel')?.value || e.bankId || '';
+        e.transferMode = document.getElementById('editAccTransferSel')?.value || e.transferMode || 'gpay';
+      }
+
+      e.amount = amt;
+      e.date = dt;
+      e.time = tm;
+      e.note = nt;
+
+      await cloudAutoPush();
+      openVoucherDetailPopup(entryId);
+      showToast('✅');
+    }
+
+    function openVoucherDetailPopup(entryId) {
+      const entries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const e = entries.find(x => x.id === entryId);
+      if (!e) return;
+
+      const prodObj = getProduct(e.product);
+      const canEdit = canUserAccessAccounts() && !canUserReadOnlyAccounts();
+      const canDel = !!(session && session.role === 'admin');
+
+      let extraRows = '';
+      if (e.kind === 'sales') {
+        const totSale = Number(e.amount) || 0;
+        const cP = Math.max(0, Number(e.cashPart) || 0);
+        const bP = Math.max(0, Number(e.bankPart) || 0);
+        const paidSum = Math.round((cP + bP) * 100) / 100;
+        const dueRem = Math.max(0, Math.round((totSale - paidSum) * 100) / 100);
+        extraRows = `
+          <div class="flex justify-between"><span>${t('productLbl')}:</span><b>${escapeHtml(getProdFullName(prodObj))}</b></div>
+          <div class="flex justify-between"><span>${t('bandha')}:</span><b>${fmtNum(e.bandha)} ${t('bandha')}</b></div>
+          ${Number(e.saleRate) > 0 ? `<div class="flex justify-between"><span>${appLang === 'en' ? 'Rate:' : appLang === 'hi' ? 'रेट:' : 'રેટ:'}</span><b>${fmtRs(e.saleRate)}</b></div>` : ''}
+          ${Number(e.freePackets) > 0 ? `<div class="flex justify-between text-amber-800"><span>🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'}</span><b>${fmtNum(e.freePackets)}</b></div>` : ''}
+          ${cP > 0 ? `<div class="flex justify-between text-amber-900"><span>💵 ${appLang === 'en' ? 'Cash:' : appLang === 'hi' ? 'कैश:' : 'કેશ:'}</span><b>${fmtRs(cP)} (${escapeHtml(getHolderDisplayName(e.cashHolderId))})</b></div>` : ''}
+          ${bP > 0 ? `<div class="flex justify-between text-indigo-900"><span>🏦 ${appLang === 'en' ? 'Bank:' : appLang === 'hi' ? 'बैंक:' : 'બેંક:'}</span><b>${fmtRs(bP)} (${escapeHtml(getBankAccountName(e.bankId))})</b></div>` : ''}
+          <div class="flex justify-between pt-1 border-t border-slate-200">
+            <span>${dueRem > 0 ? (appLang === 'en' ? 'Pending Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી રકમ:') : (appLang === 'en' ? 'Received:' : appLang === 'hi' ? 'पूरा जमा:' : 'પૂરા આવ્યા:')}</span>
+            <b class="${dueRem > 0 ? 'text-rose-700' : 'text-emerald-700'}">${dueRem > 0 ? fmtRs(dueRem) : fmtRs(paidSum) + ' ✓'}</b>
+          </div>
+        `;
+      } else if (e.kind === 'purchase') {
+        extraRows = `
+          <div class="flex justify-between"><span>${t('productLbl')}:</span><b>${escapeHtml(getProdFullName(prodObj))}</b></div>
+          <div class="flex justify-between"><span>${t('bandha')}:</span><b>${fmtNum(e.bandha)} ${t('bandha')}</b></div>
+          <div class="flex justify-between"><span>kg:</span><b>${fmtNum(e.weight)} kg</b></div>
+        `;
+      } else if (e.kind === 'cash') {
+        extraRows = `
+          <div class="flex justify-between"><span>${appLang === 'en' ? 'Direction:' : appLang === 'hi' ? 'प्रकार:' : 'પ્રકાર:'}</span><b>${e.dir === 'in' ? '+ In (જમા)' : '- Out (ચૂકવણી)'}</b></div>
+          <div class="flex justify-between"><span>🤝 ${appLang === 'en' ? 'With:' : appLang === 'hi' ? 'किसके पास:' : 'કોની પાસે:'}</span><b>${escapeHtml(getHolderDisplayName(e.holderId))}</b></div>
+        `;
+      } else if (e.kind === 'bank') {
+        extraRows = `
+          <div class="flex justify-between"><span>${appLang === 'en' ? 'Direction:' : appLang === 'hi' ? 'प्रकार:' : 'પ્રકાર:'}</span><b>${e.dir === 'in' ? '+ In (જમા)' : '- Out (ચૂકવણી)'}</b></div>
+          <div class="flex justify-between"><span>🏦 ${appLang === 'en' ? 'Bank:' : appLang === 'hi' ? 'बैंक:' : 'બેંક:'}</span><b>${escapeHtml(getBankAccountName(e.bankId))}</b></div>
+          <div class="flex justify-between"><span>📲 ${appLang === 'en' ? 'Mode:' : appLang === 'hi' ? 'माध्यम:' : 'માધ્યમ:'}</span><b>${escapeHtml(getTransferModeLabel(e.transferMode))}</b></div>
+        `;
+      }
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">📄 ${escapeHtml(dispName(e.partyName || e.debitHead || e.staffName || e.kind))}</h3>
+            <p class="text-[11px] font-bold text-slate-500">📅 ${formatDisplayDate(e.date)} • 🕒 ${formatDisplayTime(e.time)}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-3 text-xs space-y-1.5">
+          <div class="flex justify-between items-center pb-1.5 border-b border-slate-200">
+            <span class="font-bold text-slate-600">${appLang === 'en' ? 'Amount:' : appLang === 'hi' ? 'राशि:' : 'કુલ રકમ:'}</span>
+            <span class="text-lg font-extrabold text-indigo-800">${fmtRs(e.amount)}</span>
+          </div>
+          ${extraRows}
+          ${e.note ? `<div class="pt-1.5 border-t border-slate-200 text-slate-700">📝 <b>${escapeHtml(dispName(e.note))}</b></div>` : ''}
+          <div class="text-[10px] text-slate-400 pt-1">👤 ${escapeHtml(dispName(e.createdBy || '👑 એડમિન'))}</div>
+        </div>
+
+        <div class="space-y-2">
+          ${canEdit ? `
+            <button type="button" onclick="openEditAccountEntryModal('${e.id}')"
+              class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow">
+              ✏️ ${appLang === 'en' ? 'Edit Entry / Bill' : appLang === 'hi' ? 'एंट्री / बिल एडिट करें' : 'એન્ટ્રી / બિલ એડિટ કરો'}
+            </button>
+          ` : ''}
+          ${e.kind === 'sales' ? `
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="openSaleSampleQuotationModal('${e.id}')" class="py-2.5 rounded-xl bg-amber-100 text-amber-950 border border-amber-300 text-xs font-extrabold">📋 સેમ્પલ કોટેશન</button>
+              <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">📲 WhatsApp</button>
+            </div>
+          ` : ''}
+          ${canDel ? `
+            <button type="button" onclick="deleteAccountEntry('${e.id}')"
+              class="w-full py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold">
+              🗑️ ${t('confirmDelBtn')}
+            </button>
+          ` : ''}
+        </div>
+      `);
     }
 
     async function deleteAccountEntry(entryId) {
