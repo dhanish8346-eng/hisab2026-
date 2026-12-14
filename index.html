@@ -1459,6 +1459,8 @@
             updatedAt: Number(parsed.updatedAt) || 0,
             activeProduct: parsed.activeProduct || 'green',
             rates: { green: 125, red: 125, redeagle: 140, blue: 125, ...(parsed.rates || {}) },
+            salesRates: { green: 1000, red: 1000, redeagle: 1000, blue: 1000, ...(parsed.salesRates || {}) },
+            routeFreePerBandha: { rt_surat: 1, ...(parsed.routeFreePerBandha || {}) },
             societies: Array.isArray(parsed.societies) ? parsed.societies : [],
             workers: Array.isArray(parsed.workers) ? parsed.workers : [],
             transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
@@ -1499,6 +1501,8 @@
         updatedAt: rTime,
         activeProduct: remote.activeProduct || db.activeProduct || 'green',
         rates: { green: 125, red: 125, redeagle: 140, blue: 125, ...(remote.rates || {}) },
+        salesRates: { green: 1000, red: 1000, redeagle: 1000, blue: 1000, ...(remote.salesRates || {}) },
+        routeFreePerBandha: { rt_surat: 1, ...(remote.routeFreePerBandha || {}) },
         societies: Array.isArray(remote.societies) ? remote.societies : [],
         workers: Array.isArray(remote.workers) ? remote.workers : [],
         transactions: Array.isArray(remote.transactions) ? remote.transactions : [],
@@ -3626,9 +3630,15 @@
               const pts = (db.salesParties || []).filter(pt => pt.routeId === rt.id);
               return `
                 <div class="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs">
-                  <div class="flex items-center justify-between font-extrabold text-slate-900">
+                  <div class="flex items-center justify-between gap-1.5 font-extrabold text-slate-900 flex-wrap">
                     <span>🛣️ ${escapeHtml(dispName(rt.name))}</span>
-                    <span class="text-[10px] bg-white px-2 py-0.5 rounded-lg border border-emerald-200 text-emerald-800">${pts.length} ${appLang === 'en' ? 'Parties' : appLang === 'hi' ? 'पार्टियां' : 'પાર્ટી'}</span>
+                    <div class="flex items-center gap-1">
+                      <button type="button" onclick="openRouteFreeSchemeModal('${rt.id}')"
+                        class="text-[10px] bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded-lg border border-amber-300 text-amber-950 font-extrabold">
+                        🎁 ${fmtNum(getRouteFreePerBandha(rt.id))} ${appLang === 'en' ? 'Free/Bandha' : appLang === 'hi' ? 'फ्री/बांधा' : 'ફ્રી/બાંધો'} ✏️
+                      </button>
+                      <span class="text-[10px] bg-white px-2 py-0.5 rounded-lg border border-emerald-200 text-emerald-800">${pts.length} ${appLang === 'en' ? 'Parties' : appLang === 'hi' ? 'पार्टियां' : 'પાર્ટી'}</span>
+                    </div>
                   </div>
                   ${pts.length > 0 ? `
                     <div class="mt-1.5 flex flex-wrap gap-1">
@@ -5583,6 +5593,130 @@
       `;
     }
 
+
+    function getSalesRate(pid) {
+      if (db.salesRates && Number(db.salesRates[pid]) > 0) {
+        return Number(db.salesRates[pid]);
+      }
+      return 1000;
+    }
+
+    function getRouteFreePerBandha(routeId) {
+      if (db.routeFreePerBandha && db.routeFreePerBandha[routeId] !== undefined) {
+        return Math.max(0, Number(db.routeFreePerBandha[routeId]) || 0);
+      }
+      if (routeId === 'rt_surat') return 1;
+      return 0;
+    }
+
+    function openRouteFreeSchemeModal(routeId) {
+      if (!session || session.role !== 'admin') return;
+      const rt = (db.salesRoutes || []).find(r => r.id === routeId);
+      if (!rt) return;
+      const curFree = getRouteFreePerBandha(routeId);
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-amber-950">🎁 ${appLang === 'en' ? 'Route Free Packet Scheme' : appLang === 'hi' ? 'रूट फ्री पैकेट स्कीम' : 'રૂટ ફ્રી પેકેટ સ્કીમ'}</h3>
+            <p class="text-xs font-bold text-slate-600">🛣️ ${escapeHtml(dispName(rt.name))}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+        <p class="text-[11px] font-semibold text-slate-600 mb-2">
+          ${appLang === 'en'
+            ? 'Set how many free packets are given per 1 Bandha on this route. Staff/Karigar will see this automatically locked (cannot edit).'
+            : appLang === 'hi'
+              ? 'इस रूट पर 1 बांधा पर कितने फ्री पैकेट देने हैं सेट करें। कारीगर के फ़ोन में यह अपने आप लॉक रहेगा।'
+              : 'આ રૂટમાં ૧ બાંધા ઉપર કેટલા પેકેટ ફ્રી આપવાના છે તે સેટ કરો. કારીગરના ફોનમાં આ સ્કીમ ઓટોમેટિક લૉક રહેશે (તેઓ ઓછા-વધારે નહીં કરી શકે).'
+          }
+        </p>
+        <label class="block text-xs font-bold text-slate-700 mb-1">🎁 ${appLang === 'en' ? 'Free Packets per 1 Bandha *' : appLang === 'hi' ? '1 बांधा पर फ्री पैकेट *' : '૧ બાંધા ઉપર ફ્રી પેકેટ *'}</label>
+        <input id="routeFreeSchemeInp" type="number" step="1" min="0" inputmode="numeric" value="${curFree}"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 text-base font-extrabold mb-3" />
+        <button type="button" onclick="setRouteFreePerBandhaDefault('${rt.id}', document.getElementById('routeFreeSchemeInp').value); closeModal();"
+          class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function setRouteFreePerBandhaDefault(routeId, val) {
+      if (!session || session.role !== 'admin' || !routeId) return;
+      if (!db.routeFreePerBandha || typeof db.routeFreePerBandha !== 'object') db.routeFreePerBandha = {};
+      db.routeFreePerBandha[routeId] = Math.max(0, Number(val) || 0);
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(`🎁 ${fmtNum(db.routeFreePerBandha[routeId])} / ${t('bandha')}`);
+    }
+
+    function recalcPartySaleTotal(prodChanged, routeId) {
+      const prodSel = document.getElementById('partySaleProdSel');
+      const bandhaInp = document.getElementById('partySaleBandhaInp');
+      const rateInp = document.getElementById('partySaleRateInp');
+      const freePerBInp = document.getElementById('partySaleFreePerBInp');
+      const freeTotInp = document.getElementById('partySaleFreeTotInp');
+      const amtInp = document.getElementById('partySaleAmtInp');
+      const calcBox = document.getElementById('partySaleCalcBox');
+      if (!prodSel || !bandhaInp || !rateInp || !amtInp) return;
+
+      const pid = prodSel.value || 'green';
+      if (prodChanged) {
+        rateInp.value = getSalesRate(pid);
+      }
+      const b = Number(bandhaInp.value) || 0;
+      const r = Number(rateInp.value) || 0;
+      const fPer = Math.max(0, Number(freePerBInp ? freePerBInp.value : 0) || 0);
+      const totFreePkts = Math.round(b * fPer * 100) / 100;
+      if (freeTotInp) freeTotInp.value = totFreePkts;
+
+      const tot = Math.round(b * r * 100) / 100;
+      amtInp.value = tot > 0 ? tot : '';
+
+      if (calcBox) {
+        calcBox.innerHTML = `
+          <div>
+            <div class="font-bold text-emerald-950">${fmtNum(b)} ${t('bandha')} × ${fmtRs(r)}</div>
+            <div class="text-[10px] font-extrabold text-amber-800 mt-0.5">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} ${fmtNum(totFreePkts)} (${fmtNum(fPer)} / ${t('bandha')})</div>
+          </div>
+          <span class="text-base font-extrabold text-emerald-700">= ${fmtRs(tot)}</span>
+        `;
+      }
+    }
+
+    function recalcAccSalesTotal(prodChanged) {
+      const prodSel = document.getElementById('accProdSel');
+      const bandhaInp = document.getElementById('accBandhaInp');
+      const rateInp = document.getElementById('accSaleRateInp');
+      const freePerBInp = document.getElementById('accSaleFreePerBInp');
+      const freeTotInp = document.getElementById('accSaleFreeTotInp');
+      const amtInp = document.getElementById('accAmtInp');
+      const calcBox = document.getElementById('accSaleCalcBox');
+      if (!prodSel || !bandhaInp || !rateInp || !amtInp) return;
+
+      const pid = prodSel.value || 'green';
+      if (prodChanged) {
+        rateInp.value = getSalesRate(pid);
+      }
+      const b = Number(bandhaInp.value) || 0;
+      const r = Number(rateInp.value) || 0;
+      const fPer = Math.max(0, Number(freePerBInp ? freePerBInp.value : 0) || 0);
+      const totFreePkts = Math.round(b * fPer * 100) / 100;
+      if (freeTotInp) freeTotInp.value = totFreePkts;
+
+      const tot = Math.round(b * r * 100) / 100;
+      amtInp.value = tot > 0 ? tot : '';
+
+      if (calcBox) {
+        calcBox.innerHTML = `
+          <div>
+            <div class="font-bold text-emerald-950">${fmtNum(b)} ${t('bandha')} × ${fmtRs(r)}</div>
+            <div class="text-[10px] font-extrabold text-amber-800 mt-0.5">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} ${fmtNum(totFreePkts)} (${fmtNum(fPer)} / ${t('bandha')})</div>
+          </div>
+          <span class="text-base font-extrabold text-emerald-700">= ${fmtRs(tot)}</span>
+        `;
+      }
+    }
+
     function openPartySaleModal(partyId, routeId) {
       if (!canUserAccessAccounts()) return;
       const party = (db.salesParties || []).find(p => p.id === partyId);
@@ -5590,6 +5724,10 @@
       const partyLabel = party ? dispName(party.name) : '';
       const rtLabel = rt ? dispName(rt.name) : '';
       const isSalesStaff = session && session.role === 'staff';
+      const initProd = PRODUCTS[0].id;
+      const initRate = getSalesRate(initProd);
+      const effectiveRouteId = routeId || (party && party.routeId) || '';
+      const initFreePerB = getRouteFreePerBandha(effectiveRouteId);
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
@@ -5601,20 +5739,58 @@
         </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
-        <select id="partySaleProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+        <select id="partySaleProdSel" onchange="recalcPartySaleTotal(true)" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
           ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
         </select>
 
-        <div class="grid grid-cols-2 gap-2 mb-2.5">
+        <div class="grid grid-cols-2 gap-2 mb-2">
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')}</label>
-            <input id="partySaleBandhaInp" type="number" inputmode="numeric" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Bundle / Bandha Count *' : appLang === 'hi' ? 'बंडल / बांधा संख्या *' : 'બંડલ / બાંધા સંખ્યા *'}</label>
+            <input id="partySaleBandhaInp" type="number" inputmode="numeric" oninput="recalcPartySaleTotal(false)" placeholder="10"
+              class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Total Bill (₹) *' : appLang === 'hi' ? 'कुल बिल राशि (₹) *' : 'કુલ બિલ રકમ (₹) *'}</label>
-            <input id="partySaleAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2 px-3 rounded-xl border-2 border-emerald-400 text-sm font-extrabold" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Rate per Bundle (₹) *' : appLang === 'hi' ? '1 बंडल का रेट (₹) *' : '૧ બંડલનો રેટ (₹) *'}</label>
+            <input id="partySaleRateInp" type="number" step="0.01" inputmode="decimal" value="${initRate}" oninput="recalcPartySaleTotal(false)"
+              class="w-full py-2 px-3 rounded-xl border border-blue-400 bg-blue-50/40 text-sm font-extrabold" />
           </div>
         </div>
+
+        ${!isSalesStaff ? `
+          <div class="bg-amber-50/80 border border-amber-300 rounded-xl p-2 mb-2 grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">🎁 ${appLang === 'en' ? 'Free Pkts / Bandha (Default)' : appLang === 'hi' ? 'फ्री पैकेट / बांधा (डिफ़ॉल्ट)' : 'ફ્રી પેકેટ / બાંધા (ડિફોલ્ટ)'}</label>
+              <input id="partySaleFreePerBInp" type="number" step="1" min="0" inputmode="numeric" value="${initFreePerB}" oninput="recalcPartySaleTotal(false)"
+                class="w-full py-1.5 px-2.5 rounded-lg border border-amber-400 bg-white text-xs font-extrabold" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">${appLang === 'en' ? 'Total Free Packets' : appLang === 'hi' ? 'कुल फ्री पैकेट' : 'કુલ ફ્રી પેકેટ'}</label>
+              <input id="partySaleFreeTotInp" type="number" step="1" min="0" inputmode="numeric" value="0"
+                class="w-full py-1.5 px-2.5 rounded-lg border border-amber-300 bg-white text-xs font-extrabold" />
+            </div>
+          </div>
+        ` : `
+          <input id="partySaleFreePerBInp" type="hidden" value="${initFreePerB}" />
+          <input id="partySaleFreeTotInp" type="hidden" value="0" />
+          ${initFreePerB > 0 ? `
+            <div class="bg-amber-50 border border-amber-300 rounded-xl px-3 py-1.5 mb-2 text-[11px] font-extrabold text-amber-950 flex items-center justify-between">
+              <span>🔒 🎁 ${appLang === 'en' ? 'Route Free Scheme (Auto):' : appLang === 'hi' ? 'रूट फ्री स्कीम (ऑटो):' : 'રૂટ ફ્રી સ્કીમ (ઓટો લૉક):'}</span>
+              <span>${fmtNum(initFreePerB)} ${appLang === 'en' ? 'Pkt / Bandha' : appLang === 'hi' ? 'पैकेट / बांधा' : 'પેકેટ / બાંધો'}</span>
+            </div>
+          ` : ''}
+        `}
+
+        <div id="partySaleCalcBox" class="bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 mb-2 text-xs flex items-center justify-between">
+          <div>
+            <div class="font-bold text-emerald-950">0 ${t('bandha')} × ${fmtRs(initRate)}</div>
+            <div class="text-[10px] font-extrabold text-amber-800 mt-0.5">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} 0 (${fmtNum(initFreePerB)} / ${t('bandha')})</div>
+          </div>
+          <span class="text-base font-extrabold text-emerald-700">= ₹0</span>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Total Bill Amount (₹) *' : appLang === 'hi' ? 'कुल बिल राशि (₹) *' : 'કુલ બિલ રકમ (₹) *'}</label>
+        <input id="partySaleAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+          class="w-full py-2 px-3 rounded-xl border-2 border-emerald-500 text-base font-extrabold mb-2.5" />
 
         ${isSalesStaff ? `
           <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-1.5">
@@ -5627,7 +5803,7 @@
           </div>
         ` : `
           <p class="text-[10px] font-bold text-slate-500 mb-1.5">
-            ${appLang === 'en' ? 'Leave Cash & Bank 0 for full Due; or split Cash + Bank (balance stays Due)' : appLang === 'hi' ? 'पूरा बाकी रखना हो तो कैश/बैंक 0 रखें; या कैश + बैंक डालें (बचा हुआ बाकी रहेगा)' : 'પૂરું બાકી રાખવું હોય તો કેશ/બેંક 0 રાખો; અથવા કેશ + બેંક નાખો (બાકી રહે તે બાકી બોલશે)'}
+            ${appLang === 'en' ? 'Leave Cash & Bank 0 for full Due; or enter Cash / Bank received' : appLang === 'hi' ? 'पूरा बाकी रखना हो तो कैश/बैंक 0 रखें; या जमा कैश/बैंक डालें' : 'પૂરું લેવાનું બાકી રાખવું હોય તો કેશ/બેંક 0 રાખો; અથવા જમા મળેલ કેશ/બેંક નાખો'}
           </p>
           ${buildBankAndModeSelectorHtml('psale', party ? party.id : '', rt ? rt.id : '', true)}
         `}
@@ -5644,11 +5820,37 @@
     async function submitPartySale(partyId, routeId) {
       if (!canUserAccessAccounts()) return;
       const party = (db.salesParties || []).find(p => p.id === partyId);
-      const amount = Number(document.getElementById('partySaleAmtInp')?.value) || 0;
-      if (amount <= 0) return showToast('!');
-
       const product = document.getElementById('partySaleProdSel')?.value || 'green';
       const bandha = Number(document.getElementById('partySaleBandhaInp')?.value) || 0;
+      const ratePerBundle = Number(document.getElementById('partySaleRateInp')?.value) || 0;
+      let amount = Number(document.getElementById('partySaleAmtInp')?.value) || 0;
+      if (amount <= 0 && bandha > 0 && ratePerBundle > 0) {
+        amount = Math.round(bandha * ratePerBundle * 100) / 100;
+      }
+      if (amount <= 0) return showToast('!');
+
+      const isAdminUser = session && session.role === 'admin';
+      const rIdForSave = routeId || (party ? party.routeId : '');
+      let freePerBandha = getRouteFreePerBandha(rIdForSave);
+      let freePackets = Math.round(bandha * freePerBandha * 100) / 100;
+
+      if (isAdminUser) {
+        freePerBandha = Math.max(0, Number(document.getElementById('partySaleFreePerBInp')?.value) || 0);
+        const rawTotInp = document.getElementById('partySaleFreeTotInp')?.value;
+        freePackets = (rawTotInp !== undefined && rawTotInp !== '')
+          ? Math.max(0, Number(rawTotInp) || 0)
+          : Math.round(bandha * freePerBandha * 100) / 100;
+
+        if (ratePerBundle > 0) {
+          if (!db.salesRates || typeof db.salesRates !== 'object') db.salesRates = {};
+          db.salesRates[product] = ratePerBundle;
+        }
+        if (rIdForSave) {
+          if (!db.routeFreePerBandha || typeof db.routeFreePerBandha !== 'object') db.routeFreePerBandha = {};
+          db.routeFreePerBandha[rIdForSave] = freePerBandha;
+        }
+      }
+
       const note = (document.getElementById('partySaleNoteInp')?.value || '').trim();
       const isSalesStaff = session && session.role === 'staff';
 
@@ -5674,6 +5876,9 @@
           partyName: pName,
           product,
           bandha,
+          freePerBandha,
+          freePackets,
+          saleRate: ratePerBundle,
           weight: 0,
           paymentMode: staffCollected >= amount ? 'pocket' : 'credit',
           cashPart: staffCollected,
@@ -5730,6 +5935,9 @@
         partyName: pName,
         product,
         bandha,
+        freePerBandha,
+        freePackets,
+        saleRate: ratePerBundle,
         weight: 0,
         paymentMode,
         cashPart,
@@ -6160,7 +6368,7 @@
       db.transactions.forEach(tx => {
         if (tx.type === 'return') {
           const pid = byProd[tx.product] ? tx.product : 'green';
-          const b = Number(tx.bandha) || 0;
+          const b = (Number(tx.bandha) || 0) * 2;
           const w = Number(tx.weight) || 0;
           byProd[pid].returnedBandha += b;
           byProd[pid].returnedWeight = Math.round((byProd[pid].returnedWeight + w) * 1000) / 1000;
@@ -6180,7 +6388,10 @@
           byProd[pid].purchaseBandha += b;
           byProd[pid].purchaseWeight = Math.round((byProd[pid].purchaseWeight + w) * 1000) / 1000;
         } else if (e.kind === 'sales') {
-          byProd[pid].salesBandha += b;
+          const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
+          const freeBandhaEquiv = fp / 17;
+          byProd[pid].salesBandha = Math.round((byProd[pid].salesBandha + b + freeBandhaEquiv) * 1000) / 1000;
+          byProd[pid].freePacketsSold = Math.round(((byProd[pid].freePacketsSold || 0) + fp) * 100) / 100;
           byProd[pid].salesWeight = Math.round((byProd[pid].salesWeight + w) * 1000) / 1000;
         } else if (e.kind === 'admin_adj' && e.adjTarget === 'stock') {
           const adjB = Number(e.adjBandha) || b || 0;
@@ -6636,14 +6847,29 @@
             </div>
 
             <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
-              <div class="text-[10px] font-extrabold text-amber-200 mb-1.5">${appLang === 'en' ? '📦 Stock Available (Bandha)' : appLang === 'hi' ? '📦 उपलब्ध स्टॉक (बांधा)' : '📦 ઉપલબ્ધ સ્ટોક (બાંધા)'}</div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-extrabold text-amber-200">${appLang === 'en' ? '📦 Stock Available (Bandha)' : appLang === 'hi' ? '📦 उपलब्ध स्टॉक (बांधा)' : '📦 ઉપલબ્ધ સ્ટોક (બાંધા)'}</span>
+                <button type="button" onclick="window._showStockPkts=!window._showStockPkts; renderCurrentView();"
+                  class="text-[9px] font-bold text-amber-100 underline">
+                  ${window._showStockPkts
+                    ? (appLang === 'en' ? 'Hide Pkts ▲' : appLang === 'hi' ? 'पैकेट बंद ▲' : 'પેકેટ બંધ ▲')
+                    : (appLang === 'en' ? 'Packets ▼' : appLang === 'hi' ? 'पैकेट ▼' : 'પેકેટ ▼')
+                  }
+                </button>
+              </div>
               <div class="grid grid-cols-2 gap-1.5">
                 ${PRODUCTS.map(p => {
                   const s = stk.byProd[p.id];
+                  const pktCount = Math.round(((Number(s.stockBandha) || 0) * 17) * 100) / 100;
                   return `
-                    <div class="${p.cardBg} border rounded-xl px-2.5 py-1.5 flex items-center justify-between">
-                      <span class="text-[11px] font-extrabold ${p.textCol} truncate">${p.short}</span>
-                      <span class="text-xs font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)} ${t('bandha')}</span>
+                    <div class="${p.cardBg} border rounded-xl px-2.5 py-1.5">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-extrabold ${p.textCol} truncate">${p.short}</span>
+                        <span class="text-xs font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)} ${t('bandha')}</span>
+                      </div>
+                      ${window._showStockPkts ? `
+                        <div class="text-[9px] font-bold ${p.textCol} text-right mt-0.5">${fmtNum(s.stockBandha)} ${t('bandha')} • ${fmtNum(pktCount)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</div>
+                      ` : ''}
                     </div>
                   `;
                 }).join('')}
@@ -7074,12 +7300,26 @@
         })()}
 
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <h3 class="text-sm font-extrabold text-slate-900">${labels.stock} (${fmtNum(stk.totalBandha)} ${t('bandha')})</h3>
+            <button type="button" onclick="window._showStockPkts=!window._showStockPkts; renderCurrentView();"
+              class="text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-2 py-0.5 rounded-lg">
+              ${window._showStockPkts
+                ? (appLang === 'en' ? 'Hide Packets ▲' : appLang === 'hi' ? 'पैकेट छुपाएं ▲' : 'પેકેટ સંતાડો ▲')
+                : (appLang === 'en' ? 'Packets ▼' : appLang === 'hi' ? 'पैकेट देखें ▼' : 'પેકેટ જુઓ ▼')
+              }
+            </button>
           </div>
+          ${window._showStockPkts ? `
+            <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-[11px] font-bold text-slate-700 flex items-center justify-between">
+              <span>${appLang === 'en' ? 'Total Packets:' : appLang === 'hi' ? 'कुल पैकेट:' : 'કુલ પેકેટ:'}</span>
+              <span class="font-extrabold text-slate-950">${fmtNum(stk.totalBandha)} ${t('bandha')} • ${fmtNum((Number(stk.totalBandha) || 0) * 17)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</span>
+            </div>
+          ` : ''}
           <div class="grid grid-cols-2 gap-2">
             ${PRODUCTS.map(p => {
               const s = stk.byProd[p.id];
+              const pktCount = Math.round(((Number(s.stockBandha) || 0) * 17) * 100) / 100;
               return `
                 <div class="${p.cardBg} border-2 rounded-2xl p-2.5">
                   <div class="flex items-center justify-between">
@@ -7090,6 +7330,13 @@
                     <span class="text-lg font-extrabold ${p.numCol}">${fmtNum(s.stockBandha)}</span>
                     <span class="text-[10px] font-bold ${p.textCol}"> ${t('bandha')}</span>
                   </div>
+                  <button type="button" onclick="window._showStockPkts=!window._showStockPkts; renderCurrentView();"
+                    class="block text-left text-[10px] font-bold ${p.textCol} opacity-80 underline decoration-dotted mt-0.5">
+                    ${window._showStockPkts
+                      ? `${fmtNum(s.stockBandha)} ${t('bandha')} • ${fmtNum(pktCount)} ${appLang === 'en' ? 'Pkts' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}`
+                      : (appLang === 'en' ? 'Packets' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ')
+                    }
+                  </button>
                   <div class="text-[10px] font-semibold text-slate-700 mt-1 space-y-0.5">
                     <div>${labels.retFromWorkers} <b>${fmtNum(s.returnedBandha)}</b> ${t('bandha')}</div>
                     <div>${labels.purLbl} <b>${fmtNum(s.purchaseBandha)}</b> | ${labels.slsLbl} <b>${fmtNum(s.salesBandha)}</b></div>
@@ -7156,7 +7403,7 @@
                       <span class="text-sm font-extrabold text-indigo-800 shrink-0">${fmtRs(e.amount)}</span>
                     </div>
                     ${(Number(e.bandha) > 0 || Number(e.weight) > 0) ? `
-                      <div class="text-[11px] font-semibold text-slate-600">${fmtNum(e.bandha)} ${t('bandha')} ${Number(e.weight) > 0 ? '• ' + fmtNum(e.weight) + ' kg' : ''}</div>
+                      <div class="text-[11px] font-semibold text-slate-600">${fmtNum(e.bandha)} ${t('bandha')}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}${Number(e.weight) > 0 ? ' • ' + fmtNum(e.weight) + ' kg' : ''}</div>
                     ` : ''}
                     ${(e.kind === 'journal' && (e.debitHead || e.creditHead)) ? `
                       <div class="text-[11px] font-semibold text-purple-900">Dr: ${escapeHtml(dispName(e.debitHead))} → Cr: ${escapeHtml(dispName(e.creditHead))}</div>
@@ -7403,7 +7650,52 @@
           </div>
         `}
 
-        ${isGoods ? `
+        ${kind === 'sales' ? `
+          <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
+          <select id="accProdSel" onchange="recalcAccSalesTotal(true)" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
+          </select>
+          <div class="grid grid-cols-2 gap-2 mb-2">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Bundle / Bandha Count *' : appLang === 'hi' ? 'बंडल / बांधा संख्या *' : 'બંડલ / બાંધા સંખ્યા *'}</label>
+              <input id="accBandhaInp" type="number" inputmode="numeric" oninput="recalcAccSalesTotal(false)" placeholder="10" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Rate per Bundle (₹) *' : appLang === 'hi' ? '1 बंडल का रेट (₹) *' : '૧ બંડલનો રેટ (₹) *'}</label>
+              <input id="accSaleRateInp" type="number" step="0.01" inputmode="decimal" value="${getSalesRate(PRODUCTS[0].id)}" oninput="recalcAccSalesTotal(false)" class="w-full py-2 px-3 rounded-xl border border-blue-400 bg-blue-50/40 text-sm font-extrabold" />
+            </div>
+          </div>
+          ${(session && session.role === 'admin') ? `
+            <div class="bg-amber-50/80 border border-amber-300 rounded-xl p-2 mb-2 grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">🎁 ${appLang === 'en' ? 'Free Pkts / Bandha' : appLang === 'hi' ? 'फ्री पैकेट / बांधा' : 'ફ્રી પેકેટ / બાંધા'}</label>
+                <input id="accSaleFreePerBInp" type="number" step="1" min="0" inputmode="numeric" value="0" oninput="recalcAccSalesTotal(false)"
+                  class="w-full py-1.5 px-2.5 rounded-lg border border-amber-400 bg-white text-xs font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">${appLang === 'en' ? 'Total Free Packets' : appLang === 'hi' ? 'कुल फ्री पैकेट' : 'કુલ ફ્રી પેકેટ'}</label>
+                <input id="accSaleFreeTotInp" type="number" step="1" min="0" inputmode="numeric" value="0"
+                  class="w-full py-1.5 px-2.5 rounded-lg border border-amber-300 bg-white text-xs font-extrabold" />
+              </div>
+            </div>
+          ` : `
+            <input id="accSaleFreePerBInp" type="hidden" value="0" />
+            <input id="accSaleFreeTotInp" type="hidden" value="0" />
+          `}
+          <div id="accSaleCalcBox" class="bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 mb-2.5 text-xs flex items-center justify-between">
+            <div>
+              <div class="font-bold text-emerald-950">0 ${t('bandha')} × ${fmtRs(getSalesRate(PRODUCTS[0].id))}</div>
+              <div class="text-[10px] font-extrabold text-amber-800 mt-0.5">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} 0</div>
+            </div>
+            <span class="text-base font-extrabold text-emerald-700">= ₹0</span>
+          </div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+          <select id="accPayModeSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="credit">${appLang === 'en' ? 'Credit (Udhar)' : appLang === 'hi' ? 'उधार (Credit)' : 'ઉધાર (Credit)'}</option>
+            <option value="cash">${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}</option>
+            <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
+          </select>
+        ` : (kind === 'purchase' ? `
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
           <select id="accProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
             ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
@@ -7424,7 +7716,7 @@
             <option value="cash">${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}</option>
             <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
           </select>
-        ` : ''}
+        ` : '')}
 
         ${isCashOrBank ? `
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Type' : appLang === 'hi' ? 'प्रकार' : 'પ્રકાર'}</label>
@@ -7476,15 +7768,30 @@
 
     async function submitAccountEntry(kind) {
       if (!canUserAccessAccounts()) return;
-      const amount = Number(document.getElementById('accAmtInp')?.value) || 0;
+      const product = document.getElementById('accProdSel')?.value || 'green';
+      const bandha = Number(document.getElementById('accBandhaInp')?.value) || 0;
+      const saleRate = kind === 'sales' ? (Number(document.getElementById('accSaleRateInp')?.value) || 0) : 0;
+      const freePerBandha = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreePerBInp')?.value) || 0)) : 0;
+      const freePackets = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreeTotInp')?.value) || (bandha * freePerBandha))) : 0;
+      let amount = Number(document.getElementById('accAmtInp')?.value) || 0;
+      if (kind === 'sales' && amount <= 0 && bandha > 0 && saleRate > 0) {
+        amount = Math.round(bandha * saleRate * 100) / 100;
+      }
       if (amount <= 0) return showToast('!');
+
+      if (kind === 'sales' && saleRate > 0) {
+        if (!db.salesRates || typeof db.salesRates !== 'object') db.salesRates = {};
+        db.salesRates[product] = saleRate;
+      }
 
       if (!db.accounts) db.accounts = { entries: [] };
       const partyName = (document.getElementById('accPartyInp')?.value || '').trim();
+      const matchedParty = (Array.isArray(db.salesParties) ? db.salesParties : []).find(pt =>
+        String(pt.name || '').trim().toLowerCase() === partyName.toLowerCase() ||
+        String(dispName(pt.name || '')).trim().toLowerCase() === partyName.toLowerCase()
+      );
       const debitHead = (document.getElementById('accDebitInp')?.value || '').trim();
       const creditHead = (document.getElementById('accCreditInp')?.value || '').trim();
-      const product = document.getElementById('accProdSel')?.value || 'green';
-      const bandha = Number(document.getElementById('accBandhaInp')?.value) || 0;
       const weight = Number(document.getElementById('accWeightInp')?.value) || 0;
       const paymentMode = document.getElementById('accPayModeSel')?.value || 'credit';
       const dir = document.getElementById('accDirSel')?.value || 'in';
@@ -7494,17 +7801,29 @@
       const date = document.getElementById('accDateInp')?.value || getTodayISO();
       const time = document.getElementById('accTimeInp')?.value || getNowTime24();
       const note = (document.getElementById('accNoteInp')?.value || '').trim();
+      const nowTs = Date.now();
+      const byName = (session && session.name) || '👑 એડમિન';
+
+      const cashPart = (kind === 'sales' && paymentMode === 'cash') ? amount : 0;
+      const bankPart = (kind === 'sales' && paymentMode === 'bank') ? amount : 0;
 
       db.accounts.entries.push({
-        id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        id: 'acc_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
         kind,
+        partyId: matchedParty ? matchedParty.id : '',
+        routeId: matchedParty ? matchedParty.routeId : '',
         partyName: partyName || (kind === 'journal' ? `${debitHead} / ${creditHead}` : ''),
         debitHead,
         creditHead,
         product,
         bandha,
+        freePerBandha,
+        freePackets,
+        saleRate,
         weight,
         paymentMode,
+        cashPart,
+        bankPart,
         dir,
         holderId,
         bankId,
@@ -7513,9 +7832,45 @@
         date,
         time,
         note,
-        createdAt: Date.now(),
-        createdBy: (session && session.name) || '👑 એડમિન'
+        createdAt: nowTs,
+        createdBy: byName
       });
+
+      if (kind === 'sales' && cashPart > 0) {
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_c',
+          kind: 'cash',
+          dir: 'in',
+          holderId: 'admin',
+          partyId: matchedParty ? matchedParty.id : '',
+          routeId: matchedParty ? matchedParty.routeId : '',
+          partyName,
+          amount: cashPart,
+          date,
+          time,
+          note: note || partyName,
+          createdAt: nowTs + 1,
+          createdBy: byName
+        });
+      } else if (kind === 'sales' && bankPart > 0) {
+        const defBank = (Array.isArray(db.bankAccounts) && db.bankAccounts[0]) ? db.bankAccounts[0].id : 'bnk_company';
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_b',
+          kind: 'bank',
+          dir: 'in',
+          partyId: matchedParty ? matchedParty.id : '',
+          routeId: matchedParty ? matchedParty.routeId : '',
+          partyName,
+          bankId: defBank,
+          transferMode: 'gpay',
+          amount: bankPart,
+          date,
+          time,
+          note: note || partyName,
+          createdAt: nowTs + 1,
+          createdBy: byName
+        });
+      }
 
       closeModal();
       await cloudAutoPush();
@@ -7543,7 +7898,7 @@
         pPhone ? `📞 મોબાઈલ: ${pPhone}` : '',
         pAddr ? `📍 એડ્રેસ: ${pAddr}` : '',
         `🎨 પ્રોડક્ટ: ${prodObj.short}`,
-        (Number(e.bandha) > 0) ? `📦 બાંધા: ${fmtNum(e.bandha)}` : '',
+        (Number(e.bandha) > 0) ? `📦 બંડલ / બાંધા: ${fmtNum(e.bandha)}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}` : '',
         `💰 અંદાજિત રકમ: *${fmtRs(e.amount)}*`,
         e.note ? `📝 નોંધ: ${dispName(e.note)}` : '',
         `----------------------------------------`,
@@ -7592,7 +7947,7 @@
           ${pPhone ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📞 મોબાઈલ:</span><span class="font-extrabold text-slate-900">${escapeHtml(pPhone)}</span></div>` : ''}
           ${pAddr ? `<div class="flex justify-between gap-2"><span class="text-slate-500 font-bold shrink-0">📍 એડ્રેસ:</span><span class="font-extrabold text-slate-900 text-right">${escapeHtml(pAddr)}</span></div>` : ''}
           <div class="flex justify-between"><span class="text-slate-500 font-bold">🎨 પ્રોડક્ટ:</span><span class="font-extrabold ${prodObj.textCol}">${prodObj.short}</span></div>
-          ${Number(e.bandha) > 0 ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📦 બાંધા:</span><span class="font-extrabold text-slate-900">${fmtNum(e.bandha)}</span></div>` : ''}
+          ${Number(e.bandha) > 0 ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📦 બંડલ / બાંધા:</span><span class="font-extrabold text-slate-900">${fmtNum(e.bandha)}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}</span></div>` : ''}
           <div class="pt-1.5 border-t border-slate-200 flex justify-between items-center">
             <span class="text-slate-700 font-extrabold">💰 અંદાજિત રકમ:</span>
             <span class="text-base font-extrabold text-emerald-700">${fmtRs(e.amount)}</span>
