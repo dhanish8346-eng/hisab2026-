@@ -1128,9 +1128,42 @@
       }).join('');
     }
 
+    const COMMON_NAME_WORDS = {
+      jagdishbhai: { gu: 'જગદીશભાઈ', hi: 'जगदीशभाई' },
+      jagdish: { gu: 'જગદીશ', hi: 'जगदीश' },
+      vijaybhai: { gu: 'વિજયભાઈ', hi: 'विजयभाई' },
+      vijay: { gu: 'વિજય', hi: 'विजय' },
+      ketan: { gu: 'કેતન', hi: 'केतन' },
+      ketanbhai: { gu: 'કેતનભાઈ', hi: 'केतनभाई' },
+      danish: { gu: 'દાનિશ', hi: 'दानिश' },
+      dhanish: { gu: 'ધાનિશ', hi: 'धानिश' },
+      gitaben: { gu: 'ગીતાબેન', hi: 'गीताबेन' },
+      minaben: { gu: 'મીનાબેન', hi: 'मीनाबेन' },
+      mina: { gu: 'મીના', hi: 'मीना' },
+      bhai: { gu: 'ભાઈ', hi: 'भाई' },
+      bhaai: { gu: 'ભાઈ', hi: 'भाई' },
+      ben: { gu: 'બેન', hi: 'बेन' },
+      bahen: { gu: 'બહેન', hi: 'बहन' },
+      lal: { gu: 'લાલ', hi: 'लाल' },
+      das: { gu: 'દાસ', hi: 'दास' },
+      daas: { gu: 'દાસ', hi: 'दास' },
+      kumar: { gu: 'કુમાર', hi: 'कुमार' },
+      patel: { gu: 'પટેલ', hi: 'पटेल' },
+      shah: { gu: 'શાહ', hi: 'शाह' },
+      traders: { gu: 'ટ્રેડર્સ', hi: 'ट्रेडर्स' },
+      tredars: { gu: 'ટ્રેડર્સ', hi: 'ट्रेडर्स' },
+      nagar: { gu: 'નગર', hi: 'नगर' },
+      society: { gu: 'સોસાયટી', hi: 'सोसायटी' },
+      surat: { gu: 'સુરત', hi: 'सूरत' },
+      ahmedabad: { gu: 'અમદાવાદ', hi: 'अहमदाबाद' },
+      katargam: { gu: 'કતારગામ', hi: 'कतारगाम' },
+      pandesra: { gu: 'પાંડેસરા', hi: 'पांडेसरा' },
+      gokul: { gu: 'ગોકુલ', hi: 'गोकुल' },
+      shanti: { gu: 'શાંતિ', hi: 'शांति' }
+    };
+
     function latinToIndic(str, targetLang) {
       if (!str || !/[a-zA-Z]/.test(str)) return str;
-      // Basic phonetic syllable mapper for English names typed by staff/admin when viewed in Gujarati or Hindi
       const isHi = targetLang === 'hi';
       const V_INDEP = isHi
         ? { aa:'आ', a:'अ', ee:'ई', ii:'ई', i:'इ', oo:'ऊ', uu:'ऊ', u:'उ', ai:'ऐ', e:'ए', au:'औ', o:'ओ' }
@@ -1139,72 +1172,75 @@
         ? { aa:'ा', a:'', ee:'ी', ii:'ी', i:'ि', oo:'ू', uu:'ू', u:'ु', ai:'ै', e:'े', au:'ौ', o:'ो' }
         : { aa:'ા', a:'', ee:'ી', ii:'ી', i:'િ', oo:'ૂ', uu:'ૂ', u:'ુ', ai:'ૈ', e:'ે', au:'ૌ', o:'ો' };
       const CONS = isHi
-        ? { chh:'छ', kh:'ख', gh:'घ', ch:'च', jh:'झ', th:'ठ', dh:'ढ', ph:'फ', bh:'भ', sh:'श', k:'क', g:'ग', j:'ज', t:'त', d:'द', n:'न', p:'प', f:'फ', b:'ब', m:'म', y:'य', r:'र', l:'ल', v:'व', w:'व', s:'स', h:'ह', z:'ज', c:'क', q:'क', x:'क्स' }
-        : { chh:'છ', kh:'ખ', gh:'ઘ', ch:'ચ', jh:'ઝ', th:'ઠ', dh:'ઢ', ph:'ફ', bh:'ભ', sh:'શ', k:'ક', g:'ગ', j:'જ', t:'ત', d:'દ', n:'ન', p:'પ', f:'ફ', b:'બ', m:'મ', y:'ય', r:'ર', l:'લ', v:'વ', w:'વ', s:'સ', h:'હ', z:'જ', c:'ક', q:'ક', x:'ક્સ' };
+        ? { ksh:'क्ष', gya:'ज्ञ', chh:'छ', kh:'ख', gh:'घ', ch:'च', jh:'झ', th:'ठ', dh:'ढ', ph:'फ', bh:'भ', sh:'श', k:'क', g:'ग', j:'ज', t:'त', d:'द', n:'न', p:'प', f:'फ', b:'ब', m:'म', y:'य', r:'र', l:'ल', v:'व', w:'व', s:'स', h:'ह', z:'ज', c:'क', q:'क' }
+        : { ksh:'ક્ષ', gya:'જ્ઞ', chh:'છ', kh:'ખ', gh:'ઘ', ch:'ચ', jh:'ઝ', th:'ઠ', dh:'ઢ', ph:'ફ', bh:'ભ', sh:'શ', k:'ક', g:'ગ', j:'જ', t:'ત', d:'દ', n:'ન', p:'પ', f:'ફ', b:'બ', m:'મ', y:'ય', r:'ર', l:'લ', ળ:'ળ', v:'વ', w:'વ', s:'સ', h:'હ', z:'જ', c:'ક', q:'ક' };
       const VIR = isHi ? '्' : '્';
+      const ANUSVARA = isHi ? 'ं' : 'ં';
 
-      return String(str).split(/(\s+)/).map(tok => {
-        if (!/[a-zA-Z]/.test(tok)) return tok;
-        const w = tok.toLowerCase();
+      const convertSingleWord = (rawWord) => {
+        const low = rawWord.toLowerCase();
+        if (COMMON_NAME_WORDS[low]) {
+          return COMMON_NAME_WORDS[low][isHi ? 'hi' : 'gu'];
+        }
+        // Check compound words ending with known suffix like jagdishbhai, vijaybhai, gitaben
+        for (const [suf, valObj] of Object.entries(COMMON_NAME_WORDS)) {
+          if (suf.length >= 3 && low.length > suf.length && low.endsWith(suf)) {
+            const prefixPart = rawWord.slice(0, rawWord.length - suf.length);
+            return convertSingleWord(prefixPart) + valObj[isHi ? 'hi' : 'gu'];
+          }
+        }
+
         let i = 0, out = '';
-        while (i < w.length) {
+        while (i < low.length) {
           let matchedC = '';
           for (const len of [3, 2, 1]) {
-            const sub = w.slice(i, i + len);
+            const sub = low.slice(i, i + len);
             if (CONS[sub]) { matchedC = sub; break; }
           }
           if (matchedC) {
             out += CONS[matchedC];
             i += matchedC.length;
+
+            // Handle nasal before another consonant (e.g. 'n' + consonant -> anusvara)
+            if (low[i] === 'n' && CONS[low[i + 1]] && low[i + 2] && V_MATRA[low[i + 2]] !== undefined) {
+              out += ANUSVARA;
+              i += 1;
+            }
+
             let matchedV = '';
             for (const len of [2, 1]) {
-              const vsub = w.slice(i, i + len);
+              const vsub = low.slice(i, i + len);
               if (V_MATRA[vsub] !== undefined) { matchedV = vsub; break; }
             }
             if (matchedV) {
               out += V_MATRA[matchedV];
               i += matchedV.length;
-            } else if (i < w.length && /[a-z]/.test(w[i])) {
+            } else if (i < low.length && CONS[low[i]] && i < low.length - 1) {
+              // Add virama only when followed by another consonant inside the word, not at the very end
               out += VIR;
             }
           } else {
             let matchedV = '';
             for (const len of [2, 1]) {
-              const vsub = w.slice(i, i + len);
+              const vsub = low.slice(i, i + len);
               if (V_INDEP[vsub]) { matchedV = vsub; break; }
             }
             if (matchedV) {
               out += V_INDEP[matchedV];
               i += matchedV.length;
             } else {
-              out += tok[i];
+              out += rawWord[i];
               i++;
             }
           }
         }
         return out;
-      }).join('');
-    }
+      };
 
-    function dispName(rawText) {
-      const s = String(rawText || '');
-      if (!s) return '';
-      if (appLang === 'gu') {
-        let converted = s.replace(/[\u0900-\u097F]/g, ch => HI_TO_GU_MAP[ch] || ch);
-        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK|IDBI|ICICI|HDFC|SBI|AXIS|KOTAK|BOB|PNB|INDUSIND)/i.test(converted.trim())) {
-          converted = latinToIndic(converted, 'gu');
-        }
-        return converted;
-      }
-      if (appLang === 'hi') {
-        let converted = s.replace(/[\u0A80-\u0AFF]/g, ch => GU_TO_HI_MAP[ch] || ch);
-        if (/[a-zA-Z]/.test(converted) && !/^(JW-|http|@|₹|OK|IDBI|ICICI|HDFC|SBI|AXIS|KOTAK|BOB|PNB|INDUSIND)/i.test(converted.trim())) {
-          converted = latinToIndic(converted, 'hi');
-        }
-        return converted;
-      }
-      // appLang === 'en'
-      return indicToEnglish(s);
+      return String(str).split(/(\s+)/).map(tok => {
+        if (!/[a-zA-Z]/.test(tok)) return tok;
+        return convertSingleWord(tok);
+      }).join('');
     }
 
     function setAppLanguage(lang) {
