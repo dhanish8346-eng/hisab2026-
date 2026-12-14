@@ -5048,6 +5048,131 @@
       showToast('✅');
     }
 
+
+    async function pickPhoneContactForParty(nameInpId, phoneInpId, addrInpId) {
+      if (navigator.contacts && typeof navigator.contacts.select === 'function') {
+        try {
+          const props = ['name', 'tel', 'address'];
+          const opts = { multiple: false };
+          const contacts = await navigator.contacts.select(props, opts);
+          if (Array.isArray(contacts) && contacts.length > 0) {
+            const c = contacts[0];
+            const cName = Array.isArray(c.name) ? (c.name[0] || '') : (c.name || '');
+            let cTel = '';
+            if (Array.isArray(c.tel) && c.tel.length > 0) {
+              cTel = String(c.tel[0] || '').replace(/[^\d+]/g, '');
+              const digitsOnly = cTel.replace(/\D/g, '');
+              if (digitsOnly.length > 10) cTel = digitsOnly.slice(-10);
+              else cTel = digitsOnly;
+            }
+            let cAddr = '';
+            if (Array.isArray(c.address) && c.address.length > 0) {
+              const a0 = c.address[0];
+              if (typeof a0 === 'string') cAddr = a0;
+              else if (a0 && typeof a0 === 'object') {
+                cAddr = [a0.addressLine, a0.city, a0.region, a0.postalCode].filter(Boolean).join(', ');
+              }
+            }
+
+            const nEl = document.getElementById(nameInpId);
+            const pEl = document.getElementById(phoneInpId);
+            const aEl = addrInpId ? document.getElementById(addrInpId) : null;
+            if (nEl && cName) nEl.value = cName;
+            if (pEl && cTel) pEl.value = cTel;
+            if (aEl && cAddr) aEl.value = cAddr;
+            showToast('✅');
+            return;
+          }
+        } catch (err) {
+          // User cancelled or browser blocked contact picker; fall back gracefully
+        }
+      }
+
+      // Fallback when browser doesn't expose navigator.contacts.select directly:
+      // Let user paste/type contact info or search existing saved parties/workers to auto-fill Name & Mobile, then edit freely.
+      const existingList = [
+        ...(Array.isArray(db.salesParties) ? db.salesParties : []),
+        ...(Array.isArray(db.workers) ? db.workers : [])
+      ];
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">📇 ${appLang === 'en' ? 'Contact Book Fill' : appLang === 'hi' ? 'कॉन्टैक्ट बुक से भरें' : 'કોન્ટેક્ટ લિસ્ટમાંથી ભરો'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Search saved list or paste contact details, then edit freely' : appLang === 'hi' ? 'नाम खोजें या कॉन्टैक्ट पेस्ट करें, फिर अपनी मर्जी से एडिट करें' : 'નામ શોધો અથવા કોન્ટેક્ટ વિગત ભરો, પછી નામમાંથી જે ભાગ કાઢવો હોય તે એડિટ કરો'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Search Name' : appLang === 'hi' ? 'नाम खोजें' : 'નામ સર્ચ કરો'}</label>
+        <input id="cbSearchInp" type="text" oninput="renderCbMatchList('${nameInpId}', '${phoneInpId}', '${addrInpId || ''}')"
+          placeholder="${appLang === 'en' ? 'Type name (e.g. Shankar)...' : appLang === 'hi' ? 'नाम लिखें (जैसे शंकर)...' : 'નામ લખો (દા.ત. શંકર)...'}"
+          class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2" />
+
+        <div id="cbMatchBox" class="max-h-36 overflow-y-auto space-y-1 mb-2.5"></div>
+
+        <div class="border-t border-slate-200 pt-2 space-y-2">
+          <div class="text-[10px] font-extrabold text-slate-600">${appLang === 'en' ? 'Or enter/paste directly:' : appLang === 'hi' ? 'या सीधे नाम और नंबर डालें:' : 'અથવા સીધું નામ અને નંબર નાખી ભરો:'}</div>
+          <input id="cbDirectNameInp" type="text" placeholder="${appLang === 'en' ? 'Contact Name' : appLang === 'hi' ? 'कॉन्टैक्ट नाम' : 'કોન્ટેક્ટ નામ'}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
+          <input id="cbDirectPhoneInp" type="tel" maxlength="10" placeholder="9876543210" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
+          <button type="button" onclick="applyCbDirectToForm('${nameInpId}', '${phoneInpId}')"
+            class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow">
+            ✅ ${appLang === 'en' ? 'Fill Name & Mobile' : appLang === 'hi' ? 'नाम और नंबर भरें' : 'નામ અને નંબર ભરો'}
+          </button>
+        </div>
+      `);
+
+      window._cbCacheList = existingList;
+      renderCbMatchList(nameInpId, phoneInpId, addrInpId || '');
+    }
+
+    function renderCbMatchList(nameInpId, phoneInpId, addrInpId) {
+      const box = document.getElementById('cbMatchBox');
+      const q = (document.getElementById('cbSearchInp')?.value || '').trim().toLowerCase();
+      const src = Array.isArray(window._cbCacheList) ? window._cbCacheList : [];
+      const items = src.filter(it => {
+        if (!q) return true;
+        return String(it.name || '').toLowerCase().includes(q) ||
+          String(dispName(it.name || '')).toLowerCase().includes(q) ||
+          String(it.phone || '').includes(q);
+      }).slice(0, 8);
+
+      if (!box) return;
+      if (items.length === 0) {
+        box.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2">—</div>`;
+        return;
+      }
+      box.innerHTML = items.map(it => `
+        <button type="button" onclick="applyCbItemToForm('${escapeHtml(dispName(it.name || ''))}', '${escapeHtml(it.phone || '')}', '${escapeHtml(dispName(it.address || ''))}', '${nameInpId}', '${phoneInpId}', '${addrInpId}')"
+          class="w-full text-left px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 flex items-center justify-between text-xs">
+          <span class="font-extrabold text-slate-900 truncate">${escapeHtml(dispName(it.name || ''))}</span>
+          <span class="text-[10px] font-bold text-blue-700 shrink-0">${escapeHtml(it.phone || '')}</span>
+        </button>
+      `).join('');
+    }
+
+    function applyCbItemToForm(nm, ph, ad, nameInpId, phoneInpId, addrInpId) {
+      const nEl = document.getElementById(nameInpId);
+      const pEl = document.getElementById(phoneInpId);
+      const aEl = addrInpId ? document.getElementById(addrInpId) : null;
+      if (nEl && nm) nEl.value = nm;
+      if (pEl && ph) pEl.value = ph;
+      if (aEl && ad) aEl.value = ad;
+      closeModal();
+      showToast('✅');
+    }
+
+    function applyCbDirectToForm(nameInpId, phoneInpId) {
+      const nm = (document.getElementById('cbDirectNameInp')?.value || '').trim();
+      const ph = (document.getElementById('cbDirectPhoneInp')?.value || '').trim();
+      const nEl = document.getElementById(nameInpId);
+      const pEl = document.getElementById(phoneInpId);
+      if (nEl && nm) nEl.value = nm;
+      if (pEl && ph) pEl.value = ph;
+      closeModal();
+      showToast('✅');
+    }
+
     function openAddSalesPartyModal(preRouteId) {
       if (!canUserAccessAccounts()) return;
       if (!Array.isArray(db.salesRoutes) || db.salesRoutes.length === 0) {
@@ -5056,9 +5181,15 @@
       const selRt = preRouteId || db.salesRoutes[0].id;
 
       openModal(`
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between gap-2 mb-3">
           <h3 class="text-base font-extrabold text-slate-900">🏢 ${appLang === 'en' ? 'Add Route Party (Shop)' : appLang === 'hi' ? 'रूट पार्टी / दुकान जोड़ें' : 'રૂટ પાર્ટી / દુકાન ઉમેરો'}</h3>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="pickPhoneContactForParty('newPartyNameInp', 'newPartyPhoneInp', 'newPartyAddrInp')"
+              class="text-[10px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl shadow-sm">
+              📇 ${appLang === 'en' ? 'Contacts' : appLang === 'hi' ? 'कॉन्टैक्ट' : 'કોન્ટેક્ટ'}
+            </button>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
         </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Route *' : appLang === 'hi' ? 'रूट *' : 'રૂટ *'}</label>
@@ -5240,9 +5371,15 @@
       if (!party) return;
 
       openModal(`
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between gap-2 mb-3">
           <h3 class="text-base font-extrabold text-slate-900">✏️ ${appLang === 'en' ? 'Edit Route Party' : appLang === 'hi' ? 'रूट पार्टी एडिट करें' : 'રૂટ પાર્ટી એડિટ કરો'}</h3>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="pickPhoneContactForParty('editPartyNameInp', 'editPartyPhoneInp', 'editPartyAddrInp')"
+              class="text-[10px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl shadow-sm">
+              📇 ${appLang === 'en' ? 'Contacts' : appLang === 'hi' ? 'कॉन्टैक्ट' : 'કોન્ટેક્ટ'}
+            </button>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
         </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Route *' : appLang === 'hi' ? 'रूट *' : 'રૂટ *'}</label>
