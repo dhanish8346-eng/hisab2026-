@@ -4603,6 +4603,19 @@
                       : (appLang === 'en' ? '👁️ Partner (View Cash/Bank, No Edit): OFF' : appLang === 'hi' ? '👁️ पार्टनर (कैश/बैंक देखें, एडिट नहीं): बंद' : '👁️ પાર્ટનર (કેશ/બેંક જુએ, લખે/એડિટ ન કરે): બંધ')
                     }
                   </button>
+                  ${(Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? `
+                    <div class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2">
+                      <div class="text-[10px] font-extrabold text-indigo-950 mb-1">📲 🏦 ${appLang === 'en' ? 'Default QR / Bank for Staff (Auto-Selected):' : appLang === 'hi' ? 'स्टाफ के लिए डिफ़ॉल्ट QR / बैंक (ऑटो):' : 'કારીગર માટે બાય ડિફોલ્ટ QR / બેંક ખાતું (ઓટો):'}</div>
+                      <select onchange="setStaffDefaultBank('${u.id}', this.value)"
+                        class="w-full py-1.5 px-2.5 rounded-lg border border-indigo-300 bg-white text-xs font-extrabold text-slate-900">
+                        ${db.bankAccounts.map(b => `
+                          <option value="${b.id}" ${getStaffDefaultBankId(u) === b.id ? 'selected' : ''}>
+                            🏦 ${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})
+                          </option>
+                        `).join('')}
+                      </select>
+                    </div>
+                  ` : ''}
                   ${(db.salesRoutes && db.salesRoutes.length > 0) ? `
                     <div class="bg-slate-50 border border-slate-200 rounded-xl p-2">
                       <div class="text-[10px] font-extrabold text-slate-600 mb-1">${appLang === 'en' ? '🛣️ Assigned Route(s):' : appLang === 'hi' ? '🛣️ असाइन रूट:' : '🛣️ ફાળવેલ રૂટ:'}</div>
@@ -5647,42 +5660,74 @@
       return b ? dispName(b.name) : (list[0] ? dispName(list[0].name) : 'Bank');
     }
 
+    function getStaffDefaultBankId(staffRec) {
+      const banks = Array.isArray(db.bankAccounts) ? db.bankAccounts : [];
+      if (!banks.length) return 'bnk_company';
+      if (staffRec && staffRec.defaultBankId && banks.some(b => b.id === staffRec.defaultBankId)) {
+        return staffRec.defaultBankId;
+      }
+      return banks[0].id;
+    }
+
+    async function setStaffDefaultBank(staffId, bankId) {
+      if (!session || session.role !== 'admin') return;
+      const u = db.staffUsers.find(x => x.id === staffId);
+      if (!u) return;
+      u.defaultBankId = bankId || '';
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('🏦 ✅');
+    }
+
     function getStaffSalesPocketSummary(staffId) {
       const stf = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
+      const stfName = (stf && stf.name) || '';
       const matchIds = new Set([staffId, stf && stf.id, stf && stf.phone].filter(Boolean));
-      let collectedIn = 0;
+      let cashIn = 0;
+      let bankIn = 0;
+      const byBankIn = {};
       let settledOut = 0;
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const saleIdsByStaff = new Set();
+
       accEntries.forEach(e => {
-        const amt = Number(e.amount) || 0;
-        if (e.kind === 'sales_pocket_in' && (matchIds.has(e.staffId) || (stf && stf.phone && e.staffPhone === stf.phone))) {
-          collectedIn = Math.round((collectedIn + amt) * 100) / 100;
-        } else if (e.kind === 'sales_pocket_settle' && (matchIds.has(e.staffId) || (stf && stf.phone && e.staffPhone === stf.phone))) {
-          settledOut = Math.round((settledOut + amt) * 100) / 100;
+        const isMine = matchIds.has(e.staffId) ||
+          (stf && stf.phone && e.staffPhone === stf.phone) ||
+          (stfName && e.createdBy && String(e.createdBy).trim() === String(stfName).trim());
+
+        if (e.kind === 'sales' && isMine && e.id) {
+          saleIdsByStaff.add(e.id);
         }
       });
 
+      accEntries.forEach(e => {
+        const amt = Number(e.amount) || 0;
+        const isMine = matchIds.has(e.staffId) ||
+          (stf && stf.phone && e.staffPhone === stf.phone) ||
+          (stfName && e.createdBy && String(e.createdBy).trim() === String(stfName).trim());
+
+        if (e.kind === 'sales_pocket_in' && isMine) {
+          cashIn = Math.round((cashIn + amt) * 100) / 100;
+        } else if (e.kind === 'sales_pocket_settle' && isMine) {
+          settledOut = Math.round((settledOut + amt) * 100) / 100;
+        } else if (e.kind === 'bank' && e.dir === 'in' && (isMine || (e.linkedSaleId && saleIdsByStaff.has(e.linkedSaleId)))) {
+          bankIn = Math.round((bankIn + amt) * 100) / 100;
+          const bKey = e.bankId || 'bnk_company';
+          byBankIn[bKey] = Math.round(((byBankIn[bKey] || 0) + amt) * 100) / 100;
+        }
+      });
+
+      const collectedIn = Math.round((cashIn + bankIn) * 100) / 100;
       const balance = Math.max(0, Math.round((collectedIn - settledOut) * 100) / 100);
       return {
+        cashIn,
+        bankIn,
+        byBankIn,
         collectedIn,
         settledOut,
         balance
       };
-    }
-
-    function getAllSalesPocketsList() {
-      return (db.staffUsers || [])
-        .filter(u => u.status === 'approved' && (u.canSalesOnly === true || u.canFullAccount === true || u.canAccount === true || getStaffSalesPocketSummary(u.id).collectedIn > 0))
-        .map(u => {
-          const sum = getStaffSalesPocketSummary(u.id);
-          return {
-            staffId: u.id,
-            name: u.name,
-            phone: u.phone || '',
-            ...sum
-          };
-        });
     }
 
     function openAddPartnerModal(reopenPartyId, reopenRouteId, isSaleModal) {
@@ -6691,6 +6736,9 @@
       const initRate = getSalesRate(initProd);
       const effectiveRouteId = routeId || (party && party.routeId) || '';
       const initFreePerB = getRouteFreePerBandha(effectiveRouteId);
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
@@ -6756,12 +6804,47 @@
           class="w-full py-2 px-3 rounded-xl border-2 border-emerald-500 text-base font-extrabold mb-2.5" />
 
         ${isSalesStaff ? `
-          <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-1.5">
-            <label class="block text-xs font-extrabold text-amber-950">💼 ${appLang === 'en' ? 'Amount Collected into Your Selling Pocket (₹)' : appLang === 'hi' ? 'आपके सेलिंग पॉकेट में जमा राशि (₹)' : 'તમારા સેલિંગ પોકેટમાં જમા લીધેલ રકમ (₹)'}</label>
-            <input id="psaleStaffCollectedInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
-              class="w-full py-2 px-3 rounded-xl border border-amber-400 bg-white text-sm font-extrabold" />
-            <p class="text-[10px] font-semibold text-amber-900">
-              ${appLang === 'en' ? 'Collected money stays in your Selling Pocket until settled with Admin. Remaining amount stays as Party Due.' : appLang === 'hi' ? 'ली गई राशि आपके सेलिंग पॉकेट में रहेगी जब तक आप मालिक को हिसाब न दें। बची राशि पार्टी बाकी रहेगी।' : 'લીધેલ રકમ જ્યાં સુધી તમે એડમિનને જમા ન કરાવો ત્યાં સુધી તમારા સેલિંગ પોકેટમાં બોલશે. બાકી રકમ પાર્ટી ખાતે બાકી રહેશે.'}
+          <div class="bg-amber-50/90 border-2 border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">💼 ${appLang === 'en' ? 'Cash in Selling Pocket (₹)' : appLang === 'hi' ? 'कैश सेलिंग पॉकेट में (₹)' : 'કેશ — મારા પોકેટમાં (₹)'}</label>
+                <input id="psaleStaffCollectedInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-amber-400 bg-white text-sm font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">🏦 ${appLang === 'en' ? 'GPay / Bank Direct (₹)' : appLang === 'hi' ? 'GPay / बैंक सीधा (₹)' : 'Google Pay / બેંક સીધા (₹)'}</label>
+                <input id="psaleStaffBankInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-indigo-400 bg-white text-sm font-extrabold" />
+              </div>
+            </div>
+
+            ${(() => {
+              const defBId = getStaffDefaultBankId(getCurrentStaffRecord());
+              const defBName = getBankAccountName(defBId);
+              return `
+                <input type="hidden" id="psaleStaffBankAccSel" value="${defBId}" />
+                <div class="grid grid-cols-2 gap-2 items-center">
+                  <div class="bg-indigo-50 border border-indigo-300 rounded-xl px-2.5 py-1.5">
+                    <div class="text-[9px] font-extrabold text-indigo-700">🔒 🏦 ${appLang === 'en' ? 'Default Bank / QR' : appLang === 'hi' ? 'डिफ़ॉल्ट बैंक / QR' : 'ડિફોલ્ટ બેંક / QR'}</div>
+                    <div class="text-[11px] font-extrabold text-indigo-950 truncate">${escapeHtml(defBName)}</div>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">📲 ${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+                    <select id="psaleStaffTransferModeSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                      ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${m.id === 'gpay' ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+              `;
+            })()}
+
+            <p class="text-[10px] font-semibold text-amber-950 leading-snug">
+              ${appLang === 'en'
+                ? 'Only Cash goes to your Selling Pocket. Google Pay / Bank goes directly to the selected Bank account (not your pocket).'
+                : appLang === 'hi'
+                  ? 'सिर्फ़ कैश आपके सेलिंग पॉकेट में जाएगा। Google Pay / बैंक सीधा चुने गए बैंक खाते में जाएगा (पॉकेट में नहीं)।'
+                  : 'ફક્ત કેશ તમારા સેલિંગ પોકેટમાં બોલશે. Google Pay / બેંકના પૈસા સીધા બેંક ખાતામાં જમા થશે (તમારા પોકેટમાં નહીં).'
+              }
             </p>
           </div>
         ` : `
@@ -6827,9 +6910,13 @@
 
       if (isSalesStaff) {
         const staffCollected = Math.max(0, Number(document.getElementById('psaleStaffCollectedInp')?.value) || 0);
+        const staffBankPart = Math.max(0, Number(document.getElementById('psaleStaffBankInp')?.value) || 0);
+        const staffBankId = document.getElementById('psaleStaffBankAccSel')?.value || ((Array.isArray(db.bankAccounts) && db.bankAccounts[0]) ? db.bankAccounts[0].id : 'bnk_company');
+        const staffTransferMode = document.getElementById('psaleStaffTransferModeSel')?.value || 'gpay';
         const stfRec = getCurrentStaffRecord();
         const stfId = (stfRec && stfRec.id) || session.staffId || ('stf_' + session.phone);
         const stfPhone = (stfRec && stfRec.phone) || session.phone || '';
+        const paidNow = Math.round((staffCollected + staffBankPart) * 100) / 100;
 
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_s',
@@ -6843,9 +6930,11 @@
           freePackets,
           saleRate: ratePerBundle,
           weight: 0,
-          paymentMode: staffCollected >= amount ? 'pocket' : 'credit',
+          paymentMode: paidNow >= amount ? (staffBankPart > 0 && staffCollected === 0 ? 'bank' : (staffCollected > 0 ? 'pocket' : 'cash')) : 'credit',
           cashPart: staffCollected,
-          bankPart: 0,
+          bankPart: staffBankPart,
+          bankId: staffBankId,
+          transferMode: staffTransferMode,
           staffId: stfId,
           amount,
           date: dt,
@@ -6871,6 +6960,26 @@
             time: tm,
             note: note || dispName(pName),
             createdAt: nowTs + 1,
+            createdBy: byName
+          });
+        }
+
+        if (staffBankPart > 0) {
+          db.accounts.entries.push({
+            id: 'acc_' + nowTs + '_b',
+            linkedSaleId: 'acc_' + nowTs + '_s',
+            kind: 'bank',
+            dir: 'in',
+            partyId: party ? party.id : '',
+            routeId: rId,
+            partyName: pName,
+            bankId: staffBankId,
+            transferMode: staffTransferMode,
+            amount: staffBankPart,
+            date: dt,
+            time: tm,
+            note: note || (`${getBankAccountName(staffBankId)} • ${getTransferModeLabel(staffTransferMode)}`),
+            createdAt: nowTs + 2,
             createdBy: byName
           });
         }
@@ -6971,6 +7080,9 @@
       const pSum = getPartySalesSummary(party ? party.id : '', party ? party.name : '');
       const isSalesStaff = session && session.role === 'staff';
       const defaultColDate = (currentTab === 'accounts' && daySalesCheckDate) ? daySalesCheckDate : getTodayISO();
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
 
       if (isSalesStaff) {
         openModal(`
@@ -6988,19 +7100,49 @@
           </div>
 
           <div class="mb-2.5">
-            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today\'s Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
+            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today's Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
             <input id="pcolStaffDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
           </div>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
-          <input id="pcolStaffAmtInp" type="number" step="0.01" inputmode="decimal" value="${pSum.dueAmount > 0 ? pSum.dueAmount : ''}" placeholder="0"
-            class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 text-base font-extrabold mb-2.5" />
+          <div class="bg-amber-50/80 border border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">💵 ${appLang === 'en' ? 'Cash Collected (₹)' : appLang === 'hi' ? 'कैश जमा (₹)' : 'કેશ — મારા પોકેટમાં (₹)'}</label>
+                <input id="pcolStaffAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-amber-400 bg-white text-sm font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">🏦 ${appLang === 'en' ? 'GPay / Bank (₹)' : appLang === 'hi' ? 'GPay / बैंक (₹)' : 'Google Pay / બેંક (₹)'}</label>
+                <input id="pcolStaffBankInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-indigo-400 bg-white text-sm font-extrabold" />
+              </div>
+            </div>
+            ${(() => {
+              const defBId = getStaffDefaultBankId(getCurrentStaffRecord());
+              const defBName = getBankAccountName(defBId);
+              return `
+                <input type="hidden" id="pcolStaffBankAccSel" value="${defBId}" />
+                <div class="grid grid-cols-2 gap-2 items-center">
+                  <div class="bg-indigo-50 border border-indigo-300 rounded-xl px-2.5 py-1.5">
+                    <div class="text-[9px] font-extrabold text-indigo-700">🔒 🏦 ${appLang === 'en' ? 'Default Bank / QR' : appLang === 'hi' ? 'डिफ़ॉल्ट बैंक / QR' : 'ડિફોલ્ટ બેંક / QR'}</div>
+                    <div class="text-[11px] font-extrabold text-indigo-950 truncate">${escapeHtml(defBName)}</div>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">📲 ${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+                    <select id="pcolStaffTransferModeSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                      ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${m.id === 'gpay' ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+              `;
+            })()}
+          </div>
 
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
-          <input id="partyCashNoteInp" type="text" placeholder="${appLang === 'en' ? 'Old due collected' : appLang === 'hi' ? 'पुराना बाकी जमा' : 'જૂના બાકી પૈસા જમા'}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+          <input id="partyCashNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
           <button type="button" onclick="submitPartyCashIn('${party ? party.id : ''}', '${rt ? rt.id : ''}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-lg">
-            ${t('saveBtn')}
+            ${t('saveAmtBtn')}
           </button>
         `);
         return;
@@ -7009,39 +7151,31 @@
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-amber-800">🕒 ${appLang === 'en' ? 'Collect Old / Pending Payment' : appLang === 'hi' ? 'पुराना / बाकी पेमेंट जमा लें' : 'જૂના બાકી પૈસા જમા લો (કેશ / બેંક)'}</h3>
+            <h3 class="text-base font-extrabold text-amber-800">💼 ${appLang === 'en' ? 'Collect Payment from Party' : appLang === 'hi' ? 'पार्टी से पेमेंट जमा लें' : 'પાર્ટી પાસેથી પેમેન્ટ જમા લો'}</h3>
             <p class="text-xs font-bold text-slate-600">🏢 ${escapeHtml(partyLabel)} ${rtLabel ? '• 🛣️ ' + escapeHtml(rtLabel) : ''}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
 
-        <div class="bg-rose-50 border border-rose-300 rounded-2xl p-2.5 mb-2.5 text-xs flex items-center justify-between">
-          <span class="font-extrabold text-rose-900">🕒 ${appLang === 'en' ? 'Old Pending Due:' : appLang === 'hi' ? 'पुराना बाकी:' : 'જૂનું બાકી લેણું:'}</span>
-          <span class="text-sm font-extrabold text-rose-700">${fmtRs(pSum.dueAmount)}</span>
+        <div class="bg-slate-900 text-white rounded-2xl p-2.5 mb-2.5 text-xs flex items-center justify-between">
+          <span>${appLang === 'en' ? 'Pending Due:' : appLang === 'hi' ? 'बाकी राशि:' : 'બાકી લેણું:'}</span>
+          <span class="text-base font-extrabold text-amber-400">${fmtRs(pSum.dueAmount)}</span>
         </div>
 
         <div class="mb-2.5">
-          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (Adds to Today\'s Cash/Bank)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश/बैंक में जुड़ेगी)' : 'જમા તારીખ (આજની કેશ / બેંકમાં જમા થશે)'}</label>
+          <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${t('dateField')}</label>
           <input id="pcolDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
         </div>
-
-        <p class="text-[10px] font-bold text-slate-600 mb-1.5">
-          ${appLang === 'en' ? 'Enter Cash, Bank, or split both on the selected date to match cash tally and reduce party due.' : appLang === 'hi' ? 'कैश मिलान और पार्टी बाकी घटाने के लिए तारीख पर कैश, बैंक या दोनों डालें।' : 'આજની કેશ/બેંક મેચ કરવા અને પાર્ટીનું જૂનું બાકી ઘટાડવા કેશ, બેંક અથવા બંને નાખો.'}
-        </p>
 
         ${buildBankAndModeSelectorHtml('pcol', party ? party.id : '', rt ? rt.id : '', false)}
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
-        <input id="partyCashNoteInp" type="text" placeholder="${appLang === 'en' ? 'Old pending due collected' : appLang === 'hi' ? 'पुराना बाकी जमा' : 'જૂના બાકી પૈસા જમા'}" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+        <input id="partyCashNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
         <button type="button" onclick="submitPartyCashIn('${party ? party.id : ''}', '${rt ? rt.id : ''}')" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-sm shadow-lg">
-          ${t('saveBtn')}
+          ${t('saveAmtBtn')}
         </button>
       `);
-      if (pSum.dueAmount > 0) {
-        const cInp = document.getElementById('pcolCashInp');
-        if (cInp) cInp.value = pSum.dueAmount;
-      }
     }
 
     async function submitPartyCashIn(partyId, routeId) {
@@ -7068,28 +7202,56 @@
 
       if (isSalesStaff) {
         const amt = Math.max(0, Number(document.getElementById('pcolStaffAmtInp')?.value) || 0);
-        if (amt <= 0) return showToast('!');
+        const bAmt = Math.max(0, Number(document.getElementById('pcolStaffBankInp')?.value) || 0);
+        if (amt <= 0 && bAmt <= 0) return showToast('!');
+        const bAccId = document.getElementById('pcolStaffBankAccSel')?.value || ((Array.isArray(db.bankAccounts) && db.bankAccounts[0]) ? db.bankAccounts[0].id : 'bnk_company');
+        const trMode = document.getElementById('pcolStaffTransferModeSel')?.value || 'gpay';
         const stfRec = getCurrentStaffRecord();
         const stfId = (stfRec && stfRec.id) || session.staffId || ('stf_' + session.phone);
         const stfPhone = (stfRec && stfRec.phone) || session.phone || '';
 
-        db.accounts.entries.push({
-          id: 'acc_' + nowTs + '_sp',
-          kind: 'sales_pocket_in',
-          isOldDueCollection: true,
-          staffId: stfId,
-          staffName: byName,
-          staffPhone: stfPhone,
-          partyId: party ? party.id : '',
-          routeId: rId,
-          partyName: pName,
-          amount: amt,
-          date: dt,
-          time: tm,
-          note: finalNote,
-          createdAt: nowTs,
-          createdBy: byName
-        });
+        if (amt > 0) {
+          db.accounts.entries.push({
+            id: 'acc_' + nowTs + '_sp',
+            kind: 'sales_pocket_in',
+            isOldDueCollection: true,
+            staffId: stfId,
+            staffName: byName,
+            staffPhone: stfPhone,
+            partyId: party ? party.id : '',
+            routeId: rId,
+            partyName: pName,
+            amount: amt,
+            date: dt,
+            time: tm,
+            note: finalNote,
+            createdAt: nowTs,
+            createdBy: byName
+          });
+        }
+
+        if (bAmt > 0) {
+          db.accounts.entries.push({
+            id: 'acc_' + nowTs + '_sp_b',
+            kind: 'bank',
+            dir: 'in',
+            isOldDueCollection: true,
+            staffId: stfId,
+            staffName: byName,
+            staffPhone: stfPhone,
+            partyId: party ? party.id : '',
+            routeId: rId,
+            partyName: pName,
+            bankId: bAccId,
+            transferMode: trMode,
+            amount: bAmt,
+            date: dt,
+            time: tm,
+            note: finalNote,
+            createdAt: nowTs + 1,
+            createdBy: byName
+          });
+        }
 
         closeModal();
         await cloudAutoPush();
@@ -7100,19 +7262,17 @@
 
       const cashAmt = Math.max(0, Number(document.getElementById('pcolCashInp')?.value) || 0);
       const bankAmt = Math.max(0, Number(document.getElementById('pcolBankInp')?.value) || 0);
-      const totalAmt = Math.round((cashAmt + bankAmt) * 100) / 100;
-      if (totalAmt <= 0) return showToast('!');
-
       const cashHolderId = document.getElementById('pcolCashHolderSel')?.value || 'admin';
       const bankId = document.getElementById('pcolBankAccSel')?.value || '';
       const transferMode = document.getElementById('pcolTransferModeSel')?.value || 'gpay';
 
+      if (cashAmt <= 0 && bankAmt <= 0) return showToast('!');
+
       if (cashAmt > 0) {
         db.accounts.entries.push({
-          id: 'acc_' + nowTs + '_c',
+          id: 'acc_' + nowTs + '_pc',
           kind: 'cash',
           dir: 'in',
-          isOldDueCollection: true,
           holderId: cashHolderId,
           partyId: party ? party.id : '',
           routeId: rId,
@@ -7120,7 +7280,7 @@
           amount: cashAmt,
           date: dt,
           time: tm,
-          note: rawNote || `${appLang === 'en' ? 'Old Due' : appLang === 'hi' ? 'पुराना बाकी' : 'જૂના બાકી'} • ${getHolderDisplayName(cashHolderId)} • ${dispName(pName)}`,
+          note: rawNote || (`${getHolderDisplayName(cashHolderId)} • ${dispName(pName)}`),
           createdAt: nowTs,
           createdBy: byName
         });
@@ -7128,10 +7288,9 @@
 
       if (bankAmt > 0) {
         db.accounts.entries.push({
-          id: 'acc_' + nowTs + '_b',
+          id: 'acc_' + nowTs + '_pb',
           kind: 'bank',
           dir: 'in',
-          isOldDueCollection: true,
           partyId: party ? party.id : '',
           routeId: rId,
           partyName: pName,
@@ -7140,7 +7299,7 @@
           amount: bankAmt,
           date: dt,
           time: tm,
-          note: rawNote || `${appLang === 'en' ? 'Old Due' : appLang === 'hi' ? 'पुराना बाकी' : 'જૂના બાકી'} • ${dispName(pName)} • ${getBankAccountName(bankId)} • ${getTransferModeLabel(transferMode)}`,
+          note: rawNote || (`${getBankAccountName(bankId)} • ${getTransferModeLabel(transferMode)}`),
           createdAt: nowTs + 1,
           createdBy: byName
         });
@@ -7150,33 +7309,6 @@
       await cloudAutoPush();
       renderCurrentView();
       showToast('✅');
-    }
-
-    // Settle / Transfer money out of a Salesperson's Selling Pocket into Partner Cash + Bank Accounts!
-        function recalcSettlePocketRemaining(totalPocketBal) {
-      const pocket = Number(totalPocketBal) || 0;
-      const cashAmt = Math.max(0, Number(document.getElementById('spSettleCashInp')?.value) || 0);
-      let bankSum = 0;
-      document.querySelectorAll('[data-sp-bank-inp="1"]').forEach(inp => {
-        bankSum = Math.round((bankSum + Math.max(0, Number(inp.value) || 0)) * 100) / 100;
-      });
-      const enteredTotal = Math.round((cashAmt + bankSum) * 100) / 100;
-      const rem = Math.round((pocket - enteredTotal) * 100) / 100;
-
-      const remEl = document.getElementById('spPocketRemainingVal');
-      const entEl = document.getElementById('spPocketEnteredVal');
-      const boxEl = document.getElementById('spPocketLiveCalcBox');
-      if (entEl) entEl.textContent = fmtRs(enteredTotal);
-      if (remEl) remEl.textContent = fmtRs(rem);
-      if (boxEl) {
-        if (rem < 0) {
-          boxEl.className = 'bg-rose-950 text-white rounded-2xl p-3 mb-3 border-2 border-rose-400 space-y-1 text-xs';
-          if (remEl) remEl.className = 'text-lg font-extrabold text-rose-300';
-        } else {
-          boxEl.className = 'bg-slate-900 text-white rounded-2xl p-3 mb-3 border border-slate-700 space-y-1 text-xs';
-          if (remEl) remEl.className = 'text-lg font-extrabold ' + (rem === 0 ? 'text-emerald-300' : 'text-amber-300');
-        }
-      }
     }
 
     function openSettleSalesPocketModal(staffId) {
@@ -7198,6 +7330,35 @@
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
 
+        ${(() => {
+          const dr = getStaffDailyReconciliation(staffId, getTodayISO());
+          return `
+            <div class="bg-slate-100 border border-slate-300 rounded-2xl p-2.5 mb-2.5 text-xs space-y-1">
+              <div class="flex items-center justify-between font-extrabold text-slate-900">
+                <span>📊 ${appLang === 'en' ? "Today's Bill Check (" + dr.saleCount + " Bills)" : appLang === 'hi' ? 'आज के बिल का मिलान (' + dr.saleCount + ' बिल)' : 'આજના બિલનો તાળમેળ (' + dr.saleCount + ' બિલ)'}</span>
+                <span class="text-blue-700">${fmtNum(dr.totalSoldBandha)} ${t('bandha')}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 text-[11px] font-bold">
+                <div class="bg-white rounded-xl px-2.5 py-1.5 border border-slate-200 flex justify-between">
+                  <span class="text-slate-600">${appLang === 'en' ? 'Total Sold:' : appLang === 'hi' ? 'कुल बेचा:' : 'કુલ વેચેલ:'}</span>
+                  <b class="text-slate-950">${fmtRs(dr.totalSoldAmt)}</b>
+                </div>
+                <div class="bg-white rounded-xl px-2.5 py-1.5 border border-slate-200 flex justify-between">
+                  <span class="text-slate-600">${appLang === 'en' ? 'Collected:' : appLang === 'hi' ? 'कलेक्ट:' : 'કલેક્શન:'}</span>
+                  <b class="text-emerald-700">${fmtRs(dr.totalCollectedAll)}</b>
+                </div>
+                <div class="bg-white rounded-xl px-2.5 py-1.5 border border-slate-200 flex justify-between">
+                  <span class="text-slate-600">${appLang === 'en' ? 'Bank/GPay:' : appLang === 'hi' ? 'बैंक/GPay:' : 'બેંક/GPay:'}</span>
+                  <b class="text-indigo-700">${fmtRs(dr.totalBankCollected)}</b>
+                </div>
+                <div class="bg-white rounded-xl px-2.5 py-1.5 border border-slate-200 flex justify-between">
+                  <span class="text-slate-600">${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाકી:' : 'બાકી:'}</span>
+                  <b class="text-rose-700">${fmtRs(dr.totalDueOnDaySales)}</b>
+                </div>
+              </div>
+            </div>
+          `;
+        })()}
         <div id="spPocketLiveCalcBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-3 border border-slate-700 space-y-1 text-xs">
           <div class="flex items-center justify-between">
             <span class="font-bold text-slate-300">${appLang === 'en' ? 'Current Selling Pocket Balance:' : appLang === 'hi' ? 'अभी सेलिंग पॉकेट बैलेंस:' : 'હાલ સેલિંગ પોકેટ બેલેન્સ:'}</span>
@@ -8092,15 +8253,69 @@ function splitBandhaPackets(rawPackets) {
                 <p class="text-[11px] text-emerald-200 mt-0.5">${activeRoute ? '🛣️ ' + escapeHtml(dispName(activeRoute.name)) : (appLang === 'en' ? 'No route assigned yet' : appLang === 'hi' ? 'कोई रूट असाइन नहीं है' : 'કોઈ રૂટ ફાળવેલ નથી')}</p>
               </div>
               <div class="text-right bg-white/10 px-3 py-1.5 rounded-2xl border border-amber-300/40">
-                <div class="text-[10px] text-amber-200 font-bold">💼 ${appLang === 'en' ? 'My Selling Pocket' : appLang === 'hi' ? 'मेरा सेलिंग पॉकेट' : 'મારું સેલિંગ પોકેટ'}</div>
-                <div class="text-base font-extrabold text-amber-300">${fmtRs(myPocket.balance)}</div>
+                <div class="text-[10px] text-amber-200 font-bold">💼 ${appLang === 'en' ? 'My Total Pocket' : appLang === 'hi' ? 'मेरा कुल पॉकेट' : 'મારું કુલ પોકેટ'}</div>
+                <div class="text-base font-extrabold text-amber-300">${fmtRs(myPocket.collectedIn)}</div>
+                <div class="text-[9px] text-emerald-200 font-bold">${appLang === 'en' ? 'Bal:' : appLang === 'hi' ? 'बैलेंस:' : 'બાકી:'} ${fmtRs(myPocket.balance)}</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="bg-amber-400/15 border border-amber-300/40 rounded-2xl p-2.5">
+                <div class="text-[10px] font-extrabold text-amber-200">💵 ${appLang === 'en' ? 'Cash Window' : appLang === 'hi' ? 'कैश विंडो' : 'કેશ વિન્ડો'}</div>
+                <div class="text-base font-extrabold text-amber-300 mt-0.5">${fmtRs(myPocket.cashIn)}</div>
+                <div class="text-[9px] text-amber-100/80 font-semibold">${appLang === 'en' ? 'With Me (Cash)' : appLang === 'hi' ? 'मेरे पास (कैश)' : 'મારી પાસે (રોકડ)'}</div>
+              </div>
+              <div class="bg-indigo-400/15 border border-indigo-300/40 rounded-2xl p-2.5 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-extrabold text-indigo-200">🏦 ${appLang === 'en' ? 'Bank Window' : appLang === 'hi' ? 'बैंक विंडो' : 'બેંક વિન્ડો'}</span>
+                  <span class="text-xs font-extrabold text-emerald-300">${fmtRs(myPocket.bankIn)}</span>
+                </div>
+                ${Object.keys(myPocket.byBankIn || {}).length === 0
+                  ? `<div class="text-[9px] text-indigo-100/75 font-semibold">${appLang === 'en' ? 'No bank entries yet' : appLang === 'hi' ? 'कोई बैंक एंट्री नहीं' : 'કોઈ બેંક એન્ટ્રી નથી'}</div>`
+                  : Object.entries(myPocket.byBankIn).map(([bId, bVal]) => `
+                      <div class="flex items-center justify-between text-[10px] bg-white/10 rounded-lg px-2 py-0.5">
+                        <span class="truncate text-white font-bold">${escapeHtml(getBankAccountName(bId))}</span>
+                        <b class="text-emerald-300 ml-1 shrink-0">${fmtRs(bVal)}</b>
+                      </div>
+                    `).join('')
+                }
               </div>
             </div>
 
             <div class="flex items-center justify-between text-[11px] bg-white/10 rounded-xl px-3 py-1.5">
-              <span>${appLang === 'en' ? 'Collected:' : appLang === 'hi' ? 'जमा लिया:' : 'ઉઘરાવેલ:'} <b>${fmtRs(myPocket.collectedIn)}</b></span>
+              <span>${appLang === 'en' ? 'Total Collected:' : appLang === 'hi' ? 'कुल जमा लिया:' : 'કુલ કલેક્શન:'} <b>${fmtRs(myPocket.collectedIn)}</b></span>
               <span>${appLang === 'en' ? 'Handed Over:' : appLang === 'hi' ? 'जमा कराया:' : 'એડમિનને આપેલ:'} <b class="text-emerald-300">${fmtRs(myPocket.settledOut)}</b></span>
             </div>
+
+            ${(() => {
+              const dr = getStaffDailyReconciliation(stfId, getTodayISO());
+              return `
+                <div class="bg-slate-950/60 border border-emerald-400/30 rounded-2xl p-2.5 space-y-1.5 text-xs">
+                  <div class="flex items-center justify-between text-[10px] font-extrabold text-emerald-200">
+                    <span>📊 ${appLang === 'en' ? "Today's Total Summary (" + dr.saleCount + " Bills)" : appLang === 'hi' ? 'आज का कुल हिसाब (' + dr.saleCount + ' बिल)' : 'આજનો કુલ હિસાબ (' + dr.saleCount + ' બિલ)'}</span>
+                    <span>${fmtNum(dr.totalSoldBandha)} ${t('bandha')}</span>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1.5 text-center">
+                    <div class="bg-white/10 rounded-xl p-1.5">
+                      <div class="text-[9px] text-slate-300 font-bold">${appLang === 'en' ? 'Total Sold' : appLang === 'hi' ? 'कुल बेचा' : 'કુલ વેચેલ'}</div>
+                      <div class="text-xs font-extrabold text-white">${fmtRs(dr.totalSoldAmt)}</div>
+                    </div>
+                    <div class="bg-amber-400/20 rounded-xl p-1.5 border border-amber-300/30">
+                      <div class="text-[9px] text-amber-200 font-bold">${appLang === 'en' ? 'Total Collected' : appLang === 'hi' ? 'कुल कलेक्ट' : 'કુલ કલેક્શન'}</div>
+                      <div class="text-xs font-extrabold text-amber-300">${fmtRs(dr.totalCollectedAll)}</div>
+                    </div>
+                    <div class="bg-rose-500/20 rounded-xl p-1.5 border border-rose-400/30">
+                      <div class="text-[9px] text-rose-200 font-bold">${appLang === 'en' ? 'Due' : appLang === 'hi' ? 'बाकी' : 'બાકી'}</div>
+                      <div class="text-xs font-extrabold text-rose-300">${fmtRs(dr.totalDueOnDaySales)}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between text-[10px] font-bold text-slate-200 pt-0.5 px-1">
+                    <span>💼 ${appLang === 'en' ? 'Cash (Pocket):' : appLang === 'hi' ? 'कैश (पॉकेट):' : 'કેશ (પોકેટ):'} <b class="text-amber-300">${fmtRs(dr.totalCashCollected)}</b></span>
+                    <span>🏦 ${appLang === 'en' ? 'Bank/GPay:' : appLang === 'hi' ? 'बैंक/GPay:' : 'બેંક/GPay:'} <b class="text-emerald-300">${fmtRs(dr.totalBankCollected)}</b></span>
+                  </div>
+                </div>
+              `;
+            })()}
 
             <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
               <div class="flex items-center justify-between mb-1.5">
@@ -8430,10 +8645,18 @@ function splitBandhaPackets(rawPackets) {
               </div>
               ${cb.salesPockets.map(sp => `
                 <div class="flex items-center justify-between bg-white/10 rounded-xl px-2.5 py-1.5 text-xs">
-                  <div>
-                    <span class="font-extrabold text-white">👷 ${escapeHtml(dispName(sp.name))}</span>
-                    <span class="text-[10px] text-emerald-200 ml-1.5">${fmtRs(sp.balance)}</span>
-                  </div>
+                  ${(() => {
+                    const pDet = getStaffSalesPocketSummary(sp.staffId);
+                    const bankParts = Object.entries(pDet.byBankIn || {}).map(([bId, bVal]) => `${getBankAccountName(bId)}: ${fmtRs(bVal)}`).join(' • ');
+                    return `
+                      <div class="min-w-0 pr-2">
+                        <div class="font-extrabold text-white truncate">👷 ${escapeHtml(dispName(sp.name))} • <span class="text-amber-300">${appLang === 'en' ? 'Total:' : appLang === 'hi' ? 'कुल:' : 'કુલ:'} ${fmtRs(pDet.collectedIn)}</span></div>
+                        <div class="text-[10px] text-emerald-200 font-semibold mt-0.5">
+                          💵 ${appLang === 'en' ? 'Cash:' : appLang === 'hi' ? 'कैश:' : 'કેશ:'} <b>${fmtRs(pDet.cashIn)}</b> • 🏦 ${appLang === 'en' ? 'Bank:' : appLang === 'hi' ? 'बैंक:' : 'બેંક:'} <b>${fmtRs(pDet.bankIn)}</b>${bankParts ? ` (${escapeHtml(bankParts)})` : ''}
+                        </div>
+                      </div>
+                    `;
+                  })()}
                   ${(session && session.role === 'admin' && sp.balance > 0) ? `
                     <button type="button" onclick="openSettleSalesPocketModal('${sp.staffId}')"
                       class="text-[10px] font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded-lg shadow">
