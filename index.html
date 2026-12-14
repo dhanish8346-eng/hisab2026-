@@ -7986,13 +7986,14 @@ function splitBandhaPackets(rawPackets) {
       const dateStr = formatDisplayDate(e.date);
       const noteStr = e.note ? dispName(e.note) : '';
 
+      const pAddr = (partyObj && partyObj.address) ? dispName(partyObj.address) : '';
       const rows = [
         ['તારીખ', dateStr],
         ...(routeLabel ? [['રૂટ', routeLabel]] : []),
         ...(phoneLabel ? [['મોબાઈલ', phoneLabel]] : []),
+        ...(pAddr ? [['એડ્રેસ', pAddr]] : []),
         ['પ્રોડક્ટ', prod.short],
-        ['બાંધા', `${fmtNum(b)} ${t('bandha')}`],
-        ...(r > 0 ? [['રેટ', fmtRs(r)]] : []),
+        ['બંડલ / બાંધા', b > 0 && r > 0 ? `${fmtNum(b)} × ${fmtRs(r)}` : `${fmtNum(b)} ${t('bandha')}`],
         ...(fp > 0 ? [['ફ્રી પેકેટ', fmtNum(fp)]] : [])
       ];
 
@@ -8827,9 +8828,19 @@ function splitBandhaPackets(rawPackets) {
             class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
             📲 WhatsApp
           </button>
-          <button type="button" onclick="window.print()"
-            class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shadow">
+          <button type="button" onclick="generateQuotationSlipImage('${e.id}')"
+            class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow">
+            🖼️ સ્લિપ ઈમેજ (PNG)
+          </button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-1.5">
+          <button type="button" onclick="printSaleSampleQuotation('${e.id}')"
+            class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow">
             🖨️ ${t('printPdfBtn')}
+          </button>
+          <button type="button" onclick="downloadSingleQuotationFile('${e.id}')"
+            class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-[11px] font-extrabold">
+            📄 HTML સ્લિપ
           </button>
         </div>
       `);
