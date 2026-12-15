@@ -4358,7 +4358,7 @@
             </div>
             ${bs.rawList.length === 0 ? `<div class="text-[11px] text-slate-400 text-center py-1">—</div>` : bs.rawList.map(rm => `
               <div onclick="openSetRawItemRateModal('${rm.id}', true)" class="flex items-center justify-between bg-white hover:bg-indigo-50/60 rounded-xl px-2.5 py-1.5 border border-indigo-200/70 text-[11px] cursor-pointer">
-                <span class="font-bold text-slate-800 truncate pr-2">📦 ${escapeHtml(dispName(rm.name))}: <b>${fmtNum(rm.availUnitQty)} ${escapeHtml(rm.unit || '')}</b> • ${rm.rate > 0 ? `<b>${fmtRs(rm.rate)}/${escapeHtml(rm.unit || 'unit')}</b>` : `<span class="text-rose-600 font-extrabold">${appLang === 'en' ? 'Rate ₹0 (Tap)' : appLang === 'hi' ? 'रेट ₹0 (टच करें)' : 'રેટ ₹0 (ટચ કરો)'}</span>`}</span>
+                <span class="font-bold text-slate-800 truncate pr-2">📦 ${escapeHtml(dispName(rm.name))}: <b>${fmtNum(rm.availUnitQty)} ${escapeHtml(rm.unit || '')}</b> • ${rm.rate > 0 ? `<b>${fmtRs(rm.rate)}/${escapeHtml(rm.unit || 'unit')}</b>${rm.purchasedCostSum > 0 ? ` <span class="text-[9px] text-emerald-700 font-extrabold">(${appLang === 'en' ? 'Avg' : appLang === 'hi' ? 'औसत' : 'એવરેજ'})</span>` : ''}` : `<span class="text-rose-600 font-extrabold">${appLang === 'en' ? 'Rate ₹0 (Tap)' : appLang === 'hi' ? 'रेट ₹0 (टच करें)' : 'રેટ ₹0 (ટચ કરો)'}</span>`}</span>
                 <span class="font-extrabold text-indigo-700 shrink-0">${fmtRs(rm.stockValue)}</span>
               </div>
             `).join('')}
@@ -7926,68 +7926,17 @@
         const u = (it.unit || (appLang === 'en' ? 'unit' : appLang === 'hi' ? 'यूनिट' : 'યુનિટ')).trim();
         const altU = (it.altUnit || '').trim();
         const factor = Math.max(0, Number(it.altFactor) || 0);
+        const defaultRate = Math.max(0, Number(it.rate ?? it.lastRate) || 0);
         map[it.id] = {
           id: it.id,
           name: it.name,
           unit: u,
           altUnit: altU,
           altFactor: factor,
+          defaultRate: defaultRate,
+          rate: defaultRate,
           purchasedUnitQty: 0,
-          usedUnitQty: 0,
-          availUnitQty: 0,
-          availAltQty: 0
-        };
-      });
-
-      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
-      accEntries.forEach(e => {
-        if (e.kind === 'purchase') {
-          const pid = e.purchaseItemId;
-          if (!pid || !map[pid]) return;
-          const q = Number(e.purchaseQty) || 0;
-          if (q > 0) {
-            map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
-          }
-        } else if (e.kind === 'admin_adj' && e.adjTarget === 'raw') {
-          const pid = e.purchaseItemId;
-          if (!pid || !map[pid]) return;
-          const q = Number(e.adjQty) || 0;
-          if (q > 0) {
-            if (e.adjDir === 'less') {
-              map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty - q) * 1000) / 1000;
-            } else {
-              map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
-            }
-          }
-        }
-      });
-
-      Object.values(map).forEach(st => {
-        st.availUnitQty = Math.round((st.purchasedUnitQty - st.usedUnitQty) * 1000) / 1000;
-        if (st.altFactor > 0) {
-          st.availAltQty = Math.round((st.availUnitQty * st.altFactor) * 1000) / 1000;
-        }
-      });
-
-      return Object.values(map);
-    }
-
-    function getRawMaterialStockSummary() {
-      const items = getPurchaseItemsList();
-      const map = {};
-      items.forEach(it => {
-        const u = (it.unit || (appLang === 'en' ? 'unit' : appLang === 'hi' ? 'यूनिट' : 'યુનિટ')).trim();
-        const altU = (it.altUnit || '').trim();
-        const factor = Math.max(0, Number(it.altFactor) || 0);
-        const unitRate = Math.max(0, Number(it.rate ?? it.lastRate) || 0);
-        map[it.id] = {
-          id: it.id,
-          name: it.name,
-          unit: u,
-          altUnit: altU,
-          altFactor: factor,
-          rate: unitRate,
-          purchasedUnitQty: 0,
+          purchasedCostSum: 0,
           usedUnitQty: 0,
           availUnitQty: 0,
           availAltQty: 0,
@@ -8001,11 +7950,14 @@
           const pid = e.purchaseItemId;
           if (!pid || !map[pid]) return;
           const q = Number(e.purchaseQty) || 0;
+          const r = Number(e.purchaseRate) || 0;
+          const amt = Number(e.amount) || 0;
           if (q > 0) {
             map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
-          }
-          if ((Number(e.purchaseRate) || 0) > 0 && map[pid].rate <= 0) {
-            map[pid].rate = Number(e.purchaseRate);
+            const entryCost = r > 0 ? Math.round(q * r * 100) / 100 : amt;
+            if (entryCost > 0) {
+              map[pid].purchasedCostSum = Math.round((map[pid].purchasedCostSum + entryCost) * 100) / 100;
+            }
           }
         } else if (e.kind === 'admin_adj' && e.adjTarget === 'raw') {
           const pid = e.purchaseItemId;
@@ -8016,6 +7968,9 @@
               map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty - q) * 1000) / 1000;
             } else {
               map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
+              if (map[pid].defaultRate > 0) {
+                map[pid].purchasedCostSum = Math.round((map[pid].purchasedCostSum + (q * map[pid].defaultRate)) * 100) / 100;
+              }
             }
           }
         }
@@ -8026,6 +7981,11 @@
         st.availUnitQty = Math.round((st.purchasedUnitQty - st.usedUnitQty) * 1000) / 1000;
         if (st.altFactor > 0) {
           st.availAltQty = Math.round((st.availUnitQty * st.altFactor) * 1000) / 1000;
+        }
+        if (st.purchasedUnitQty > 0 && st.purchasedCostSum > 0) {
+          st.rate = Math.round((st.purchasedCostSum / st.purchasedUnitQty) * 100) / 100;
+        } else {
+          st.rate = st.defaultRate;
         }
         st.stockValue = Math.round((st.availUnitQty * (Number(st.rate) || 0)) * 100) / 100;
         totalRawValue = Math.round((totalRawValue + st.stockValue) * 100) / 100;
