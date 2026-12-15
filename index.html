@@ -5751,12 +5751,22 @@
 
     function deleteTxConfirm(txId) {
       if (!canUserDeleteTx()) return;
+      const tx = db.transactions.find(t => t.id === txId);
+      const w = tx ? db.workers.find(x => x.id === tx.workerId) : null;
+      const infoLine = tx
+        ? `<div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 mb-3 text-xs font-bold text-slate-800 space-y-0.5">
+            <div>${w ? '👩 ' + escapeHtml(dispName(w.name)) : ''} ${Number(tx.bandha) > 0 ? '• ' + fmtNum(tx.bandha) + ' ' + t('bandha') : ''} ${Number(tx.weight) > 0 ? '• ' + fmtNum(tx.weight) + ' kg' : ''} ${Number(tx.paidAmount) > 0 ? '• ' + fmtRs(tx.paidAmount) : ''}</div>
+            <div class="text-[10px] text-slate-500">📅 ${formatDisplayDate(tx.date)}${tx.note ? ' • ' + escapeHtml(dispName(tx.note)) : ''}</div>
+          </div>`
+        : '';
+
       openModal(`
         <h3 class="text-base font-extrabold text-red-700 mb-2">${t('delTxTitle')}</h3>
-        <p class="text-xs text-slate-600 mb-4">${t('delTxDesc')}</p>
+        <p class="text-xs text-slate-600 mb-2.5">${t('delTxDesc')}</p>
+        ${infoLine}
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">${t('cancelBtn')}</button>
-          <button type="button" onclick="executeDeleteTx('${txId}')" class="py-2.5 rounded-xl bg-red-600 text-white text-xs font-extrabold">${t('confirmDelBtn')}</button>
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-extrabold">${t('cancelBtn')}</button>
+          <button type="button" onclick="executeDeleteTx('${txId}')" class="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow">${t('confirmDelBtn')}</button>
         </div>
       `);
     }
@@ -5772,8 +5782,62 @@
       showToast('🗑️');
     }
 
+    function getWorkerBlockReason(workerId) {
+      const ws = getWorkerSummary(workerId);
+      const txCount = db.transactions.filter(t => t.workerId === workerId).length;
+      const hasBandha = Math.abs(Number(ws.totalBandha) || 0) > 0;
+      const hasWeight = Math.abs(Number(ws.totalWeight) || 0) > 0;
+      const hasDue = Math.abs(Number(ws.dueWage) || 0) > 0;
+      const hasAdvance = Math.abs(Number(ws.advanceCredit) || 0) > 0;
+      const hasNet = Math.abs(Number(ws.netBalance) || 0) > 0;
+
+      if (hasBandha || hasWeight || hasDue || hasAdvance || hasNet || txCount > 0) {
+        return {
+          blocked: true,
+          bandha: ws.totalBandha,
+          weight: ws.totalWeight,
+          dueWage: ws.dueWage,
+          advanceCredit: ws.advanceCredit,
+          txCount
+        };
+      }
+      return { blocked: false, bandha: 0, weight: 0, dueWage: 0, advanceCredit: 0, txCount: 0 };
+    }
+
     function deleteWorkerConfirm(workerId) {
       if (!session || session.role !== 'admin') return;
+      const w = db.workers.find(x => x.id === workerId);
+      const wName = w ? dispName(w.name) : workerId;
+      const chk = getWorkerBlockReason(workerId);
+
+      if (chk.blocked) {
+        const detailHtml = `
+          <div>👩 <b>${escapeHtml(wName)}</b></div>
+          <div class="mt-1">${t('pending')}: <b>${fmtNum(chk.bandha)} ${t('bandha')}</b> (${fmtNum(chk.weight)} kg)</div>
+          <div>${t('dueWageLbl')} <b>${fmtRs(chk.dueWage)}</b> • ${t('advanceCredit')} <b>${fmtRs(chk.advanceCredit)}</b></div>
+          <div>📋 ${appLang === 'en' ? 'Ledger Entries:' : appLang === 'hi' ? 'लेजर एंट्री:' : 'ખાતાવહી એન્ટ્રી:'} <b>${chk.txCount}</b></div>
+        `;
+        openModal(`
+          <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+            <h3 class="text-base font-extrabold text-rose-700">⚠️ ${appLang === 'en' ? 'Cannot Delete Worker Account' : appLang === 'hi' ? 'खाता डिलीट नहीं हो सकता' : 'બહેનનું ખાતું ડીલીટ થઈ શકશે નહીં'}</h3>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
+          <div class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3.5 text-xs text-rose-950 font-bold leading-relaxed space-y-2 mb-4">
+            <p>${appLang === 'en'
+              ? 'This worker account still has pending bandha, wage/advance balance, or recorded entries. Settle everything to ₹0 / 0 Bandha first before deleting.'
+              : appLang === 'hi'
+                ? 'इस बहन के खाते में अभी बाकी बांधा, मज़दूरी/एडवांस या एंट्री मौजूद है। पहले हिसाब ज़ीरो करें, उसके बाद ही खाता डिलीट होगा।'
+                : 'આ બહેનના ખાતામાં હજુ બાકી બાંધા, મજૂરી/એડવાન્સ અથવા એન્ટ્રી બોલે છે. પહેલા બધી લેતી-દેતી ઝીરો (₹0 / 0 બાંધા) કરો, ત્યારબાદ જ ખાતું ડીલીટ થશે.'
+            }</p>
+            <div class="bg-white/90 border border-rose-200 rounded-xl p-2.5 text-slate-900">${detailHtml}</div>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        `);
+        return;
+      }
+
       openModal(`
         <h3 class="text-base font-extrabold text-red-700 mb-2">${t('delWorkerTitle')}</h3>
         <p class="text-xs text-slate-600 mb-4">${t('delWorkerDesc')}</p>
@@ -5786,6 +5850,11 @@
 
     async function executeDeleteWorker(workerId) {
       if (!session || session.role !== 'admin') return;
+      const chk = getWorkerBlockReason(workerId);
+      if (chk.blocked) {
+        deleteWorkerConfirm(workerId);
+        return;
+      }
       db.workers = db.workers.filter(w => w.id !== workerId);
       db.transactions = db.transactions.filter(t => t.workerId !== workerId);
       selectedWorkerId = null;
@@ -5796,14 +5865,114 @@
     }
 
     function openAddSocietyModal() {
+      const isAdm = !!(session && session.role === 'admin');
+      const existingSocs = isAdm && Array.isArray(db.societies) ? db.societies : [];
+
       openModal(`
         <div class="flex items-center justify-between mb-3">
           <h3 class="text-base font-extrabold text-slate-900">${t('addSocModalTitle')}</h3>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
         <input id="newSocName" type="text" placeholder="${escapeHtml(t('socNamePh'))}" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-3" />
-        <button type="button" onclick="saveNewSociety()" class="w-full py-3 rounded-2xl bg-indigo-600 text-white font-extrabold text-sm">${t('saveBtn')}</button>
+        <button type="button" onclick="saveNewSociety()" class="w-full py-3 rounded-2xl bg-indigo-600 text-white font-extrabold text-sm ${isAdm ? 'mb-3' : ''}">${t('saveBtn')}</button>
+
+        ${isAdm && existingSocs.length > 0 ? `
+          <div class="border-t border-slate-200 pt-2.5 space-y-1.5">
+            <div class="text-[11px] font-extrabold text-slate-700">
+              ${appLang === 'en' ? 'Saved Societies (Admin Delete):' : appLang === 'hi' ? 'मौजूदा सोसायटी (एडमिन डिलीट):' : 'સેવ થયેલ સોસાયટી (એડમિન ડીલીટ):'}
+            </div>
+            ${existingSocs.map(s => {
+              const wCount = db.workers.filter(w => w.societyId === s.id).length;
+              return `
+                <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                  <div class="min-w-0 pr-2">
+                    <div class="font-extrabold text-slate-900 truncate">🏘️ ${escapeHtml(dispName(s.name))}</div>
+                    <div class="text-[10px] font-bold text-slate-500">${wCount} ${t('workersWord')}</div>
+                  </div>
+                  <button type="button" onclick="deleteSocietyConfirm('${s.id}')"
+                    class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
+                    🗑️ ${t('confirmDelBtn')}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
       `);
+    }
+
+    function getSocietyBlockReason(socId) {
+      const socWorkers = db.workers.filter(w => w.societyId === socId);
+      const hasWorkers = socWorkers.length > 0;
+      const hasAnyBalanceOrTx = socWorkers.some(w => {
+        const chk = getWorkerBlockReason(w.id);
+        return chk.blocked;
+      });
+      if (hasWorkers || hasAnyBalanceOrTx) {
+        return {
+          blocked: true,
+          workerCount: socWorkers.length,
+          hasAnyBalanceOrTx
+        };
+      }
+      return { blocked: false, workerCount: 0, hasAnyBalanceOrTx: false };
+    }
+
+    function deleteSocietyConfirm(socId) {
+      if (!session || session.role !== 'admin') return;
+      const s = db.societies.find(x => x.id === socId);
+      if (!s) return;
+      const chk = getSocietyBlockReason(socId);
+
+      if (chk.blocked) {
+        openModal(`
+          <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+            <h3 class="text-base font-extrabold text-rose-700">⚠️ ${appLang === 'en' ? 'Cannot Delete Society' : appLang === 'hi' ? 'सोसायटी डिलीट नहीं हो सकती' : 'સોસાયટી ડીલીટ થઈ શકશે નહીં'}</h3>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
+          <div class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3.5 text-xs text-rose-950 font-bold leading-relaxed space-y-2 mb-4">
+            <p>${appLang === 'en'
+              ? 'This society still has workers/accounts attached. Move or remove those workers first before deleting this society.'
+              : appLang === 'hi'
+                ? 'इस सोसायटी में अभी कारीगर/खाते जुड़े हैं। पहले उन्हें हटाएं या खाली करें, उसके बाद ही सोसायटी डिलीट होगी।'
+                : 'આ સોસાયટીમાં હજુ કારીગર બહેનોના ખાતા જોડાયેલા છે. ભૂલમાં લખાઈ ગયેલી ખાલી સોસાયટી જ સીધી ડીલીટ થશે; પહેલા બહેનોના ખાતા ખાલી/ડીલીટ કરો.'
+            }</p>
+            <div class="bg-white/90 border border-rose-200 rounded-xl p-2.5 text-slate-900">
+              <div>🏘️ <b>${escapeHtml(dispName(s.name))}</b></div>
+              <div class="mt-1">${t('workersWord')}: <b>${chk.workerCount}</b></div>
+            </div>
+          </div>
+          <button type="button" onclick="openAddSocietyModal()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        `);
+        return;
+      }
+
+      openModal(`
+        <h3 class="text-base font-extrabold text-red-700 mb-2">🗑️ ${appLang === 'en' ? 'Delete This Society?' : appLang === 'hi' ? 'यह सोसायटी डिलीट करनी है?' : 'આ સોસાયટી ડીલીટ કરવી છે?'}</h3>
+        <p class="text-xs font-bold text-slate-800 mb-1">🏘️ ${escapeHtml(dispName(s.name))}</p>
+        <p class="text-xs text-slate-600 mb-4">${appLang === 'en' ? 'This society will be permanently removed.' : appLang === 'hi' ? 'यह सोसायटी हमेशा के लिए हट जाएगी।' : 'આ સોસાયટી કાયમ માટે દૂર થઈ જશે.'}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="openAddSocietyModal()" class="py-2.5 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">${t('cancelBtn')}</button>
+          <button type="button" onclick="executeDeleteSociety('${socId}')" class="py-2.5 rounded-xl bg-red-600 text-white text-xs font-extrabold">${t('confirmDelBtn')}</button>
+        </div>
+      `);
+    }
+
+    async function executeDeleteSociety(socId) {
+      if (!session || session.role !== 'admin') return;
+      const chk = getSocietyBlockReason(socId);
+      if (chk.blocked) {
+        deleteSocietyConfirm(socId);
+        return;
+      }
+      if (selectedSocietyFilter === socId) selectedSocietyFilter = 'all';
+      db.societies = db.societies.filter(s => s.id !== socId);
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast('🗑️');
     }
 
     async function saveNewSociety() {
@@ -9811,7 +9980,7 @@ function splitBandhaPackets(rawPackets) {
                         <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')" class="text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg">📲 WhatsApp</button>
                       ` : ''}
                       ${(session && session.role === 'admin') ? `
-                        <button type="button" onclick="deleteAccountEntry('${e.id}')" class="text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-lg">🗑️ ${t('confirmDelBtn')}</button>
+                        <button type="button" onclick="deleteAccountEntryConfirm('${e.id}')" class="text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-lg">🗑️ ${t('confirmDelBtn')}</button>
                       ` : ''}
                     </div>
                   </div>
@@ -11484,11 +11653,34 @@ function splitBandhaPackets(rawPackets) {
             </div>
           ` : ''}
           ${canDel ? `
-            <button type="button" onclick="deleteAccountEntry('${e.id}')"
+            <button type="button" onclick="deleteAccountEntryConfirm('${e.id}')"
               class="w-full py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold">
               🗑️ ${t('confirmDelBtn')}
             </button>
           ` : ''}
+        </div>
+      `);
+    }
+
+    function deleteAccountEntryConfirm(entryId) {
+      if (!session || session.role !== 'admin' || canUserReadOnlyAccounts()) return;
+      const e = (db.accounts && Array.isArray(db.accounts.entries))
+        ? db.accounts.entries.find(x => x.id === entryId)
+        : null;
+      const infoLine = e
+        ? `<div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 mb-3 text-xs font-bold text-slate-800 space-y-0.5">
+            <div>${e.partyName ? escapeHtml(dispName(e.partyName)) : escapeHtml(getBankAccountName(e.bankId))} • <span class="text-emerald-700 font-extrabold">${fmtRs(e.amount)}</span></div>
+            <div class="text-[10px] text-slate-500">📅 ${formatDisplayDate(e.date)}${e.note ? ' • ' + escapeHtml(dispName(e.note)) : ''}</div>
+          </div>`
+        : '';
+
+      openModal(`
+        <h3 class="text-base font-extrabold text-red-700 mb-2">${t('delTxTitle')}</h3>
+        <p class="text-xs text-slate-600 mb-2.5">${t('delTxDesc')}</p>
+        ${infoLine}
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-extrabold">${t('cancelBtn')}</button>
+          <button type="button" onclick="deleteAccountEntry('${entryId}')" class="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow">${t('confirmDelBtn')}</button>
         </div>
       `);
     }
