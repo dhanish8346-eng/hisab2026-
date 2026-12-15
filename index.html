@@ -1467,6 +1467,7 @@
         ],
         salesParties: [],
         purchaseParties: [],
+        purchaseItems: [],
         partners: [
           { id: 'prt_jagdish', name: 'જગદીશભાઈ' }
         ],
@@ -1608,6 +1609,7 @@
             salesRoutes: Array.isArray(parsed.salesRoutes) ? parsed.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }],
             salesParties: Array.isArray(parsed.salesParties) ? parsed.salesParties : [],
             purchaseParties: Array.isArray(parsed.purchaseParties) ? parsed.purchaseParties : [],
+            purchaseItems: Array.isArray(parsed.purchaseItems) ? parsed.purchaseItems : [],
             partners: Array.isArray(parsed.partners) ? parsed.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }],
             bankAccounts: Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts : [],
             deletedEntryIds: Array.isArray(parsed.deletedEntryIds) ? parsed.deletedEntryIds : [],
@@ -1671,6 +1673,7 @@
         salesRoutes: (Array.isArray(remote.salesRoutes) && remote.salesRoutes.length > 0) ? remote.salesRoutes : ((Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) ? db.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }]),
         salesParties: (Array.isArray(remote.salesParties) && remote.salesParties.length > 0) ? remote.salesParties : ((Array.isArray(db.salesParties) && db.salesParties.length > 0) ? db.salesParties : []),
         purchaseParties: (Array.isArray(remote.purchaseParties) && remote.purchaseParties.length > 0) ? remote.purchaseParties : ((Array.isArray(db.purchaseParties) && db.purchaseParties.length > 0) ? db.purchaseParties : []),
+        purchaseItems: (Array.isArray(remote.purchaseItems) && remote.purchaseItems.length > 0) ? remote.purchaseItems : ((Array.isArray(db.purchaseItems) && db.purchaseItems.length > 0) ? db.purchaseItems : []),
         partners: (Array.isArray(remote.partners) && remote.partners.length > 0) ? remote.partners : ((Array.isArray(db.partners) && db.partners.length > 0) ? db.partners : []),
         bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : []),
         deletedEntryIds: Array.from(new Set([...(Array.isArray(db.deletedEntryIds) ? db.deletedEntryIds : []), ...(Array.isArray(remote.deletedEntryIds) ? remote.deletedEntryIds : [])])).slice(-2000),
@@ -5070,6 +5073,7 @@
               salesRoutes: Array.isArray(imported.salesRoutes) ? imported.salesRoutes : (db.salesRoutes || []),
               salesParties: Array.isArray(imported.salesParties) ? imported.salesParties : (db.salesParties || []),
               purchaseParties: Array.isArray(imported.purchaseParties) ? imported.purchaseParties : (db.purchaseParties || []),
+              purchaseItems: Array.isArray(imported.purchaseItems) ? imported.purchaseItems : (db.purchaseItems || []),
               partners: Array.isArray(imported.partners) ? imported.partners : (db.partners || []),
               bankAccounts: Array.isArray(imported.bankAccounts) ? imported.bankAccounts : (db.bankAccounts || []),
               expenseHeads: Array.isArray(imported.expenseHeads) ? imported.expenseHeads : (db.expenseHeads || []),
@@ -7178,6 +7182,94 @@
         showToast('🗑️');
       });
     }
+
+    function getPurchaseItemsList() {
+      return Array.isArray(db.purchaseItems) ? db.purchaseItems : [];
+    }
+
+    function openPurchaseItemListModal(reopenPurchaseEntry) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const items = getPurchaseItemsList();
+
+      openModal(`
+        <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">📦 ${appLang === 'en' ? 'Raw Material / Purchase Item List' : appLang === 'hi' ? 'रॉ मटेरियल / परचेज़ आइटम लिस्ट' : 'રો મટીરીયલ / પરચેઝ આઈટમ લિસ્ટ'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Separate from main 4 products (Green, Red, Red+Eagle, Blue)' : appLang === 'hi' ? 'मुख्य 4 प्रोडक्ट से अलग आइटम लिस्ट' : 'મુખ્ય ૪ પ્રોડક્ટથી અલગ રો-મટીરીયલ આઈટમ લિસ્ટ'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Add Raw Material / Item Name *' : appLang === 'hi' ? 'नया आइटम / रॉ मटेरियल नाम *' : 'નવી આઈટમ / રો મટીરીયલનું નામ *'}</label>
+        <input id="newPurItemNameInp" type="text" placeholder="${appLang === 'en' ? 'e.g. Raw Yarn / Zipper / Packing Bag' : appLang === 'hi' ? 'जैसे कच्चा माल / धागा / पैकिंग' : 'દા.ત. કાચો માલ / દોરી / પેકિંગ'}"
+          class="w-full py-2.5 px-3 rounded-xl border border-indigo-300 bg-indigo-50/30 text-sm font-bold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Unit (Optional)' : appLang === 'hi' ? 'यूनिट (वैकल्पिक)' : 'યુનિટ (વૈકલ્પિક)'}</label>
+        <input id="newPurItemUnitInp" type="text" placeholder="kg / bundle / box / pcs"
+          class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-3" />
+
+        <button type="button" onclick="saveNewPurchaseItem(${reopenPurchaseEntry ? 'true' : 'false'})"
+          class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow mb-3">
+          + ${appLang === 'en' ? 'Add Item' : appLang === 'hi' ? 'आइटम जोड़ें' : 'એડ આઈટમ'}
+        </button>
+
+        ${items.length > 0 ? `
+          <div class="border-t border-slate-200 pt-2.5 space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+            <div class="text-[11px] font-extrabold text-slate-700">${appLang === 'en' ? 'Saved Purchase Items:' : appLang === 'hi' ? 'सेव किए गए परचेज़ आइटम:' : 'સેવ થયેલ આઈટમ લિસ્ટ:'}</div>
+            ${items.map(it => `
+              <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                <div class="min-w-0">
+                  <div class="font-extrabold text-slate-900 truncate">📦 ${escapeHtml(dispName(it.name))}</div>
+                  ${it.unit ? `<div class="text-[10px] font-bold text-slate-500">${escapeHtml(it.unit)}</div>` : ''}
+                </div>
+                ${(session && session.role === 'admin') ? `
+                  <button type="button" onclick="deletePurchaseItem('${it.id}', ${reopenPurchaseEntry ? 'true' : 'false'})"
+                    class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
+                    🗑️
+                  </button>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      `);
+    }
+
+    async function saveNewPurchaseItem(reopenPurchaseEntry) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const name = (document.getElementById('newPurItemNameInp')?.value || '').trim();
+      if (!name) return showToast('!');
+      const unit = (document.getElementById('newPurItemUnitInp')?.value || '').trim();
+      if (!Array.isArray(db.purchaseItems)) db.purchaseItems = [];
+      const created = {
+        id: 'pitem_' + Date.now(),
+        name,
+        unit,
+        createdAt: Date.now()
+      };
+      db.purchaseItems.push(created);
+      await cloudAutoPush();
+      showToast('✅');
+      if (reopenPurchaseEntry) {
+        openAccountEntryModal('purchase', '');
+        setTimeout(() => {
+          const sel = document.getElementById('accPurchaseItemSel');
+          if (sel) sel.value = created.id;
+        }, 20);
+      } else {
+        openPurchaseItemListModal(false);
+        renderCurrentView();
+      }
+    }
+
+    async function deletePurchaseItem(itemId, reopenPurchaseEntry) {
+      if (!session || session.role !== 'admin') return;
+      db.purchaseItems = getPurchaseItemsList().filter(x => x.id !== itemId);
+      await cloudAutoPush();
+      showToast('🗑️');
+      openPurchaseItemListModal(!!reopenPurchaseEntry);
+    }
+
 
     function buildBankAndModeSelectorHtml(prefix, partyId, routeId, isSaleModal) {
       const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
@@ -11211,7 +11303,7 @@ function splitBandhaPackets(rawPackets) {
             <option value="cash">${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}</option>
             <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
           </select>
-        ` : (kind === 'purchase' ? `
+                ` : (kind === 'purchase' ? `
           <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
             <div class="flex items-center justify-between">
               <label class="text-xs font-extrabold text-blue-950">🛒 ${appLang === 'en' ? 'Purchase Party *' : appLang === 'hi' ? 'परचेज़ पार्टी चुनें *' : 'પરચેઝ પાર્ટી પસંદ કરો *'}</label>
@@ -11229,6 +11321,19 @@ function splitBandhaPackets(rawPackets) {
             <div id="accPurchasePartyPreview" class="text-[11px] font-extrabold text-blue-950 bg-white/90 border border-blue-200 rounded-xl px-2.5 py-1.5">
               ${appLang === 'en' ? 'Select a purchase party to view payable balance' : appLang === 'hi' ? 'बकाया राशि देखने के लिए पार्टी चुनें' : 'ચૂકવવાની બાકી રકમ જોવા પરચેઝ પાર્ટી પસંદ કરો'}
             </div>
+          </div>
+
+          <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-extrabold text-indigo-950">📦 ${appLang === 'en' ? 'Raw Material / Item List' : appLang === 'hi' ? 'रॉ मटेरियल / आइटम लिस्ट' : 'રો મટીરીયલ / આઈટમ લિસ્ટ'}</label>
+              <button type="button" onclick="openPurchaseItemListModal(true)" class="text-[10px] font-extrabold bg-indigo-600 text-white px-2.5 py-1 rounded-lg shadow-sm">
+                + ${appLang === 'en' ? 'Add Item' : appLang === 'hi' ? 'एड आइटम' : 'એડ આઈટમ'}
+              </button>
+            </div>
+            <select id="accPurchaseItemSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+              <option value="">${appLang === 'en' ? '-- Select Item from List --' : appLang === 'hi' ? '-- लिस्ट से आइटम चुनें --' : '-- લિસ્ટમાંથી આઈટમ પસંદ કરો --'}</option>
+              ${getPurchaseItemsList().map(it => `<option value="${it.id}">${escapeHtml(dispName(it.name))}${it.unit ? ' (' + escapeHtml(it.unit) + ')' : ''}</option>`).join('')}
+            </select>
           </div>
 
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
@@ -11321,6 +11426,10 @@ function splitBandhaPackets(rawPackets) {
 
       if (!db.accounts) db.accounts = { entries: [] };
       const selPurPartyId = kind === 'purchase' ? (document.getElementById('accPurchasePartySel')?.value || '') : '';
+      const selPurItemId = kind === 'purchase' ? (document.getElementById('accPurchaseItemSel')?.value || '') : '';
+      const matchedPurItem = kind === 'purchase'
+        ? getPurchaseItemsList().find(it => it.id === selPurItemId)
+        : null;
       const matchedPurParty = kind === 'purchase'
         ? (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(pp => pp.id === selPurPartyId)
         : null;
@@ -11359,7 +11468,10 @@ function splitBandhaPackets(rawPackets) {
         : (document.getElementById('accTransferModeSel')?.value || 'gpay');
       const date = document.getElementById('accDateInp')?.value || getTodayISO();
       const time = document.getElementById('accTimeInp')?.value || getNowTime24();
-      const note = (document.getElementById('accNoteInp')?.value || '').trim();
+      const rawNote = (document.getElementById('accNoteInp')?.value || '').trim();
+      const note = (kind === 'purchase' && matchedPurItem && !rawNote.includes(matchedPurItem.name))
+        ? (rawNote ? `${matchedPurItem.name} • ${rawNote}` : matchedPurItem.name)
+        : rawNote;
       const nowTs = Date.now();
       const byName = (session && session.name) || '👑 એડમિન';
 
@@ -11404,6 +11516,8 @@ function splitBandhaPackets(rawPackets) {
         toBankId: jToBank,
         partyId: (!isExpOrInc && matchedParty) ? matchedParty.id : '',
         purchasePartyId: kind === 'purchase' && matchedPurParty ? matchedPurParty.id : '',
+        purchaseItemId: kind === 'purchase' && matchedPurItem ? matchedPurItem.id : '',
+        purchaseItemName: kind === 'purchase' && matchedPurItem ? matchedPurItem.name : '',
         partyType: kind === 'purchase' ? 'purchase' : (kind === 'sales' ? 'sales' : ''),
         routeId: (!isExpOrInc && matchedParty && matchedParty.routeId) ? matchedParty.routeId : '',
         partyName: isExpOrInc ? headLabel : (computedParty || (kind === 'journal' ? `${debitHead} / ${creditHead}` : '')),
