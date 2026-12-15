@@ -1392,6 +1392,42 @@
       return (p.names && p.names[appLang]) || p.short;
     }
 
+
+    function ensureDeleteTombstones() {
+      if (!Array.isArray(db.deletedEntryIds)) db.deletedEntryIds = [];
+      if (!Array.isArray(db.deletedTxIds)) db.deletedTxIds = [];
+    }
+
+    function recordDeletedEntryIds(ids) {
+      ensureDeleteTombstones();
+      const set = new Set(db.deletedEntryIds);
+      (ids || []).forEach(id => {
+        if (id) set.add(String(id));
+      });
+      db.deletedEntryIds = Array.from(set).slice(-2000);
+    }
+
+    function recordDeletedTxIds(ids) {
+      ensureDeleteTombstones();
+      const set = new Set(db.deletedTxIds);
+      (ids || []).forEach(id => {
+        if (id) set.add(String(id));
+      });
+      db.deletedTxIds = Array.from(set).slice(-2000);
+    }
+
+    function pruneDeletedRecords() {
+      ensureDeleteTombstones();
+      const delEnt = new Set(db.deletedEntryIds);
+      const delTx = new Set(db.deletedTxIds);
+      if (db.accounts && Array.isArray(db.accounts.entries) && delEnt.size > 0) {
+        db.accounts.entries = db.accounts.entries.filter(e => e && !delEnt.has(String(e.id)));
+      }
+      if (Array.isArray(db.transactions) && delTx.size > 0) {
+        db.transactions = db.transactions.filter(t => t && !delTx.has(String(t.id)));
+      }
+    }
+
     function createDefaultDb(companyCode) {
       return {
         companyCode: companyCode,
@@ -1409,6 +1445,8 @@
         transactions: [],
         staffUsers: [],
         accounts: { entries: [] },
+        deletedEntryIds: [],
+        deletedTxIds: [],
         salesRoutes: [
           { id: 'rt_surat', name: 'સુરત' }
         ],
@@ -1554,8 +1592,11 @@
             salesRoutes: Array.isArray(parsed.salesRoutes) ? parsed.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }],
             salesParties: Array.isArray(parsed.salesParties) ? parsed.salesParties : [],
             partners: Array.isArray(parsed.partners) ? parsed.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }],
-            bankAccounts: Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts : []
+            bankAccounts: Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts : [],
+            deletedEntryIds: Array.isArray(parsed.deletedEntryIds) ? parsed.deletedEntryIds : [],
+            deletedTxIds: Array.isArray(parsed.deletedTxIds) ? parsed.deletedTxIds : []
           };
+          pruneDeletedRecords();
           return true;
         }
       } catch (e) {}
@@ -1598,8 +1639,11 @@
         salesRoutes: (Array.isArray(remote.salesRoutes) && remote.salesRoutes.length > 0) ? remote.salesRoutes : ((Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) ? db.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }]),
         salesParties: (Array.isArray(remote.salesParties) && remote.salesParties.length > 0) ? remote.salesParties : ((Array.isArray(db.salesParties) && db.salesParties.length > 0) ? db.salesParties : []),
         partners: (Array.isArray(remote.partners) && remote.partners.length > 0) ? remote.partners : ((Array.isArray(db.partners) && db.partners.length > 0) ? db.partners : []),
-        bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : [])
+        bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : []),
+        deletedEntryIds: Array.from(new Set([...(Array.isArray(db.deletedEntryIds) ? db.deletedEntryIds : []), ...(Array.isArray(remote.deletedEntryIds) ? remote.deletedEntryIds : [])])).slice(-2000),
+        deletedTxIds: Array.from(new Set([...(Array.isArray(db.deletedTxIds) ? db.deletedTxIds : []), ...(Array.isArray(remote.deletedTxIds) ? remote.deletedTxIds : [])])).slice(-2000)
       };
+      pruneDeletedRecords();
 
       if (selectedWorkerId && !db.workers.some(w => w.id === selectedWorkerId)) {
         selectedWorkerId = null;
@@ -1611,6 +1655,7 @@
 
     async function cloudAutoPush() {
       isPushing = true;
+      pruneDeletedRecords();
       db.updatedAt = Date.now();
       saveLocalDbOnly();
 
@@ -5479,7 +5524,9 @@
 
     async function executeDeleteTx(txId) {
       if (!canUserDeleteTx()) return;
+      recordDeletedTxIds([txId]);
       db.transactions = db.transactions.filter(t => t.id !== txId);
+      pruneDeletedRecords();
       closeModal();
       await cloudAutoPush();
       renderCurrentView();
@@ -9950,89 +9997,6 @@ function splitBandhaPackets(rawPackets) {
       return lines.join('\n');
     }
 
-    function openSaleSampleQuotationModal(entryId) {
-      if (!canUserAccessAccounts()) return;
-      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
-      const e = accEntries.find(x => x.id === entryId);
-      if (!e) return;
-
-      const party = (db.salesParties || []).find(p => p.id === e.partyId);
-      const rt = (db.salesRoutes || []).find(r => r.id === (e.routeId || (party && party.routeId)));
-      const prodObj = getProduct(e.product);
-      const pName = dispName(e.partyName || (party && party.name) || '-');
-      const pPhone = (party && party.phone) ? party.phone : '';
-      const pAddr = (party && party.address) ? dispName(party.address) : '';
-      const rName = rt ? dispName(rt.name) : '';
-
-      openModal(`
-        <div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">
-          <div>
-            <div class="inline-block text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-400 mb-1">
-              📋 સેમ્પલ કોટેશન / અંદાજપત્ર • SAMPLE QUOTATION
-            </div>
-            <h3 class="text-sm font-extrabold text-slate-900">${escapeHtml(pName)}</h3>
-          </div>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
-        </div>
-
-        <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-2.5 text-[11px] font-extrabold text-amber-950 text-center mb-2.5">
-          ⚠️ આ કોઈ પાકું કે કાચું બિલ નથી • આ કોઈ ચલણ નથી • ફક્ત સેમ્પલ કોટેશન છે
-        </div>
-
-        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs space-y-1.5 mb-2.5">
-          <div class="flex justify-between"><span class="text-slate-500 font-bold">📅 તારીખ:</span><span class="font-extrabold text-slate-900">${formatDisplayDate(e.date)}</span></div>
-          ${rName ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">🛣️ રૂટ:</span><span class="font-extrabold text-slate-900">${escapeHtml(rName)}</span></div>` : ''}
-          ${pPhone ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📞 મોબાઈલ:</span><span class="font-extrabold text-slate-900">${escapeHtml(pPhone)}</span></div>` : ''}
-          ${pAddr ? `<div class="flex justify-between gap-2"><span class="text-slate-500 font-bold shrink-0">📍 એડ્રેસ:</span><span class="font-extrabold text-slate-900 text-right">${escapeHtml(pAddr)}</span></div>` : ''}
-          <div class="flex justify-between"><span class="text-slate-500 font-bold">🎨 પ્રોડક્ટ:</span><span class="font-extrabold ${prodObj.textCol}">${prodObj.short}</span></div>
-          ${Number(e.bandha) > 0 ? `<div class="flex justify-between"><span class="text-slate-500 font-bold">📦 બંડલ / બાંધા:</span><span class="font-extrabold text-slate-900">${fmtNum(e.bandha)}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}</span></div>` : ''}
-          <div class="pt-1.5 border-t border-slate-200 flex justify-between items-center">
-            <span class="text-slate-700 font-extrabold">💰 અંદાજિત રકમ:</span>
-            <span class="text-base font-extrabold text-emerald-700">${fmtRs(e.amount)}</span>
-          </div>
-          ${e.note ? `<div class="text-[11px] text-slate-700 bg-white p-2 rounded-xl border border-slate-200">📝 ${escapeHtml(dispName(e.note))}</div>` : ''}
-        </div>
-
-        <div class="bg-slate-100 border border-slate-300 rounded-2xl p-2.5 text-[10px] font-bold text-slate-700 leading-relaxed space-y-1 mb-3">
-          <div class="font-extrabold text-slate-900">📌 એકાઉન્ટિંગ & લીગલ નોંધ:</div>
-          <div>• આ કોઈ પાકું બિલ (Tax Invoice) કે કાચું બિલ નથી.</div>
-          <div>• આ કોઈ ડિલિવરી ચલણ (Delivery Challan) કે વેચાણનો પુરાવો નથી.</div>
-          <div>• આ ફક્ત અંદાજ / કોટેશન (Sample Quotation) છે જેના આધારે આગળ ખરીદીનો નિર્ણય લઈ શકાય.</div>
-          <div>• આ કોઈ કાયદેસરનું વેચાણ કે GST/કર-પાત્ર વ્યવહાર ગણાય નહીં.</div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="shareSaleSampleQuotationWhatsApp('${e.id}')"
-            class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
-            📲 WhatsApp
-          </button>
-          <button type="button" onclick="generateQuotationSlipImage('${e.id}')"
-            class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow">
-            🖼️ સ્લિપ ઈમેજ (PNG)
-          </button>
-        </div>
-        <div class="grid grid-cols-2 gap-2 mt-1.5">
-          <button type="button" onclick="printSaleSampleQuotation('${e.id}')"
-            class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow">
-            🖨️ ${t('printPdfBtn')}
-          </button>
-          <button type="button" onclick="downloadSingleQuotationFile('${e.id}')"
-            class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-[11px] font-extrabold">
-            📄 HTML સ્લિપ
-          </button>
-        </div>
-      `);
-    }
-
-    function shareSaleSampleQuotationWhatsApp(entryId) {
-      if (!canUserAccessAccounts()) return;
-      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
-      const e = accEntries.find(x => x.id === entryId);
-      if (!e) return;
-      const txt = buildSaleSampleQuotationText(e);
-      window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank');
-    }
-
     function openEditAccountEntryModal(entryId) {
       if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const entries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
@@ -10433,12 +10397,20 @@ function splitBandhaPackets(rawPackets) {
       if (!session || session.role !== 'admin' || canUserReadOnlyAccounts()) return;
       if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
       const legacyTsPrefix = (entryId && entryId.endsWith('_s')) ? entryId.slice(0, -2) : '';
+      const removedIds = [];
       db.accounts.entries = db.accounts.entries.filter(e => {
-        if (e.id === entryId) return false;
-        if (e.linkedSaleId === entryId) return false;
-        if (legacyTsPrefix && (e.id === legacyTsPrefix + '_c' || e.id === legacyTsPrefix + '_b' || e.id === legacyTsPrefix + '_sp')) return false;
+        const isMatch = (e.id === entryId) ||
+          (e.linkedSaleId === entryId) ||
+          (legacyTsPrefix && (e.id === legacyTsPrefix + '_c' || e.id === legacyTsPrefix + '_b' || e.id === legacyTsPrefix + '_sp'));
+        if (isMatch) {
+          if (e.id) removedIds.push(e.id);
+          return false;
+        }
         return true;
       });
+      if (entryId) removedIds.push(entryId);
+      recordDeletedEntryIds(removedIds);
+      pruneDeletedRecords();
       await cloudAutoPush();
       renderCurrentView();
       showToast('🗑️');
