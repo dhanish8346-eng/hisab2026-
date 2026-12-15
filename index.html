@@ -2937,26 +2937,45 @@
           </div>
 
           ${(() => {
+            const isStaffRole = (!isAdmin && session && session.role === 'staff');
             const activePockets = [];
-            const admPs = getStaffPocketSummary(ADMIN_POCKET_ID);
-            if (admPs.balance > 0) {
-              activePockets.push({
-                id: ADMIN_POCKET_ID,
-                name: appLang === 'en' ? 'Admin Pocket' : appLang === 'hi' ? 'एडमिन पॉकेट' : 'એડમિન પોકેટ',
-                balance: admPs.balance
-              });
-            }
-            (Array.isArray(db.staffUsers) ? db.staffUsers : []).forEach(u => {
-              if (u.status === 'deactivated') return;
-              const ps = getStaffPocketSummary(u.id);
-              if (ps.balance > 0) {
+
+            if (isStaffRole) {
+              const myStfRec = getCurrentStaffRecord();
+              const myStfId = (myStfRec && myStfRec.id) || session.staffId;
+              const myPs = getStaffPocketSummary(myStfId);
+              if (myPs.balance > 0) {
                 activePockets.push({
-                  id: u.id,
-                  name: dispName(u.name),
-                  balance: ps.balance
+                  id: myStfId,
+                  name: dispName((myStfRec && myStfRec.name) || session.name || 'સ્ટાફ'),
+                  balance: myPs.balance,
+                  isMine: true
                 });
               }
-            });
+            } else {
+              const admPs = getStaffPocketSummary(ADMIN_POCKET_ID);
+              if (admPs.balance > 0) {
+                activePockets.push({
+                  id: ADMIN_POCKET_ID,
+                  name: appLang === 'en' ? 'Admin Pocket' : appLang === 'hi' ? 'एडमिन पॉकेट' : 'એડમિન પોકેટ',
+                  balance: admPs.balance,
+                  isMine: false
+                });
+              }
+              (Array.isArray(db.staffUsers) ? db.staffUsers : []).forEach(u => {
+                if (u.status === 'deactivated') return;
+                const ps = getStaffPocketSummary(u.id);
+                if (ps.balance > 0) {
+                  activePockets.push({
+                    id: u.id,
+                    name: dispName(u.name),
+                    balance: ps.balance,
+                    isMine: false
+                  });
+                }
+              });
+            }
+
             const totalPocketHeld = Math.round(activePockets.reduce((acc, x) => acc + x.balance, 0) * 100) / 100;
             const netRemainingPayable = Math.max(0, Math.round((g.totalDueWage - totalPocketHeld) * 100) / 100);
 
@@ -2964,13 +2983,19 @@
               <div class="mt-2.5 pt-2 border-t border-white/15 space-y-1.5 text-xs">
                 ${activePockets.map(pk => `
                   <div class="flex items-center justify-between text-emerald-200 font-bold">
-                    <span>💼 ${escapeHtml(pk.name)} ${appLang === 'en' ? '(In Pocket):' : appLang === 'hi' ? '(पॉकेट में दिए):' : '(પોકેટમાં આપેલા):'}</span>
+                    <span>💼 ${escapeHtml(pk.name)} ${isStaffRole
+                      ? (appLang === 'en' ? '(Your Pocket Balance):' : appLang === 'hi' ? '(आपके पॉकेट में शेष):' : '(તમારી પાસે પોકેટ બેલેન્સ):')
+                      : (appLang === 'en' ? '(In Pocket):' : appLang === 'hi' ? '(पॉकेट में दिए):' : '(પોકેટમાં આપેલા):')
+                    }</span>
                     <span class="font-extrabold text-emerald-300">- ${fmtRs(pk.balance)}</span>
                   </div>
                 `).join('')}
                 <div class="pt-1.5 border-t border-amber-300/30 flex items-center justify-between">
                   <span class="text-xs font-extrabold text-amber-200">
-                    ${appLang === 'en' ? 'Net Remaining Wage to Pay:' : appLang === 'hi' ? 'अब बाकी चुकाने योग्य मज़दूरी:' : 'હજુ ચૂકવવાના બાકી (માઇનસ કર્યા પછી):'}
+                    ${isStaffRole
+                      ? (appLang === 'en' ? 'Still Needed From Admin:' : appLang === 'hi' ? 'एडमिन से और मांगने योग्य:' : 'હજુ એડમિન પાસેથી માંગવાની / ચૂકવવાની બાકી:')
+                      : (appLang === 'en' ? 'Net Remaining Wage to Pay:' : appLang === 'hi' ? 'अब बाकी चुकाने योग्य मज़दूरी:' : 'હજુ ચૂકવવાના બાકી (માઇનસ કર્યા પછી):')
+                    }
                   </span>
                   <span class="text-base font-extrabold text-white">${fmtRs(netRemainingPayable)}</span>
                 </div>
