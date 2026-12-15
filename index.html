@@ -2936,13 +2936,60 @@
             }).join('')}
           </div>
 
-          <div onclick="openDueWageBreakdownModal('by_product')" class="mt-3 bg-white/10 hover:bg-white/15 active:scale-[0.99] rounded-2xl px-3.5 py-2.5 border border-amber-300/40 flex items-center justify-between cursor-pointer transition">
-            <div>
-              <div class="text-xs font-bold text-slate-200">${t('totalDueWageTitle')}</div>
-              <div class="text-[10px] font-extrabold text-amber-300/90 mt-0.5">${t('totalDueWageSub')}</div>
-            </div>
-            <span class="text-lg font-extrabold text-amber-300">${fmtRs(g.totalDueWage)}</span>
-          </div>
+          ${(() => {
+            const activePockets = [];
+            const admPs = getStaffPocketSummary(ADMIN_POCKET_ID);
+            if (admPs.balance > 0) {
+              activePockets.push({
+                id: ADMIN_POCKET_ID,
+                name: appLang === 'en' ? 'Admin Pocket' : appLang === 'hi' ? 'एडमिन पॉकेट' : 'એડમિન પોકેટ',
+                balance: admPs.balance
+              });
+            }
+            (Array.isArray(db.staffUsers) ? db.staffUsers : []).forEach(u => {
+              if (u.status === 'deactivated') return;
+              const ps = getStaffPocketSummary(u.id);
+              if (ps.balance > 0) {
+                activePockets.push({
+                  id: u.id,
+                  name: dispName(u.name),
+                  balance: ps.balance
+                });
+              }
+            });
+            const totalPocketHeld = Math.round(activePockets.reduce((acc, x) => acc + x.balance, 0) * 100) / 100;
+            const netRemainingPayable = Math.max(0, Math.round((g.totalDueWage - totalPocketHeld) * 100) / 100);
+
+            const pocketRowsHtml = activePockets.length > 0 ? `
+              <div class="mt-2.5 pt-2 border-t border-white/15 space-y-1.5 text-xs">
+                ${activePockets.map(pk => `
+                  <div class="flex items-center justify-between text-emerald-200 font-bold">
+                    <span>💼 ${escapeHtml(pk.name)} ${appLang === 'en' ? '(In Pocket):' : appLang === 'hi' ? '(पॉकेट में दिए):' : '(પોકેટમાં આપેલા):'}</span>
+                    <span class="font-extrabold text-emerald-300">- ${fmtRs(pk.balance)}</span>
+                  </div>
+                `).join('')}
+                <div class="pt-1.5 border-t border-amber-300/30 flex items-center justify-between">
+                  <span class="text-xs font-extrabold text-amber-200">
+                    ${appLang === 'en' ? 'Net Remaining Wage to Pay:' : appLang === 'hi' ? 'अब बाकी चुकाने योग्य मज़दूरी:' : 'હજુ ચૂકવવાના બાકી (માઇનસ કર્યા પછી):'}
+                  </span>
+                  <span class="text-base font-extrabold text-white">${fmtRs(netRemainingPayable)}</span>
+                </div>
+              </div>
+            ` : '';
+
+            return `
+              <div onclick="openDueWageBreakdownModal('by_product')" class="mt-3 bg-white/10 hover:bg-white/15 active:scale-[0.99] rounded-2xl px-3.5 py-2.5 border border-amber-300/40 cursor-pointer transition">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-bold text-slate-200">${t('totalDueWageTitle')}</div>
+                    <div class="text-[10px] font-extrabold text-amber-300/90 mt-0.5">${t('totalDueWageSub')}</div>
+                  </div>
+                  <span class="text-lg font-extrabold text-amber-300">${fmtRs(g.totalDueWage)}</span>
+                </div>
+                ${pocketRowsHtml}
+              </div>
+            `;
+          })()}
           ${g.totalAdvance > 0 ? `
             <div class="mt-1.5 bg-emerald-500/20 rounded-xl px-3 py-1.5 border border-emerald-400/30 flex items-center justify-between text-xs">
               <span class="font-bold text-emerald-200">${t('marketAdvance')}</span>
