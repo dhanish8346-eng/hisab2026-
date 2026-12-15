@@ -1489,7 +1489,7 @@
     let reportPreset = 'today';
     let reportFromDate = getTodayISO();
     let reportToDate = getTodayISO();
-    let reportSubView = 'total_all';
+    let reportSubView = 'all_sections';
 
     function normalizeCode(c) {
       return String(c || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -2011,6 +2011,12 @@
 
     function canUserAccessAccounts() {
       return canUserAccessFullAccount() || canUserAccessSalesOnly();
+    }
+
+    function canUserViewSalesAccountReport() {
+      if (!session) return false;
+      if (session.role === 'admin') return true;
+      return canUserAccessFullAccount();
     }
 
     const ADMIN_POCKET_ID = 'admin_self';
@@ -3182,6 +3188,12 @@
     }
 
     function renderReportsView(container) {
+      const canSeeSalesAccRep = canUserViewSalesAccountReport();
+      if (!canSeeSalesAccRep && reportSubView === 'total_all') {
+        reportSubView = 'all_sections';
+      }
+      const isSalesAccMode = canSeeSalesAccRep && reportSubView === 'total_all';
+
       const rep = buildComprehensiveReportData();
       const diffBandha = rep.totals.giveBandha - rep.totals.retBandha;
       const diffWeight = rep.totals.giveWeight - rep.totals.retWeight;
@@ -3194,7 +3206,6 @@
       ];
 
       const subTabs = [
-        { id: 'total_all', label: appLang === 'en' ? '🌐 Total Report' : appLang === 'hi' ? '🌐 टोटल रिपोर्ट' : '🌐 ટોટલ રિપોર્ટ' },
         { id: 'all_sections', label: t('subAll') },
         { id: 'shortage', label: t('subShortage') },
         { id: 'product', label: t('subProduct') },
@@ -3204,14 +3215,30 @@
         { id: 'daily', label: t('subDaily') }
       ];
 
-      const showSec = (sec) => reportSubView === 'all_sections' || reportSubView === 'total_all' || reportSubView === sec;
+      const showSec = (sec) => !isSalesAccMode && (reportSubView === 'all_sections' || reportSubView === sec);
 
       container.innerHTML = `
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-200 space-y-3 no-print">
+          ${canSeeSalesAccRep ? `
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1.5 rounded-2xl border border-slate-200">
+              <button type="button" onclick="reportSubView='all_sections'; renderCurrentView();"
+                class="py-2.5 px-2 rounded-xl text-xs font-extrabold transition ${!isSalesAccMode ? 'bg-blue-600 text-white shadow' : 'text-slate-700 hover:bg-white/70'}">
+                🧵 ${appLang === 'en' ? 'Ladies Wage Report' : appLang === 'hi' ? 'लेडीज़ मज़दूरी रिपोर्ट' : 'લેડીઝ મજૂરી રિપોર્ટ'}
+              </button>
+              <button type="button" onclick="reportSubView='total_all'; renderCurrentView();"
+                class="py-2.5 px-2 rounded-xl text-xs font-extrabold transition ${isSalesAccMode ? 'bg-indigo-600 text-white shadow' : 'text-slate-700 hover:bg-white/70'}">
+                📒 ${appLang === 'en' ? 'Sales & Account Report' : appLang === 'hi' ? 'सेल्स और अकाउंट रिपोर्ट' : 'સેલ્સ & એકાઉન્ટ રિપોર્ટ'}
+              </button>
+            </div>
+          ` : ''}
+
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
-              <h2 class="text-base font-extrabold text-slate-900">${t('fullReportTitle')}</h2>
-              <p class="text-[11px] font-bold text-blue-700 mt-0.5">${rep.periodLabel} (${rep.totals.txCount} ${t('entriesWord')})</p>
+              <h2 class="text-base font-extrabold text-slate-900">${isSalesAccMode
+                ? (appLang === 'en' ? '📒 Sales, Purchase, Cash & Bank Report' : appLang === 'hi' ? '📒 सेल्स, परचेज़, कैश और बैंक रिपोर्ट' : '📒 સેલ્સ, પરચેઝ, કેશ & બેંક રિપોર્ટ')
+                : (appLang === 'en' ? '🧵 Ladies Goods & Wage Report' : appLang === 'hi' ? '🧵 लेडीज़ माल और मज़दूरी रिपोर्ट' : '🧵 લેડીઝ માલ & મજૂરી રિપોર્ટ')
+              }</h2>
+              <p class="text-[11px] font-bold text-blue-700 mt-0.5">${rep.periodLabel}${!isSalesAccMode ? ` (${rep.totals.txCount} ${t('entriesWord')})` : ''}</p>
             </div>
           </div>
 
@@ -3239,37 +3266,41 @@
             </div>
           </div>
 
-          <button type="button" onclick="reportSubView='total_all'; renderCurrentView();"
-            class="w-full py-2.5 px-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white text-xs font-extrabold shadow flex items-center justify-center gap-1.5">
-            <span>🌐 ${appLang === 'en' ? 'Open Total Report (Sales • Purchase • Cash • Bank • Ledger)' : appLang === 'hi' ? 'टोटल रिपोर्ट देखें (सेल्स • परचेज़ • कैश • बैंक • लेती-देती)' : 'ટોટલ રિપોર્ટ જુઓ (સેલ્સ • પરચેઝ • કેશ • બેંક • લેતી-દેતી)'}</span>
-          </button>
-
-          <div class="grid grid-cols-3 gap-1.5">
-            <button type="button" onclick="shareReportWhatsApp()" class="py-2 px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-sm">
-              📲 WhatsApp
-            </button>
-            <button type="button" onclick="downloadReportCSV()" class="py-2 px-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm">
-              📥 Excel (CSV)
-            </button>
-            <button type="button" onclick="window.print()" class="py-2 px-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow-sm">
-              ${t('printPdfBtn')}
-            </button>
-          </div>
-
-          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pt-1">
-            ${subTabs.map(st => `
-              <button type="button" onclick="reportSubView='${st.id}'; renderCurrentView();" class="shrink-0 text-[11px] font-extrabold px-3 py-1.5 rounded-xl border ${reportSubView === st.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">
-                ${st.label}
+          ${!isSalesAccMode ? `
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="shareReportWhatsApp()" class="py-2 px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-sm">
+                📲 WhatsApp
               </button>
-            `).join('')}
-          </div>
+              <button type="button" onclick="downloadReportCSV()" class="py-2 px-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm">
+                📥 Excel (CSV)
+              </button>
+              <button type="button" onclick="window.print()" class="py-2 px-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow-sm">
+                ${t('printPdfBtn')}
+              </button>
+            </div>
+
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pt-1">
+              ${subTabs.map(st => `
+                <button type="button" onclick="reportSubView='${st.id}'; renderCurrentView();" class="shrink-0 text-[11px] font-extrabold px-3 py-1.5 rounded-xl border ${reportSubView === st.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">
+                  ${st.label}
+                </button>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="flex justify-end">
+              <button type="button" onclick="window.print()" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow-sm">
+                ${t('printPdfBtn')}
+              </button>
+            </div>
+          `}
         </div>
 
         <div class="hidden print:block border-b-2 border-slate-800 pb-2 mb-3">
-          <h1 class="text-xl font-extrabold">${t('fullReportTitle')}</h1>
+          <h1 class="text-xl font-extrabold">${isSalesAccMode ? 'Sales & Account Report' : t('fullReportTitle')}</h1>
           <p class="text-xs font-bold">${rep.periodLabel}</p>
         </div>
 
+        ${!isSalesAccMode ? `
         <div class="bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 text-white rounded-3xl p-4 shadow-xl border border-slate-700 print-break-inside">
           <div class="flex items-center justify-between mb-2.5">
             <span class="text-xs font-extrabold text-amber-300">${t('summaryPrefix')} ${rep.periodLabel}</span>
@@ -3516,7 +3547,8 @@
             `}
           </div>
         ` : ''}
-        ${(reportSubView === 'total_all' || reportSubView === 'all_sections') ? renderTotalAllInOneSection() : ''}
+        ` : ''}
+        ${isSalesAccMode ? renderTotalAllInOneSection() : ''}
       `;
     }
 
@@ -3738,6 +3770,7 @@
     let totalPopupSubTab = 'party';
 
     function openTotalAccountingPopup(kind, subTab) {
+      if (!canUserViewSalesAccountReport()) return;
       totalPopupKind = kind || 'sales';
       const defaultSub = {
         sales: 'party',
@@ -4125,21 +4158,21 @@
     }
 
     function renderTotalAllInOneSection() {
+      if (!canUserViewSalesAccountReport()) return '';
       const tr = buildTotalAllInOneReportData();
-      const jr = tr.jobRep;
 
       const lblTitle = appLang === 'en'
-        ? '🌐 Master Total Report (Sales • Purchase • Cash • Bank • Ledger)'
+        ? '📒 Sales & Account Report (Sales • Purchase • Cash • Bank • Expense)'
         : appLang === 'hi'
-          ? '🌐 मास्टर टोटल रिपोर्ट (सेल्स • परचेज़ • कैश • बैंक • लेती-देती)'
-          : '🌐 માસ્ટર ટોટલ રિપોર્ટ (સેલ્સ • પરચેઝ • કેશ • બેંક • લેતી-દેતી)';
+          ? '📒 सेल्स और अकाउंट रिपोर्ट (सेल्स • परचेज़ • कैश • बैंक • खर्च)'
+          : '📒 સેલ્સ & એકાઉન્ટ રિપોર્ટ (સેલ્સ • પરચેઝ • કેશ • બેંક • એક્સપેન્સ)';
 
       return `
         <div class="bg-white rounded-3xl p-3.5 shadow-sm border-2 border-indigo-300 space-y-3 print-break-inside">
           <div class="flex items-center justify-between gap-2 flex-wrap border-b border-slate-200 pb-2">
             <div>
               <h3 class="text-sm font-extrabold text-indigo-950">${lblTitle}</h3>
-              <p class="text-[10px] font-bold text-slate-500">${tr.periodLabel} • ${tr.accCount} ${appLang === 'en' ? 'Account Entries' : appLang === 'hi' ? 'अकाउंट एंट्री' : 'એકાઉન્ટ એન્ટ્રી'} + ${jr.totals.txCount} ${appLang === 'en' ? 'Job-Work Entries' : appLang === 'hi' ? 'जॉब-वर्क एंट्री' : 'જોબ-વર્ક એન્ટ્રી'}</p>
+              <p class="text-[10px] font-bold text-slate-500">${tr.periodLabel} • ${tr.accCount} ${appLang === 'en' ? 'Account Entries' : appLang === 'hi' ? 'अकाउंट एंट्री' : 'એકાઉન્ટ એન્ટ્રી'}</p>
             </div>
             <span class="text-[10px] font-extrabold bg-indigo-100 text-indigo-900 border border-indigo-300 px-2.5 py-1 rounded-xl">
               ${appLang === 'en' ? 'ALL-IN-ONE' : appLang === 'hi' ? 'ऑल-इन-वन' : 'ઓલ-ઈન-વન'}
@@ -4211,10 +4244,7 @@
               <span>${appLang === 'en' ? 'Received in Period:' : appLang === 'hi' ? 'अवधि में जमा:' : 'સમયગાળામાં જમા:'} <b class="text-emerald-300">${fmtRs(tr.partyReceivedAmt)}</b></span>
               <span>${appLang === 'en' ? 'Journal Vouchers:' : appLang === 'hi' ? 'जर्नल वाउचर:' : 'જનરલ વાઉચર:'} <b class="text-purple-300">${tr.journalCount}</b></span>
             </div>
-            <div class="pt-1.5 border-t border-white/15 flex items-center justify-between text-[11px] text-slate-300 font-semibold">
-              <span>🧵 ${appLang === 'en' ? 'Ladies Wage / Paid:' : appLang === 'hi' ? 'लेडीज़ मज़दूरी / चुकाया:' : 'લેડીઝ મજૂરી / ચૂકવેલ:'}</span>
-              <span><b class="text-indigo-200">${fmtRs(jr.totals.wageEarned)}</b> / <b class="text-emerald-300">${fmtRs(jr.totals.wagePaid)}</b></span>
-            </div>
+
           </div>
 
           <div class="space-y-1.5">
@@ -9862,6 +9892,7 @@ function splitBandhaPackets(rawPackets) {
     }
 
     function openExpenseIncomeSummaryModal(kindMode) {
+      if (!canUserViewSalesAccountReport()) return;
       const isExp = kindMode === 'expense';
       const accEntries = ((db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [])
         .filter(e => e.kind === kindMode)
