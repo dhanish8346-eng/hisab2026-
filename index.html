@@ -5031,6 +5031,49 @@
       showToast(`🔒 ${getProduct(pid).short}`);
     }
 
+
+    function normalizeSmartBoraWeight(rawWeight, boraCount, isExtraWeightOnly) {
+      let w = Number(rawWeight);
+      if (!isFinite(w) || w <= 0) return 0;
+      const b = Math.max(0, Number(boraCount) || 0);
+
+      // જો દશાંશ પોઈન્ટ પહેલેથી નાખેલો ન હોય (પૂર્ણાંક હોય) અને ગ્રામમાં મોટો આંકડો લખાઈ ગયો હોય (દા.ત. 8500 -> 8.5, 85000 -> 85, 36000 -> 36)
+      if (Number.isInteger(w)) {
+        if (isExtraWeightOnly || b === 0) {
+          // ફક્ત એક્સ્ટ્રા વજન (1 થી 11 kg ની અંદર રહે તે રીતે)
+          while (w > 11) {
+            w = w / 10;
+          }
+        } else {
+          // ૧ બોરાનો અંદાજિત વજન 7.5 kg થી 11 kg ની વચ્ચે પકડીને:
+          // b બોરા માટે મહત્તમ વ્યાજબી વજન b * 11 kg (અને ઓછામાં ઓછું ~ b * 7.5 kg)
+          const maxExpected = b * 11;
+          while (w > maxExpected) {
+            w = w / 10;
+          }
+        }
+      }
+      return Math.round(w * 1000) / 1000;
+    }
+
+    function previewGiveSmartWeight() {
+      const b = Number(document.getElementById('giveBandhaInput')?.value) || 0;
+      const rawW = Number(document.getElementById('giveWeightInput')?.value) || 0;
+      const box = document.getElementById('giveSmartWtPreview');
+      if (!box) return;
+      if (rawW <= 0) {
+        box.classList.add('hidden');
+        return;
+      }
+      const normW = normalizeSmartBoraWeight(rawW, b, b === 0);
+      if (normW !== rawW) {
+        box.textContent = `⚖️ ઓટો વજન: ${fmtNum(normW)} kg (${b > 0 ? b + ' બોરા મુજબ' : 'એક્સ્ટ્રા વજન'})`;
+        box.classList.remove('hidden');
+      } else {
+        box.classList.add('hidden');
+      }
+    }
+
     function openGiveModal(workerId, preProd, preBandha, preWeight) {
       const w = db.workers.find(x => x.id === workerId);
       if (!w) return;
@@ -5062,13 +5105,14 @@
         <div class="grid grid-cols-2 gap-2.5 mb-2">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountOpt')}</label>
-            <input id="giveBandhaInput" type="number" inputmode="numeric" value="${bVal}" oninput="recalcGiveWage()" placeholder="${escapeHtml(t('bandhaCountPh'))}"
+            <input id="giveBandhaInput" type="number" inputmode="numeric" value="${bVal}" oninput="recalcGiveWage(); previewGiveSmartWeight();" placeholder="${escapeHtml(t('bandhaCountPh'))}"
               class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">${t('weightKgReq')}</label>
-            <input id="giveWeightInput" type="number" step="0.001" inputmode="decimal" value="${wVal}" placeholder="10"
+            <input id="giveWeightInput" type="number" step="0.001" inputmode="decimal" value="${wVal}" oninput="previewGiveSmartWeight()" placeholder="8.5 / 85"
               class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            <div id="giveSmartWtPreview" class="hidden text-[10px] font-extrabold text-blue-700 mt-1"></div>
           </div>
         </div>
         <p class="text-[11px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded-xl px-2.5 py-1.5 mb-3">
@@ -5131,7 +5175,8 @@
     async function submitGiveTx(workerId) {
       const pid = document.getElementById('giveProdInput').value;
       const bandha = Number(document.getElementById('giveBandhaInput').value) || 0;
-      const weight = Number(document.getElementById('giveWeightInput').value) || 0;
+      const rawWeight = Number(document.getElementById('giveWeightInput').value) || 0;
+      const weight = normalizeSmartBoraWeight(rawWeight, bandha, bandha === 0);
       const date = document.getElementById('giveDateInput').value || getTodayISO();
       const time = document.getElementById('giveTimeInput').value || getNowTime24();
       const note = (document.getElementById('giveNoteInput').value || '').trim();
@@ -5190,7 +5235,7 @@
     async function submitExtraWeight(txId) {
       const tx = db.transactions.find(t => t.id === txId);
       if (!tx) return;
-      const addW = Number(document.getElementById('extraWtInp').value) || 0;
+      const addW = normalizeSmartBoraWeight(Number(document.getElementById('extraWtInp').value) || 0, 0, true);
       const addNote = (document.getElementById('extraWtNoteInp').value || '').trim();
       if (addW <= 0) return showToast('!');
 
@@ -5246,6 +5291,7 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">${t('retWeightReq')}</label>
             <input id="retWeightInput" type="number" step="0.001" inputmode="decimal" oninput="recalcReturnLot('${w.id}')" placeholder="9.8"
               class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+            <div id="retSmartWtPreview" class="hidden text-[10px] font-extrabold text-emerald-700 mt-1"></div>
           </div>
         </div>
 
@@ -5337,8 +5383,18 @@
       const bandhaBtn = document.getElementById('retBandhaFillBtn');
       const fullBtn = document.getElementById('retFullFillBtn');
       const pendingWtInLot = (ws.byProd[calc.pid] && ws.byProd[calc.pid].weight) || 0;
-      const enteredWt = Number(document.getElementById('retWeightInput')?.value) || 0;
+      const rawRetWt = Number(document.getElementById('retWeightInput')?.value) || 0;
+      const enteredWt = normalizeSmartBoraWeight(rawRetWt, calc.enteredBandha, calc.enteredBandha === 0);
       const enteredSh = Number(document.getElementById('retShortageInput')?.value) || 0;
+      const retSmartEl = document.getElementById('retSmartWtPreview');
+      if (retSmartEl) {
+        if (rawRetWt > 0 && enteredWt !== rawRetWt) {
+          retSmartEl.textContent = `⚖️ ઓટો વજન: ${fmtNum(enteredWt)} kg`;
+          retSmartEl.classList.remove('hidden');
+        } else {
+          retSmartEl.classList.add('hidden');
+        }
+      }
       const afterReturnWt = Math.round((pendingWtInLot - (enteredWt + enteredSh)) * 1000) / 1000;
 
       if (box) {
@@ -5379,7 +5435,8 @@
     async function submitReturnTx(workerId) {
       const pid = document.getElementById('retProdInput').value;
       const bandha = Number(document.getElementById('retBandhaInput').value) || 0;
-      const weight = Number(document.getElementById('retWeightInput').value) || 0;
+      const rawRetWeight = Number(document.getElementById('retWeightInput').value) || 0;
+      const weight = normalizeSmartBoraWeight(rawRetWeight, bandha, bandha === 0);
       const shortageWeight = Math.max(0, Math.round((Number(document.getElementById('retShortageInput')?.value) || 0) * 1000) / 1000);
       const addWage = document.getElementById('retAddWageChk').checked;
       const paidAmount = Number(document.getElementById('retPayInput').value) || 0;
@@ -5589,7 +5646,8 @@
       if (tx.type !== 'pay') {
         const newProd = document.getElementById('editProdInput').value;
         const newBandha = Number(document.getElementById('editBandhaInput').value) || 0;
-        const newWeight = Number(document.getElementById('editWeightInput').value) || 0;
+        const rawEditWeight = Number(document.getElementById('editWeightInput').value) || 0;
+        const newWeight = normalizeSmartBoraWeight(rawEditWeight, newBandha, newBandha === 0);
         const rate = getRate(newProd);
 
         tx.product = newProd;
