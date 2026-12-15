@@ -5844,6 +5844,43 @@
       `;
     }
 
+    function recalcPurPayTotal() {
+      const cAmt = Math.max(0, Number(document.getElementById('purPayCashInp')?.value) || 0);
+      const bAmt = Math.max(0, Number(document.getElementById('purPayBankInp')?.value) || 0);
+      const sum = Math.round((cAmt + bAmt) * 100) / 100;
+      const amtInp = document.getElementById('accAmtInp');
+      if (amtInp && (cAmt > 0 || bAmt > 0)) {
+        amtInp.value = String(sum);
+      }
+      refreshPurPayPreview();
+    }
+
+    function refreshPurPayPreview() {
+      const selId = document.getElementById('purPayPartySel')?.value || '';
+      const box = document.getElementById('purPayPartyPreview');
+      if (!box) return;
+      if (!selId) {
+        box.textContent = appLang === 'en' ? 'Select a party to see payable balance' : appLang === 'hi' ? 'बाकी राशि देखने के लिए पार्टी चुनें' : 'ચૂકવવાની બાકી રકમ જોવા પાર્ટી પસંદ કરો';
+        return;
+      }
+      const pp = (db.purchaseParties || []).find(x => x.id === selId);
+      if (!pp) return;
+      const ps = getPurchasePartySummary(pp.id, pp.name);
+      const cAmt = Math.max(0, Number(document.getElementById('purPayCashInp')?.value) || 0);
+      const bAmt = Math.max(0, Number(document.getElementById('purPayBankInp')?.value) || 0);
+      const payNow = (cAmt > 0 || bAmt > 0)
+        ? Math.round((cAmt + bAmt) * 100) / 100
+        : Math.max(0, Number(document.getElementById('accAmtInp')?.value) || 0);
+      const afterDue = Math.max(0, Math.round((ps.payableDue - payNow) * 100) / 100);
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span>${appLang === 'en' ? 'Current Due:' : appLang === 'hi' ? 'अभी बाकी:' : 'હાલ ચૂકવવાના બાકી:'} <b class="text-rose-700">${fmtRs(ps.payableDue)}</b></span>
+          <span>${appLang === 'en' ? 'After Payment:' : appLang === 'hi' ? 'भुगतान बाद:' : 'પેમેન્ટ પછી બાકી:'} <b class="text-emerald-700">${fmtRs(afterDue)}</b></span>
+        </div>
+      `;
+    }
+
 
     function deleteTxConfirm(txId) {
       if (!canUserDeleteTx()) return;
@@ -10175,6 +10212,7 @@ function splitBandhaPackets(rawPackets) {
       const quickActions = [
         { kind: 'sales', label: labels.sales, cls: 'bg-emerald-600 text-white' },
         { kind: 'purchase', label: labels.purchase, cls: 'bg-blue-600 text-white' },
+        { kind: 'purchase_payment', label: appLang === 'en' ? '💳 Pur. Pay' : appLang === 'hi' ? '💳 पार्टी पेमेंट' : '💳 પાર્ટી પેમેન્ટ', cls: 'bg-sky-600 text-white' },
         { kind: 'cash', label: labels.cash, cls: 'bg-amber-500 text-slate-950' },
         { kind: 'bank', label: labels.bank, cls: 'bg-indigo-600 text-white' },
         { kind: 'expense', label: labels.expense, cls: 'bg-rose-600 text-white' },
@@ -11531,6 +11569,7 @@ function splitBandhaPackets(rawPackets) {
       const isCashOrBank = kind === 'cash' || kind === 'bank';
       const isExpOrInc = kind === 'expense' || kind === 'income';
       const isJournal = kind === 'journal';
+      const isPurPay = kind === 'purchase_payment';
       const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
         ? db.bankAccounts
         : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
@@ -11541,6 +11580,7 @@ function splitBandhaPackets(rawPackets) {
       const mTitle = {
         sales: appLang === 'en' ? '📈 Sales Entry' : appLang === 'hi' ? '📈 सेल्स एंट्री' : '📈 સેલ્સ એન્ટ્રી',
         purchase: appLang === 'en' ? '🛒 Purchase Entry' : appLang === 'hi' ? '🛒 परचेज़ एंट्री' : '🛒 પરચેઝ એન્ટ્રી',
+        purchase_payment: appLang === 'en' ? '💳 Purchase Party Payment' : appLang === 'hi' ? '💳 परचेज़ पार्टी पेमेंट' : '💳 પરચેઝ પાર્ટી પેમેન્ટ',
         cash: appLang === 'en' ? '💵 Cash Voucher' : appLang === 'hi' ? '💵 कैश वाउचर' : '💵 કેશ વાઉચર',
         bank: appLang === 'en' ? '🏦 Bank Voucher' : appLang === 'hi' ? '🏦 बैंक वाउचर' : '🏦 બેંક વાઉચર',
         expense: appLang === 'en' ? '💸 Expense Entry (Pay Out)' : appLang === 'hi' ? '💸 खर्च एंट्री (Expense)' : '💸 એક્સપેન્સ એન્ટ્રી (ખર્ચ)',
@@ -11795,8 +11835,71 @@ function splitBandhaPackets(rawPackets) {
           </select>
         ` : ''}
 
-        <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
-        <input id="accAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-2.5" />
+        ${isPurPay ? `
+          <div class="bg-sky-50/80 border border-sky-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-extrabold text-sky-950">💳 ${appLang === 'en' ? 'Select Purchase Party *' : appLang === 'hi' ? 'परचेज़ पार्टी चुनें *' : 'પરચેઝ પાર્ટી પસંદ કરો *'}</label>
+              <button type="button" onclick="openAddPurchasePartyModal(false)" class="text-[10px] font-extrabold bg-blue-600 text-white px-2.5 py-1 rounded-lg shadow-sm">
+                + ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}
+              </button>
+            </div>
+            <select id="purPayPartySel" onchange="refreshPurPayPreview()" class="w-full py-2 px-2.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold">
+              <option value="">${appLang === 'en' ? '-- Select Purchase Party --' : appLang === 'hi' ? '-- परचेज़ पार्टी चुनें --' : '-- પરચેઝ પાર્ટી પસંદ કરો --'}</option>
+              ${(Array.isArray(db.purchaseParties) ? db.purchaseParties : []).map(pp => {
+                const pps = getPurchasePartySummary(pp.id, pp.name);
+                return `<option value="${pp.id}">${escapeHtml(dispName(pp.name))} (${appLang === 'en' ? 'Pay:' : appLang === 'hi' ? 'देने:' : 'ચૂકવવાના:'} ${fmtRs(pps.payableDue)})</option>`;
+              }).join('')}
+            </select>
+            <div id="purPayPartyPreview" class="text-[11px] font-extrabold text-sky-950 bg-white/90 border border-sky-200 rounded-xl px-2.5 py-1.5">
+              ${appLang === 'en' ? 'Select a party to see payable balance' : appLang === 'hi' ? 'बाकी राशि देखने के लिए पार्टी चुनें' : 'ચૂકવવાની બાકી રકમ જોવા પાર્ટી પસંદ કરો'}
+            </div>
+          </div>
+
+          <div class="bg-amber-50/70 border border-amber-300 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="text-[11px] font-extrabold text-amber-950">💵 ${appLang === 'en' ? 'Cash Payment (Optional)' : appLang === 'hi' ? 'कैश से भुगतान (वैकल्पिक)' : 'કેશથી ચૂકવેલ રકમ (વૈકલ્પિક)'}</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-700 mb-0.5">₹ ${appLang === 'en' ? 'Cash Amt' : appLang === 'hi' ? 'कैश राशि' : 'કેશ રકમ'}</label>
+                <input id="purPayCashInp" type="number" step="0.01" min="0" inputmode="decimal" oninput="recalcPurPayTotal()" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-amber-400 bg-white text-sm font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-700 mb-0.5">${appLang === 'en' ? 'Cash From' : appLang === 'hi' ? 'किसके कैश से' : 'કોની કેશમાંથી'}</label>
+                <select id="purPayCashHolderSel" class="w-full py-2 px-2 rounded-xl border border-amber-300 bg-white text-xs font-extrabold">
+                  ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="text-[11px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? 'Bank Payment (Optional)' : appLang === 'hi' ? 'बैंक से भुगतान (वैकल्पिक)' : 'બેંકથી ચૂકવેલ રકમ (વૈકલ્પિક)'}</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-700 mb-0.5">₹ ${appLang === 'en' ? 'Bank Amt' : appLang === 'hi' ? 'बैंक राशि' : 'બેંક રકમ'}</label>
+                <input id="purPayBankInp" type="number" step="0.01" min="0" inputmode="decimal" oninput="recalcPurPayTotal()" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-indigo-400 bg-white text-sm font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-700 mb-0.5">${appLang === 'en' ? 'Bank Account' : appLang === 'hi' ? 'बैंक खाता' : 'બેંક ખાતું'}</label>
+                <select id="purPayBankSel" class="w-full py-2 px-2 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+                  ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-700 mb-0.5">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+              <select id="purPayModeSel" class="w-full py-2 px-2 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+                ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}">${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="${isPurPay ? 'bg-slate-50 border border-slate-200 rounded-2xl p-2.5 mb-2.5' : ''}">
+        <label class="block text-xs font-bold text-slate-700 mb-1">${isPurPay ? (appLang === 'en' ? 'Total Paid Amount (₹) *' : appLang === 'hi' ? 'कुल भुगतान राशि (₹) *' : 'કુલ ચૂકવેલ રકમ (₹) *') : '₹ *'}</label>
+        <input id="accAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" ${isPurPay ? 'oninput="refreshPurPayPreview()"' : ''} class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold ${isPurPay ? '' : 'mb-2.5'}" />
+        ${isPurPay ? '</div>' : ''}
 
         <div class="grid grid-cols-2 gap-2 mb-2.5">
           <div>
@@ -11817,8 +11920,97 @@ function splitBandhaPackets(rawPackets) {
       `);
     }
 
-    async function submitAccountEntry(kind) {
+        async function submitAccountEntry(kind) {
       if (!canUserAccessAccounts()) return;
+      if (kind === 'purchase_payment') {
+        const purPartyId = document.getElementById('purPayPartySel')?.value || '';
+        const pp = (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(x => x.id === purPartyId);
+        if (!pp) return showToast(appLang === 'en' ? 'Select a purchase party' : appLang === 'hi' ? 'परचेज़ पार्टी चुनें' : 'પરચેઝ પાર્ટી પસંદ કરો');
+
+        const cashPaid = Math.max(0, Number(document.getElementById('purPayCashInp')?.value) || 0);
+        const bankPaid = Math.max(0, Number(document.getElementById('purPayBankInp')?.value) || 0);
+        let totalPaid = Number(document.getElementById('accAmtInp')?.value) || 0;
+        if (cashPaid > 0 || bankPaid > 0) {
+          totalPaid = Math.round((cashPaid + bankPaid) * 100) / 100;
+        }
+        if (totalPaid <= 0) return showToast('!');
+
+        const cashHolderId = document.getElementById('purPayCashHolderSel')?.value || 'admin';
+        const bankId = document.getElementById('purPayBankSel')?.value || ((Array.isArray(db.bankAccounts) && db.bankAccounts[0]) ? db.bankAccounts[0].id : 'bnk_company');
+        const transferMode = document.getElementById('purPayModeSel')?.value || 'gpay';
+        const date = document.getElementById('accDateInp')?.value || getTodayISO();
+        const time = document.getElementById('accTimeInp')?.value || getNowTime24();
+        const note = (document.getElementById('accNoteInp')?.value || '').trim();
+        const nowTs = Date.now();
+        const byName = (session && session.name) || '👑 એડમિન';
+
+        if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+
+        if (cashPaid > 0) {
+          db.accounts.entries.push({
+            id: 'acc_' + nowTs + '_pp_c_' + Math.random().toString(36).slice(2, 5),
+            kind: 'cash',
+            dir: 'out',
+            holderId: cashHolderId,
+            partyId: pp.id,
+            purchasePartyId: pp.id,
+            partyType: 'purchase',
+            partyName: pp.name,
+            amount: cashPaid,
+            date,
+            time,
+            note: note || (`${appLang === 'en' ? 'Cash Paid' : appLang === 'hi' ? 'कैश भुगतान' : 'કેશ પેમેન્ટ'} • ${getHolderDisplayName(cashHolderId)}`),
+            createdAt: nowTs,
+            createdBy: byName
+          });
+        }
+
+        if (bankPaid > 0) {
+          db.accounts.entries.push({
+            id: 'acc_' + nowTs + '_pp_b_' + Math.random().toString(36).slice(2, 5),
+            kind: 'bank',
+            dir: 'out',
+            bankId: bankId,
+            transferMode: transferMode,
+            partyId: pp.id,
+            purchasePartyId: pp.id,
+            partyType: 'purchase',
+            partyName: pp.name,
+            amount: bankPaid,
+            date,
+            time,
+            note: note || (`${appLang === 'en' ? 'Bank Paid' : appLang === 'hi' ? 'बैंक भुगतान' : 'બેંક પેમેન્ટ'} • ${getBankAccountName(bankId)}`),
+            createdAt: nowTs + 1,
+            createdBy: byName
+          });
+        }
+
+        if (cashPaid <= 0 && bankPaid <= 0 && totalPaid > 0) {
+          db.accounts.entries.push({
+            id: 'acc_' + nowTs + '_pp_c_' + Math.random().toString(36).slice(2, 5),
+            kind: 'cash',
+            dir: 'out',
+            holderId: cashHolderId,
+            partyId: pp.id,
+            purchasePartyId: pp.id,
+            partyType: 'purchase',
+            partyName: pp.name,
+            amount: totalPaid,
+            date,
+            time,
+            note: note || (`${appLang === 'en' ? 'Cash Paid' : appLang === 'hi' ? 'कैश भुगतान' : 'કેશ પેમેન્ટ'} • ${getHolderDisplayName(cashHolderId)}`),
+            createdAt: nowTs,
+            createdBy: byName
+          });
+        }
+
+        closeModal();
+        await cloudAutoPush();
+        renderCurrentView();
+        showToast(`✅ ${dispName(pp.name)} -${fmtRs(totalPaid)}`);
+        return;
+      }
+
       const product = document.getElementById('accProdSel')?.value || 'green';
       const bandha = Number(document.getElementById('accBandhaInp')?.value) || 0;
       const saleRate = kind === 'sales' ? (Number(document.getElementById('accSaleRateInp')?.value) || 0) : 0;
