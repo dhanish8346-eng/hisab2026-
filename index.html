@@ -5767,6 +5767,60 @@
       refreshPurchasePartyPreview();
     }
 
+    function onPurchaseItemSelectChange() {
+      const selId = document.getElementById('accPurchaseItemSel')?.value || '';
+      const it = getPurchaseItemsList().find(x => x.id === selId);
+      const unitRaw = String((it && it.unit) || '').trim();
+      const unitDisp = unitRaw ? dispName(unitRaw) : (appLang === 'en' ? 'kg' : appLang === 'hi' ? 'kg' : 'કેજી');
+
+      const qtyLbl = document.getElementById('purItemQtyLbl');
+      const rateLbl = document.getElementById('purItemRateLbl');
+      const rateInp = document.getElementById('accPurItemRateInp');
+
+      if (qtyLbl) {
+        qtyLbl.textContent = appLang === 'en'
+          ? `Qty (${unitDisp}) *`
+          : appLang === 'hi'
+            ? `मात्रा (${unitDisp}) *`
+            : `${unitDisp} (${unitRaw || 'kg'}) *`;
+      }
+      if (rateLbl) {
+        rateLbl.textContent = appLang === 'en'
+          ? `Rate / ${unitDisp} (₹) *`
+          : appLang === 'hi'
+            ? `रेट / ${unitDisp} (₹) *`
+            : `રેટ / ${unitDisp} (₹) *`;
+      }
+      if (rateInp && it && (Number(it.lastRate) || 0) > 0 && !(Number(rateInp.value) > 0)) {
+        rateInp.value = Number(it.lastRate);
+      }
+      recalcPurchaseItemAmount();
+    }
+
+    function recalcPurchaseItemAmount() {
+      const selId = document.getElementById('accPurchaseItemSel')?.value || '';
+      const it = getPurchaseItemsList().find(x => x.id === selId);
+      const unitDisp = (it && it.unit) ? dispName(it.unit) : (appLang === 'en' ? 'kg' : appLang === 'hi' ? 'kg' : 'કેજી');
+      const qty = Math.max(0, Number(document.getElementById('accPurItemQtyInp')?.value) || 0);
+      const rate = Math.max(0, Number(document.getElementById('accPurItemRateInp')?.value) || 0);
+      const total = Math.round(qty * rate * 100) / 100;
+
+      const fTxt = document.getElementById('accPurItemFormulaTxt');
+      const tTxt = document.getElementById('accPurItemTotalTxt');
+      const amtInp = document.getElementById('accAmtInp');
+      const wInp = document.getElementById('accWeightInp');
+
+      if (fTxt) fTxt.textContent = `${fmtNum(qty)} ${unitDisp} × ${fmtRs(rate)}`;
+      if (tTxt) tTxt.textContent = `= ${fmtRs(total)}`;
+      if (wInp && /kg|કેજી|किलो/i.test(unitDisp || 'kg')) {
+        wInp.value = qty > 0 ? String(qty) : '0';
+      }
+      if (amtInp && total > 0) {
+        amtInp.value = String(total);
+      }
+      refreshPurchasePartyPreview();
+    }
+
     function refreshPurchasePartyPreview() {
       const selId = document.getElementById('accPurchasePartySel')?.value || '';
       const box = document.getElementById('accPurchasePartyPreview');
@@ -11323,33 +11377,44 @@ function splitBandhaPackets(rawPackets) {
             </div>
           </div>
 
-          <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-1.5">
+          <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
             <div class="flex items-center justify-between gap-2">
               <label class="text-xs font-extrabold text-indigo-950">📦 ${appLang === 'en' ? 'Raw Material / Item List' : appLang === 'hi' ? 'रॉ मटेरियल / आइटम लिस्ट' : 'રો મટીરીયલ / આઈટમ લિસ્ટ'}</label>
               <button type="button" onclick="openPurchaseItemListModal(true)" class="text-[10px] font-extrabold bg-indigo-600 text-white px-2.5 py-1 rounded-lg shadow-sm">
                 + ${appLang === 'en' ? 'Add Item' : appLang === 'hi' ? 'एड आइटम' : 'એડ આઈટમ'}
               </button>
             </div>
-            <select id="accPurchaseItemSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
-              <option value="">${appLang === 'en' ? '-- Select Item from List --' : appLang === 'hi' ? '-- लिस्ट से आइटम चुनें --' : '-- લિસ્ટમાંથી આઈટમ પસંદ કરો --'}</option>
+            <select id="accPurchaseItemSel" onchange="onPurchaseItemSelectChange()" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+              <option value="">${appLang === 'en' ? '-- Select Raw Material --' : appLang === 'hi' ? '-- रॉ मटेरियल चुनें --' : '-- રો મટીરીયલ પસંદ કરો --'}</option>
               ${getPurchaseItemsList().map(it => `<option value="${it.id}">${escapeHtml(dispName(it.name))}${it.unit ? ' (' + escapeHtml(it.unit) + ')' : ''}</option>`).join('')}
             </select>
+
+            <div class="grid grid-cols-2 gap-2 pt-0.5">
+              <div>
+                <label id="purItemQtyLbl" class="block text-[11px] font-extrabold text-indigo-950 mb-1">
+                  ${appLang === 'en' ? 'Qty (kg) *' : appLang === 'hi' ? 'मात्रा (kg) *' : 'કેજી (kg) *'}
+                </label>
+                <input id="accPurItemQtyInp" type="number" step="0.001" min="0" inputmode="decimal" oninput="recalcPurchaseItemAmount()" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-sm font-extrabold" />
+              </div>
+              <div>
+                <label id="purItemRateLbl" class="block text-[11px] font-extrabold text-indigo-950 mb-1">
+                  ${appLang === 'en' ? 'Rate / kg (₹) *' : appLang === 'hi' ? 'रेट / kg (₹) *' : 'રેટ / કેજી (₹) *'}
+                </label>
+                <input id="accPurItemRateInp" type="number" step="0.01" min="0" inputmode="decimal" oninput="recalcPurchaseItemAmount()" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-sm font-extrabold" />
+              </div>
+            </div>
+            <div id="accPurItemCalcBox" class="text-[11px] font-extrabold text-indigo-950 bg-white/90 border border-indigo-200 rounded-xl px-2.5 py-1.5 flex items-center justify-between">
+              <span id="accPurItemFormulaTxt">0 kg × ₹0</span>
+              <span id="accPurItemTotalTxt" class="text-emerald-700">= ₹0</span>
+            </div>
           </div>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
-          <select id="accProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
-            ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
-          </select>
-          <div class="grid grid-cols-2 gap-2 mb-2.5">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')}</label>
-              <input id="accBandhaInp" type="number" inputmode="numeric" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">${t('weightKgLbl')}</label>
-              <input id="accWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
-            </div>
-          </div>
+          <input id="accProdSel" type="hidden" value="${escapeHtml(db.activeProduct || 'green')}" />
+          <input id="accBandhaInp" type="hidden" value="0" />
+          <input id="accWeightInp" type="hidden" value="0" />
+
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
           <select id="accPayModeSel" onchange="refreshPurchasePartyPreview()" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
             <option value="credit" selected>${appLang === 'en' ? 'Credit / Due (Adds to Payable)' : appLang === 'hi' ? 'उधार / बाकी (देने में जुड़ेगा)' : 'ઉધાર / બાકી (ચૂકવવાના બાકીમાં ઉમેરાશે)'}</option>
@@ -11413,12 +11478,20 @@ function splitBandhaPackets(rawPackets) {
       const saleRate = kind === 'sales' ? (Number(document.getElementById('accSaleRateInp')?.value) || 0) : 0;
       const freePerBandha = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreePerBInp')?.value) || 0)) : 0;
       const freePackets = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreeTotInp')?.value) || (bandha * freePerBandha))) : 0;
+      const purQty = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurItemQtyInp')?.value) || 0)) : 0;
+      const purRate = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurItemRateInp')?.value) || 0)) : 0;
       let amount = Number(document.getElementById('accAmtInp')?.value) || 0;
+      if (kind === 'purchase' && amount <= 0 && purQty > 0 && purRate > 0) {
+        amount = Math.round(purQty * purRate * 100) / 100;
+      }
       if (kind === 'sales' && amount <= 0 && bandha > 0 && saleRate > 0) {
         amount = Math.round(bandha * saleRate * 100) / 100;
       }
       if (amount <= 0) return showToast('!');
 
+      if (kind === 'purchase' && matchedPurItem && purRate > 0) {
+        matchedPurItem.lastRate = purRate;
+      }
       if (kind === 'sales' && saleRate > 0) {
         if (!db.salesRates || typeof db.salesRates !== 'object') db.salesRates = {};
         db.salesRates[product] = saleRate;
@@ -11518,6 +11591,9 @@ function splitBandhaPackets(rawPackets) {
         purchasePartyId: kind === 'purchase' && matchedPurParty ? matchedPurParty.id : '',
         purchaseItemId: kind === 'purchase' && matchedPurItem ? matchedPurItem.id : '',
         purchaseItemName: kind === 'purchase' && matchedPurItem ? matchedPurItem.name : '',
+        purchaseItemUnit: kind === 'purchase' && matchedPurItem ? (matchedPurItem.unit || '') : '',
+        purchaseQty: kind === 'purchase' ? purQty : 0,
+        purchaseRate: kind === 'purchase' ? purRate : 0,
         partyType: kind === 'purchase' ? 'purchase' : (kind === 'sales' ? 'sales' : ''),
         routeId: (!isExpOrInc && matchedParty && matchedParty.routeId) ? matchedParty.routeId : '',
         partyName: isExpOrInc ? headLabel : (computedParty || (kind === 'journal' ? `${debitHead} / ${creditHead}` : '')),
