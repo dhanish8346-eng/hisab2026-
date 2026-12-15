@@ -1920,7 +1920,7 @@
       if (!session) return false;
       if (session.role === 'admin') return true;
       const stf = getCurrentStaffRecord();
-      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true));
+      return !!(stf && stf.status === 'approved' && (stf.canFullAccount === true || stf.canAccount === true || stf.canPartnerReadOnly === true));
     }
 
     function canUserAccessSalesOnly() {
@@ -1928,12 +1928,12 @@
       if (session.role === 'admin') return false;
       const stf = getCurrentStaffRecord();
       if (!stf || stf.status !== 'approved') return false;
-      if (stf.canFullAccount === true || stf.canAccount === true) return false;
+      if (stf.canFullAccount === true || stf.canAccount === true || stf.canPartnerReadOnly === true) return false;
       return stf.canSalesOnly === true;
     }
 
     function canUserAccessAccounts() {
-      return canUserAccessFullAccount() || canUserAccessSalesOnly() || canUserReadOnlyAccounts();
+      return canUserAccessFullAccount() || canUserAccessSalesOnly();
     }
 
     const ADMIN_POCKET_ID = 'admin_self';
@@ -4603,19 +4603,6 @@
                       : (appLang === 'en' ? '👁️ Partner (View Cash/Bank, No Edit): OFF' : appLang === 'hi' ? '👁️ पार्टनर (कैश/बैंक देखें, एडिट नहीं): बंद' : '👁️ પાર્ટનર (કેશ/બેંક જુએ, લખે/એડિટ ન કરે): બંધ')
                     }
                   </button>
-                  ${(Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? `
-                    <div class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2">
-                      <div class="text-[10px] font-extrabold text-indigo-950 mb-1">📲 🏦 ${appLang === 'en' ? 'Default QR / Bank for Staff (Auto-Selected):' : appLang === 'hi' ? 'स्टाफ के लिए डिफ़ॉल्ट QR / बैंक (ऑटो):' : 'કારીગર માટે બાય ડિફોલ્ટ QR / બેંક ખાતું (ઓટો):'}</div>
-                      <select onchange="setStaffDefaultBank('${u.id}', this.value)"
-                        class="w-full py-1.5 px-2.5 rounded-lg border border-indigo-300 bg-white text-xs font-extrabold text-slate-900">
-                        ${db.bankAccounts.map(b => `
-                          <option value="${b.id}" ${getStaffDefaultBankId(u) === b.id ? 'selected' : ''}>
-                            🏦 ${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})
-                          </option>
-                        `).join('')}
-                      </select>
-                    </div>
-                  ` : ''}
                   ${(db.salesRoutes && db.salesRoutes.length > 0) ? `
                     <div class="bg-slate-50 border border-slate-200 rounded-xl p-2">
                       <div class="text-[10px] font-extrabold text-slate-600 mb-1">${appLang === 'en' ? '🛣️ Assigned Route(s):' : appLang === 'hi' ? '🛣️ असाइन रूट:' : '🛣️ ફાળવેલ રૂટ:'}</div>
@@ -5660,25 +5647,6 @@
       return b ? dispName(b.name) : (list[0] ? dispName(list[0].name) : 'Bank');
     }
 
-    function getStaffDefaultBankId(staffRec) {
-      const banks = Array.isArray(db.bankAccounts) ? db.bankAccounts : [];
-      if (!banks.length) return 'bnk_company';
-      if (staffRec && staffRec.defaultBankId && banks.some(b => b.id === staffRec.defaultBankId)) {
-        return staffRec.defaultBankId;
-      }
-      return banks[0].id;
-    }
-
-    async function setStaffDefaultBank(staffId, bankId) {
-      if (!session || session.role !== 'admin') return;
-      const u = db.staffUsers.find(x => x.id === staffId);
-      if (!u) return;
-      u.defaultBankId = bankId || '';
-      await cloudAutoPush();
-      renderCurrentView();
-      showToast('🏦 ✅');
-    }
-
     function getStaffSalesPocketSummary(staffId) {
       const stf = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
       const stfName = (stf && stf.name) || '';
@@ -5923,6 +5891,11 @@
       if (!u) return;
       const nextVal = !(u.canPartnerReadOnly === true);
       u.canPartnerReadOnly = nextVal;
+      if (nextVal) {
+        u.canSalesOnly = false;
+        u.canFullAccount = false;
+        u.canAccount = false;
+      }
       await cloudAutoPush();
       renderCurrentView();
       showToast(nextVal ? '👁️ ✅' : '🔒 ❌');
@@ -6813,25 +6786,20 @@
               </div>
             </div>
 
-            ${(() => {
-              const defBId = getStaffDefaultBankId(getCurrentStaffRecord());
-              const defBName = getBankAccountName(defBId);
-              return `
-                <input type="hidden" id="psaleStaffBankAccSel" value="${defBId}" />
-                <div class="grid grid-cols-2 gap-2 items-center">
-                  <div class="bg-indigo-50 border border-indigo-300 rounded-xl px-2.5 py-1.5">
-                    <div class="text-[9px] font-extrabold text-indigo-700">🔒 🏦 ${appLang === 'en' ? 'Default Bank / QR' : appLang === 'hi' ? 'डिफ़ॉल्ट बैंक / QR' : 'ડિફોલ્ટ બેંક / QR'}</div>
-                    <div class="text-[11px] font-extrabold text-indigo-950 truncate">${escapeHtml(defBName)}</div>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">📲 ${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
-                    <select id="psaleStaffTransferModeSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
-                      ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${m.id === 'gpay' ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
-                    </select>
-                  </div>
-                </div>
-              `;
-            })()}
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">🏦 ${appLang === 'en' ? 'Scanner Bank Account' : appLang === 'hi' ? 'स्कैनर बैंक खाता' : 'સ્કેનર બેંક ખાતું'}</label>
+                <select id="psaleStaffBankAccSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                  ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+                <select id="psaleStaffTransferModeSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                  ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${m.id === 'gpay' ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
 
             <p class="text-[10px] font-semibold text-amber-950 leading-snug">
               ${appLang === 'en'
@@ -7095,7 +7063,7 @@
           </div>
 
           <div class="mb-2.5">
-            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today\'s Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
+            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Collection Date (For Today's Cash Tally)' : appLang === 'hi' ? 'जमा तारीख (आज के कैश हिसाब के लिए)' : 'જમા તારીખ (આજની કેશ/હિસાબ મેચ કરવા)'}</label>
             <input id="pcolStaffDateInp" type="date" value="${defaultColDate}" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
           </div>
 
@@ -7112,25 +7080,20 @@
                   class="w-full py-2 px-2.5 rounded-xl border border-indigo-400 bg-white text-sm font-extrabold" />
               </div>
             </div>
-            ${(() => {
-              const defBId = getStaffDefaultBankId(getCurrentStaffRecord());
-              const defBName = getBankAccountName(defBId);
-              return `
-                <input type="hidden" id="pcolStaffBankAccSel" value="${defBId}" />
-                <div class="grid grid-cols-2 gap-2 items-center">
-                  <div class="bg-indigo-50 border border-indigo-300 rounded-xl px-2.5 py-1.5">
-                    <div class="text-[9px] font-extrabold text-indigo-700">🔒 🏦 ${appLang === 'en' ? 'Default Bank / QR' : appLang === 'hi' ? 'डिफ़ॉल्ट बैंक / QR' : 'ડિફોલ્ટ બેંક / QR'}</div>
-                    <div class="text-[11px] font-extrabold text-indigo-950 truncate">${escapeHtml(defBName)}</div>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">📲 ${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
-                    <select id="pcolStaffTransferModeSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
-                      ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${m.id === 'gpay' ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
-                    </select>
-                  </div>
-                </div>
-              `;
-            })()}
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">🏦 ${appLang === 'en' ? 'Bank Account' : appLang === 'hi' ? 'बैंक खाता' : 'બેંક ખાતું'}</label>
+                <select id="pcolStaffBankAccSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                  ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-indigo-950 mb-0.5">📲 ${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
+                <select id="pcolStaffTransferModeSel" class="w-full py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+                  ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}" ${m.id === 'gpay' ? 'selected' : ''}>${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
           </div>
 
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
