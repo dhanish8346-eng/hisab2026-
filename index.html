@@ -10063,6 +10063,43 @@ function splitBandhaPackets(rawPackets) {
                 🔐 - ${appLang === 'en' ? 'Less' : appLang === 'hi' ? 'घटाएं' : 'લેસ'}
               </button>
             </div>
+
+            ${(Array.isArray(db.purchaseParties) && db.purchaseParties.length > 0) ? (() => {
+              const purSummaries = db.purchaseParties.map(pp => ({
+                party: pp,
+                sum: getPurchasePartySummary(pp.id, pp.name)
+              }));
+              const totPayable = Math.round(purSummaries.reduce((acc, x) => acc + (Number(x.sum.payableDue) || 0), 0) * 100) / 100;
+              const totReceivable = Math.round(purSummaries.reduce((acc, x) => acc + (Number(x.sum.receivableDue) || 0), 0) * 100) / 100;
+              return `
+                <div class="mt-2.5 bg-white/10 border border-blue-300/35 rounded-2xl p-2.5 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <div class="text-[11px] font-extrabold text-sky-200">🛒 ${appLang === 'en' ? 'Purchase Parties & Total Payable' : appLang === 'hi' ? 'परचेज़ पार्टियां और कुल देने बाकी' : 'પરચેઝ પાર્ટીઓ & કુલ ચૂકવવાના બાકી'}</div>
+                      <div class="text-[10px] font-bold text-amber-300 mt-0.5">
+                        ${appLang === 'en' ? 'Total To Pay:' : appLang === 'hi' ? 'कुल देने बाकी:' : 'કુલ ચૂકવવાના બાકી:'} <b>${fmtRs(totPayable)}</b>${totReceivable > 0 ? ` • ${appLang === 'en' ? 'To Receive:' : appLang === 'hi' ? 'लेने बाकी:' : 'લેવાના બાકી:'} <b class="text-emerald-300">${fmtRs(totReceivable)}</b>` : ''}
+                      </div>
+                    </div>
+                    <button type="button" onclick="openAddPurchasePartyModal(false)" class="text-[10px] font-extrabold bg-blue-500/30 hover:bg-blue-500/40 text-white px-2.5 py-1 rounded-lg border border-blue-300/40 shrink-0">
+                      + ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}
+                    </button>
+                  </div>
+                  <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                    ${purSummaries.map(({ party: pp, sum: pps }) => `
+                      <div onclick="openAddPurchasePartyModal(false)" class="shrink-0 bg-slate-900/75 hover:bg-slate-900 border border-white/15 rounded-xl px-2.5 py-1.5 text-[11px] cursor-pointer">
+                        <div class="font-extrabold text-white truncate">🛒 ${escapeHtml(dispName(pp.name))}</div>
+                        <div class="text-[10px] font-bold ${pps.receivableDue > 0 ? 'text-emerald-300' : 'text-rose-300'}">
+                          ${pps.receivableDue > 0
+                            ? (appLang === 'en' ? 'Rec:' : appLang === 'hi' ? 'लेने:' : 'લેવાના:') + ' ' + fmtRs(pps.receivableDue)
+                            : (appLang === 'en' ? 'Pay:' : appLang === 'hi' ? 'देने:' : 'ચૂકવવાના:') + ' ' + fmtRs(pps.payableDue)
+                          }
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            })() : ''}
           ` : `
             <div class="bg-white/10 border border-white/15 rounded-2xl px-3 py-2 text-[11px] font-bold text-amber-200">
               🔒 ${appLang === 'en' ? 'Read-Only Mode: You can view all Cash, Bank, Sales, Purchase & Stock records, but cannot add, edit, or delete here.' : appLang === 'hi' ? 'रीड-ओनली: आप पूरा कैश, बैंक, सेल्स, परचेज़ और स्टॉक देख सकते हैं, पर यहाँ लिख/बदल/हटा नहीं सकते।' : 'જોવાનું જ (Read-Only): તમે બધી કેશ, બેંક, સેલ્સ, પરચેઝ અને સ્ટોકની વિગત જોઈ શકો છો, પણ અહીં નવું લખી, એડિટ કે ડીલીટ નહીં કરી શકો.'}
