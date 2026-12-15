@@ -3032,7 +3032,13 @@
         <div class="bg-white rounded-2xl p-3 shadow-sm border border-blue-200">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-extrabold text-slate-800">${t('todayActiveProd')}</span>
-            <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full ${activeP.badgeBg}">${activeP.short} (₹${getRate(activeP.id)})</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openManufacturingModal()"
+                class="text-[10px] font-extrabold bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-0.5 rounded-full shadow-sm">
+                🏭 ${appLang === 'en' ? 'Manufacturing' : appLang === 'hi' ? 'मैन्युफैक्चरिंग' : 'મેન્યુફેક્ચરિંગ'}
+              </button>
+              <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full ${activeP.badgeBg}">${activeP.short} (₹${getRate(activeP.id)})</span>
+            </div>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
             ${PRODUCTS.map(p => {
@@ -5556,11 +5562,40 @@ function openReadyStockRatesModal() {
       const rate = getRate(pid);
       const wageAmount = Math.round(bandha * rate * 100) / 100;
 
+      const mfgNowTs = Date.now();
+      const bomListForProd = getManufacturingBomForProduct(pid);
+      const bomConsumedMap = {};
+      if (bandha > 0 && Array.isArray(bomListForProd) && bomListForProd.length > 0) {
+        bomListForProd.forEach(row => {
+          const perB = Math.max(0, Number(row.qtyPerBandha) || 0);
+          const itemId = row.itemId;
+          if (!itemId || perB <= 0) return;
+          const unitMode = row.unitMode || 'item_unit';
+          const pItem = getPurchaseItemsList().find(x => x.id === itemId);
+          let deductInItemUnit = 0;
+          if (unitMode === 'gram') {
+            // 1000 grams = 1 kg; if item unit is kg/કેજી, convert grams -> kg; if item unit is gram/gm, keep grams
+            const uLow = String((pItem && pItem.unit) || '').trim().toLowerCase();
+            if (/gram|gm|ગ્રામ|ग्राम/.test(uLow)) {
+              deductInItemUnit = Math.round(perB * bandha * 1000) / 1000;
+            } else {
+              deductInItemUnit = Math.round(((perB * bandha) / 1000) * 1000) / 1000;
+            }
+          } else {
+            deductInItemUnit = Math.round(perB * bandha * 1000) / 1000;
+          }
+          if (deductInItemUnit > 0) {
+            bomConsumedMap[itemId] = Math.round(((bomConsumedMap[itemId] || 0) + deductInItemUnit) * 1000) / 1000;
+          }
+        });
+      }
+
       db.transactions.push({
-        id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        id: 'tx_' + mfgNowTs + '_' + Math.random().toString(36).slice(2, 6),
         workerId: workerId, type: 'give', product: pid, bandha: bandha, weight: weight, rate: rate, wageAmount: wageAmount, paidAmount: 0,
         date: date, time: time, note: bandha === 0 && !note ? 'એક્સ્ટ્રા વજન' : note,
-        createdAt: Date.now(), createdBy: (session && session.name) || '👑 એડમિન'
+        createdAt: mfgNowTs, createdBy: (session && session.name) || '👑 એડમિન',
+        mfgBomConsumed: Object.keys(bomConsumedMap).length > 0 ? bomConsumedMap : null
       });
 
       closeModal();
@@ -7951,7 +7986,188 @@ function openReadyStockRatesModal() {
       return Array.isArray(db.purchaseItems) ? db.purchaseItems : [];
     }
 
+    function ensureManufacturingConfig() {
+      if (!db.manufacturing || typeof db.manufacturing !== 'object') {
+        db.manufacturing = {
+          enabledFromTs: 0,
+          bomByProduct: {
+            green: [],
+            red: [],
+            redeagle: [],
+            blue: []
+          }
+        };
+      }
+      if (!db.manufacturing.bomByProduct || typeof db.manufacturing.bomByProduct !== 'object') {
+        db.manufacturing.bomByProduct = { green: [], red: [], redeagle: [], blue: [] };
+      }
+      PRODUCTS.forEach(p => {
+        if (!Array.isArray(db.manufacturing.bomByProduct[p.id])) {
+          db.manufacturing.bomByProduct[p.id] = [];
+        }
+      });
+      return db.manufacturing;
+    }
+
+    function getManufacturingBomForProduct(pid) {
+      const mfg = ensureManufacturingConfig();
+      const key = mfg.bomByProduct[pid] ? pid : 'green';
+      return mfg.bomByProduct[key] || [];
+    }
+
+    let mfgSelectedProd = 'green';
+
+    function openManufacturingModal(pid) {
+      if (!session || session.role !== 'admin') {
+        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
+      }
+      const mfg = ensureManufacturingConfig();
+      if (pid && PRODUCTS.some(p => p.id === pid)) {
+        mfgSelectedProd = pid;
+      }
+      const curProd = getProduct(mfgSelectedProd);
+      const curBom = getManufacturingBomForProduct(mfgSelectedProd);
+      const purItems = getPurchaseItemsList();
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-purple-900">🏭 ${appLang === 'en' ? 'Manufacturing Setup (1 Bandha BOM)' : appLang === 'hi' ? 'मैन्युफैक्चरिंग सेटअप (1 बांधा BOM)' : 'મેન્યુફેક્ચરિંગ સેટઅપ (૧ બાંધાનો હિસાબ)'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Set once — applies automatically to new goods given to ladies' : appLang === 'hi' ? 'एक बार सेट करें — आगे लेडीज़ को दिए जाने वाले नए माल पर लागू होगा' : 'એકવાર સેટ કરો — હવે પછી લેડીઝને અપાતા નવા માલમાંથી ઓટો માઇનસ થશે'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 mb-3">
+          ${PRODUCTS.map(p => {
+            const cnt = getManufacturingBomForProduct(p.id).length;
+            const active = p.id === mfgSelectedProd;
+            return `
+              <button type="button" onclick="openManufacturingModal('${p.id}')"
+                class="py-2 px-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-between transition ${active ? p.pillActive : p.pillIdle}">
+                <span class="truncate">${p.short}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-black/15">${cnt} ${appLang === 'en' ? 'items' : appLang === 'hi' ? 'आइटम' : 'આઈટમ'}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="bg-purple-50/80 border border-purple-200 rounded-2xl p-2.5 mb-3 space-y-2">
+          <div class="text-xs font-extrabold text-purple-950">
+            ${curProd.short} — ${appLang === 'en' ? 'Add Raw Material Per 1 Bandha:' : appLang === 'hi' ? '1 बांधा में जाने वाला रॉ मटेरियल जोड़ें:' : '૧ બાંધામાં જતી રો-મટીરીયલ આઈટમ ઉમેરો:'}
+          </div>
+
+          ${purItems.length === 0 ? `
+            <div class="text-xs text-rose-700 font-bold bg-white border border-rose-200 rounded-xl p-2.5">
+              ${appLang === 'en' ? 'No raw material items saved yet. Add items in Accounts -> Purchase Item List first.' : appLang === 'hi' ? 'कोई रॉ मटेरियल आइटम नहीं है। पहले अकाउंट में आइटम जोड़ें।' : 'કોઈ રો-મટીરીયલ આઈટમ નથી. પહેલા એકાઉન્ટમાંથી રો-મટીરીયલ આઈટમ બનાવો.'}
+            </div>
+          ` : `
+            <select id="mfgItemSel" onchange="onMfgItemSelectChange()" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+              ${purItems.map(it => `<option value="${it.id}">${escapeHtml(dispName(it.name))} (${escapeHtml(it.unit || 'kg')})</option>`).join('')}
+            </select>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label id="mfgQtyLbl" class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Qty per 1 Bandha *' : appLang === 'hi' ? '1 बांधा की मात्रा *' : '૧ બાંધામાં જથ્થો *'}</label>
+                <input id="mfgQtyInp" type="number" step="0.001" min="0" inputmode="decimal" placeholder="250 / 0.250"
+                  class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Unit Type' : appLang === 'hi' ? 'यूनिट प्रकार' : 'યુનિટ પ્રકાર'}</label>
+                <select id="mfgUnitModeSel" class="w-full py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+                  <option value="item_unit">${appLang === 'en' ? 'Item Unit (e.g. Kg)' : appLang === 'hi' ? 'आइटम यूनिट (जैसे Kg)' : 'આઈટમ યુનિટ (દા.ત. Kg)'}</option>
+                  <option value="gram">${appLang === 'en' ? 'Grams (g -> auto kg)' : appLang === 'hi' ? 'ग्राम (g -> अपने आप kg)' : 'ગ્રામ (g -> ઓટો kg)'}</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="button" onclick="addMfgBomRow('${mfgSelectedProd}')"
+              class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow">
+              + ${appLang === 'en' ? 'Add to 1 Bandha' : appLang === 'hi' ? '1 बांधा में जोड़ें' : '૧ બાંધામાં ઉમેરો'}
+            </button>
+          `}
+        </div>
+
+        <div class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5 text-xs">
+          <div class="text-[11px] font-extrabold text-slate-700">
+            📋 ${curProd.short} ${appLang === 'en' ? 'Configured Items (Per 1 Bandha):' : appLang === 'hi' ? 'सेट की गई आइटम (1 बांधा):' : 'સેટ કરેલ આઈટમો (૧ બાંધા મુજબ):'}
+          </div>
+          ${curBom.length === 0 ? `
+            <div class="text-[11px] text-slate-400 text-center py-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">—</div>
+          ` : curBom.map((row, idx) => {
+            const it = purItems.find(x => x.id === row.itemId);
+            const uStr = row.unitMode === 'gram' ? 'g' : (it && it.unit ? it.unit : 'kg');
+            return `
+              <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                <div class="min-w-0">
+                  <div class="font-extrabold text-slate-900 truncate">📦 ${it ? escapeHtml(dispName(it.name)) : escapeHtml(row.itemId)}</div>
+                  <div class="text-[10px] font-bold text-purple-800">${fmtNum(row.qtyPerBandha)} ${escapeHtml(uStr)} / 1 ${t('bandho')}</div>
+                </div>
+                <button type="button" onclick="removeMfgBomRow('${mfgSelectedProd}', ${idx})"
+                  class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
+                  🗑️
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[10px] font-bold text-slate-500">
+          <span>${mfg.enabledFromTs > 0
+            ? (appLang === 'en' ? 'Active from:' : appLang === 'hi' ? 'लागू तिथि:' : 'લાગુ તારીખ:') + ' ' + formatDisplayDate(new Date(mfg.enabledFromTs).toISOString().slice(0,10))
+            : (appLang === 'en' ? 'Will activate from now on save' : appLang === 'hi' ? 'सेव करते ही आगे से लागू होगा' : 'સેવ કરશો ત્યારથી આગળના માલ પર લાગુ થશે')
+          }</span>
+          <button type="button" onclick="closeModal()" class="py-2 px-4 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        </div>
+      `);
+    }
+
+    function onMfgItemSelectChange() {
+      const selId = document.getElementById('mfgItemSel')?.value || '';
+      const it = getPurchaseItemsList().find(x => x.id === selId);
+      const lbl = document.getElementById('mfgQtyLbl');
+      if (lbl && it) {
+        lbl.textContent = `${appLang === 'en' ? 'Qty per 1 Bandha' : appLang === 'hi' ? '1 बांधा में मात्रा' : '૧ બાંધામાં જથ્થો'} (${it.unit || 'kg'}) *`;
+      }
+    }
+
+    async function addMfgBomRow(pid) {
+      if (!session || session.role !== 'admin') return;
+      const mfg = ensureManufacturingConfig();
+      const itemId = document.getElementById('mfgItemSel')?.value || '';
+      const qtyPerBandha = Math.max(0, Number(document.getElementById('mfgQtyInp')?.value) || 0);
+      const unitMode = document.getElementById('mfgUnitModeSel')?.value || 'item_unit';
+      if (!itemId || qtyPerBandha <= 0) return showToast('!');
+
+      const arr = getManufacturingBomForProduct(pid);
+      const existingIdx = arr.findIndex(r => r.itemId === itemId);
+      if (existingIdx >= 0) {
+        arr[existingIdx] = { itemId, qtyPerBandha, unitMode };
+      } else {
+        arr.push({ itemId, qtyPerBandha, unitMode });
+      }
+      if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
+        mfg.enabledFromTs = Date.now();
+      }
+      await cloudAutoPush();
+      openManufacturingModal(pid);
+      showToast('✅');
+    }
+
+    async function removeMfgBomRow(pid, idx) {
+      if (!session || session.role !== 'admin') return;
+      const arr = getManufacturingBomForProduct(pid);
+      arr.splice(idx, 1);
+      await cloudAutoPush();
+      openManufacturingModal(pid);
+      showToast('🗑️');
+    }
+
     function getRawMaterialStockSummary() {
+      const mfg = ensureManufacturingConfig();
+      const enabledFromTs = Number(mfg.enabledFromTs) || 0;
       const items = getPurchaseItemsList();
       const map = {};
       items.forEach(it => {
@@ -8005,6 +8221,23 @@ function openReadyStockRatesModal() {
               }
             }
           }
+        }
+      });
+
+      // Only deduct manufacturing BOM on NEW entries given to ladies (after BOM setup timestamp)
+      const txList = Array.isArray(db.transactions) ? db.transactions : [];
+      txList.forEach(tx => {
+        if (!tx || tx.type !== 'give') return;
+        const txTs = Number(tx.createdAt) || 0;
+        if (enabledFromTs > 0 && txTs < enabledFromTs) return;
+        if (tx.mfgBomConsumed && typeof tx.mfgBomConsumed === 'object') {
+          Object.entries(tx.mfgBomConsumed).forEach(([itemId, usedQ]) => {
+            if (!map[itemId]) return;
+            const q = Number(usedQ) || 0;
+            if (q > 0) {
+              map[itemId].usedUnitQty = Math.round((map[itemId].usedUnitQty + q) * 1000) / 1000;
+            }
+          });
         }
       });
 
