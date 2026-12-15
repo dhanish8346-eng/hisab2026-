@@ -4235,7 +4235,7 @@
       `);
     }
 
-    function getCompleteBalanceSheetData() {
+        function getCompleteBalanceSheetData() {
       const stk = getStockSummary();
       const rawList = getRawMaterialStockSummary();
       const cb = getCashBankSummary();
@@ -4256,8 +4256,25 @@
         };
       });
 
+      const gJob = getGlobalSummary();
+      let ladiesStockValue = 0;
+      const ladiesProdRows = PRODUCTS.map(p => {
+        const pendingSingleBora = Math.max(0, Number((gJob.byProd && gJob.byProd[p.id] && gJob.byProd[p.id].bandha) || 0));
+        const doubleBandha = Math.round(pendingSingleBora * 2 * 100) / 100;
+        const unitRate = getSalesRate(p.id);
+        const val = Math.round((doubleBandha * unitRate) * 100) / 100;
+        ladiesStockValue = Math.round((ladiesStockValue + val) * 100) / 100;
+        return {
+          product: p,
+          singleBandha: pendingSingleBora,
+          doubleBandha,
+          rate: unitRate,
+          value: val
+        };
+      });
+
       const rawStockValue = Number(rawList.totalRawValue) || 0;
-      const totalStockValue = Math.round((readyStockValue + rawStockValue) * 100) / 100;
+      const totalStockValue = Math.round((readyStockValue + ladiesStockValue + rawStockValue) * 100) / 100;
 
       const cashBalance = Number(cb.cashBalance) || 0;
       const bankBalance = Number(cb.bankBalance) || 0;
@@ -4278,16 +4295,17 @@
         }
       });
 
-      const gJob = getGlobalSummary();
       const ladiesWageDue = Number(gJob.totalDueWage) || 0;
 
-      const totalAssets = Math.round((readyStockValue + rawStockValue + cashBalance + bankBalance + receivableDue) * 100) / 100;
+      const totalAssets = Math.round((readyStockValue + ladiesStockValue + rawStockValue + cashBalance + bankBalance + receivableDue) * 100) / 100;
       const totalLiabilities = Math.round((payableDue + ladiesWageDue) * 100) / 100;
       const netPosition = Math.round((totalAssets - totalLiabilities) * 100) / 100;
 
       return {
         readyProdRows,
         readyStockValue,
+        ladiesProdRows,
+        ladiesStockValue,
         rawList,
         rawStockValue,
         totalStockValue,
@@ -4312,14 +4330,14 @@
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <div>
             <h3 class="text-base font-extrabold text-slate-900">⚖️ ${appLang === 'en' ? 'Business Balance Sheet' : appLang === 'hi' ? 'बिज़नेस बैलेंस शीट' : 'બિઝનેસ બેલેન્સ શીટ (ક્યાં ઊભા છીએ)'}</h3>
-            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Ready Stock + Raw Stock + Cash + Bank - Due' : appLang === 'hi' ? 'रेडी स्टॉक + रॉ स्टॉक + कैश + बैंक - बाकी' : 'રેડી માલ + રો-મટીરીયલ સ્ટોક + કેશ + બેંક - લેતી-દેતી'}</p>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Ready + Ladies (2x) + Raw + Cash + Bank - Due' : appLang === 'hi' ? 'रेडी + लेडीज़ (2x) + रॉ + कैश + बैंक - बाकी' : 'રેડી + લેડીઝ (2x) + રો + કેશ + બેંક - લેતી-દેતી'}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
 
         <div class="bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 text-white rounded-2xl p-3.5 mb-3 space-y-2 text-xs">
           <div class="flex items-center justify-between">
-            <span class="text-slate-300 font-bold">${appLang === 'en' ? 'Total Assets (Stock + Cash + Bank + To Receive):' : appLang === 'hi' ? 'कुल संपत्ति (स्टॉक + कैश + बैंक + लेने बाकी):' : 'કુલ જમા / માલ-મિલકત (સ્ટોક + કેશ + બેંક + લેણા):'}</span>
+            <span class="text-slate-300 font-bold">${appLang === 'en' ? 'Total Assets (All Stock + Cash + Bank + Due In):' : appLang === 'hi' ? 'कुल संपत्ति (सभी स्टॉक + कैश + बैंक + लेने बाकी):' : 'કુલ જમા / માલ-મિલકત (બધો સ્ટોક + કેશ + બેંક + લેણા):'}</span>
             <span class="font-extrabold text-emerald-300 text-sm">${fmtRs(bs.totalAssets)}</span>
           </div>
           <div class="flex items-center justify-between">
@@ -4347,6 +4365,19 @@
               <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-emerald-200/70 text-[11px]">
                 <span class="font-bold text-slate-800">${r.product.short}: <b>${fmtNum(r.bandha)}</b> ${t('bandha')} @ ${fmtRs(r.rate)}</span>
                 <span class="font-extrabold text-emerald-700">${fmtRs(r.value)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="bg-amber-50/80 border border-amber-300 rounded-2xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 font-extrabold text-amber-950">
+              <span>👩 ${appLang === 'en' ? 'Stock With Ladies (2x Return Count)' : appLang === 'hi' ? 'लेडीज़ के पास स्टॉक (रिटर्न 2x)' : 'લેડીઝ પાસે માલ વેલ્યુ (રિટર્ન 2x ગણતરી)'}</span>
+              <span class="text-amber-800">${fmtRs(bs.ladiesStockValue)}</span>
+            </div>
+            ${bs.ladiesProdRows.map(r => `
+              <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-amber-200/80 text-[11px]">
+                <span class="font-bold text-slate-800">${r.product.short}: <b>${fmtNum(r.singleBandha)}</b> ${t('bandha')} → <b>${fmtNum(r.doubleBandha)}</b> (2x) @ ${fmtRs(r.rate)}</span>
+                <span class="font-extrabold text-amber-800">${fmtRs(r.value)}</span>
               </div>
             `).join('')}
           </div>
@@ -4394,7 +4425,7 @@
       `);
     }
 
-    function openReadyStockRatesModal() {
+function openReadyStockRatesModal() {
       if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
@@ -4507,7 +4538,8 @@
                 </div>
                 <div class="grid grid-cols-2 gap-1.5 text-[10px] font-bold text-slate-200">
                   <div>🎨 ${appLang === 'en' ? 'Ready Stock:' : appLang === 'hi' ? 'रेडी स्टॉक:' : 'રેડી માલ:'} <b class="text-emerald-300">${fmtRs(bs.readyStockValue)}</b></div>
-                  <div>🧶 ${appLang === 'en' ? 'Raw Stock:' : appLang === 'hi' ? 'रॉ स्टॉक:' : 'રો સ્ટોક:'} <b class="text-indigo-300">${fmtRs(bs.rawStockValue)}</b></div>
+                  <div>👩 ${appLang === 'en' ? 'Ladies (2x):' : appLang === 'hi' ? 'लेडीज़ (2x):' : 'લેડીઝ (2x):'} <b class="text-amber-300">${fmtRs(bs.ladiesStockValue)}</b></div>
+                  <div class="col-span-2">🧶 ${appLang === 'en' ? 'Raw Stock:' : appLang === 'hi' ? 'रॉ स्टॉक:' : 'રો સ્ટોક:'} <b class="text-indigo-300">${fmtRs(bs.rawStockValue)}</b></div>
                   <div>💵 ${appLang === 'en' ? 'Cash:' : appLang === 'hi' ? 'कैश:' : 'કેશ:'} <b>${fmtRs(bs.cashBalance)}</b> • 🏦 <b>${fmtRs(bs.bankBalance)}</b></div>
                   <div>📌 ${appLang === 'en' ? 'Due + / -:' : appLang === 'hi' ? 'बाकी + / -:' : 'લેણા / દેણા:'} <b class="text-emerald-300">+${fmtRs(bs.receivableDue)}</b> / <b class="text-rose-300">-${fmtRs(bs.payableDue + bs.ladiesWageDue)}</b></div>
                 </div>
