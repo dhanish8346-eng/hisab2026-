@@ -1447,6 +1447,21 @@
         accounts: { entries: [] },
         deletedEntryIds: [],
         deletedTxIds: [],
+        expenseHeads: [
+          { id: 'exp_office', name: 'ઓફિસ એક્સપેન્સ' },
+          { id: 'exp_salary', name: 'સેલરી એક્સપેન્સ' },
+          { id: 'exp_cng', name: 'CNG / પેટ્રોલ એક્સપેન્સ' },
+          { id: 'exp_driver', name: 'ડ્રાઈવર એક્સપેન્સ' },
+          { id: 'exp_rent', name: 'ભાડું (Rent)' },
+          { id: 'exp_elec', name: 'ઇલેક્ટ્રિસિટી બિલ' },
+          { id: 'exp_repair', name: 'રિપેરિંગ / મેન્ટેનન્સ' },
+          { id: 'exp_damage', name: 'સામાન બગાડ / નુકસાન' }
+        ],
+        incomeHeads: [
+          { id: 'inc_other', name: 'અન્ય આવક (Other Income)' },
+          { id: 'inc_scrap', name: 'ભંગાર / સ્ક્રેપ વેચાણ' },
+          { id: 'inc_comm', name: 'કમિશન આવક' }
+        ],
         salesRoutes: [
           { id: 'rt_surat', name: 'સુરત' }
         ],
@@ -1594,7 +1609,22 @@
             partners: Array.isArray(parsed.partners) ? parsed.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }],
             bankAccounts: Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts : [],
             deletedEntryIds: Array.isArray(parsed.deletedEntryIds) ? parsed.deletedEntryIds : [],
-            deletedTxIds: Array.isArray(parsed.deletedTxIds) ? parsed.deletedTxIds : []
+            deletedTxIds: Array.isArray(parsed.deletedTxIds) ? parsed.deletedTxIds : [],
+            expenseHeads: Array.isArray(parsed.expenseHeads) ? parsed.expenseHeads : [
+              { id: 'exp_office', name: 'ઓફિસ એક્સપેન્સ' },
+              { id: 'exp_salary', name: 'સેલરી એક્સપેન્સ' },
+              { id: 'exp_cng', name: 'CNG / પેટ્રોલ એક્સપેન્સ' },
+              { id: 'exp_driver', name: 'ડ્રાઈવર એક્સપેન્સ' },
+              { id: 'exp_rent', name: 'ભાડું (Rent)' },
+              { id: 'exp_elec', name: 'ઇલેક્ટ્રિસિટી બિલ' },
+              { id: 'exp_repair', name: 'રિપેરિંગ / મેન્ટેનન્સ' },
+              { id: 'exp_damage', name: 'સામાન બગાડ / નુકસાન' }
+            ],
+            incomeHeads: Array.isArray(parsed.incomeHeads) ? parsed.incomeHeads : [
+              { id: 'inc_other', name: 'અન્ય આવક (Other Income)' },
+              { id: 'inc_scrap', name: 'ભંગાર / સ્ક્રેપ વેચાણ' },
+              { id: 'inc_comm', name: 'કમિશન આવક' }
+            ]
           };
           pruneDeletedRecords();
           return true;
@@ -1641,7 +1671,9 @@
         partners: (Array.isArray(remote.partners) && remote.partners.length > 0) ? remote.partners : ((Array.isArray(db.partners) && db.partners.length > 0) ? db.partners : []),
         bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : []),
         deletedEntryIds: Array.from(new Set([...(Array.isArray(db.deletedEntryIds) ? db.deletedEntryIds : []), ...(Array.isArray(remote.deletedEntryIds) ? remote.deletedEntryIds : [])])).slice(-2000),
-        deletedTxIds: Array.from(new Set([...(Array.isArray(db.deletedTxIds) ? db.deletedTxIds : []), ...(Array.isArray(remote.deletedTxIds) ? remote.deletedTxIds : [])])).slice(-2000)
+        deletedTxIds: Array.from(new Set([...(Array.isArray(db.deletedTxIds) ? db.deletedTxIds : []), ...(Array.isArray(remote.deletedTxIds) ? remote.deletedTxIds : [])])).slice(-2000),
+        expenseHeads: (Array.isArray(remote.expenseHeads) && remote.expenseHeads.length > 0) ? remote.expenseHeads : ((Array.isArray(db.expenseHeads) && db.expenseHeads.length > 0) ? db.expenseHeads : []),
+        incomeHeads: (Array.isArray(remote.incomeHeads) && remote.incomeHeads.length > 0) ? remote.incomeHeads : ((Array.isArray(db.incomeHeads) && db.incomeHeads.length > 0) ? db.incomeHeads : [])
       };
       pruneDeletedRecords();
 
@@ -3504,6 +3536,7 @@
       let purchaseAmt = 0, purchaseBandha = 0, purchaseWeight = 0, purchaseCashPart = 0, purchaseBankPart = 0;
       let cashIn = 0, cashOut = 0;
       let bankIn = 0, bankOut = 0;
+      let expenseAmt = 0, incomeAmt = 0;
       let partyReceivedAmt = 0;
       let journalCount = 0;
 
@@ -3613,6 +3646,28 @@
           if (prt) prt.receivedAmt = Math.round((prt.receivedAmt + amt) * 100) / 100;
           byMode.other.amt = Math.round((byMode.other.amt + amt) * 100) / 100;
           byMode.other.count += 1;
+        } else if (e.kind === 'expense') {
+          expenseAmt = Math.round((expenseAmt + amt) * 100) / 100;
+          if (e.paymentMode === 'bank') {
+            bankOut = Math.round((bankOut + amt) * 100) / 100;
+            byMode.bank.amt = Math.round((byMode.bank.amt + amt) * 100) / 100;
+            byMode.bank.count += 1;
+          } else {
+            cashOut = Math.round((cashOut + amt) * 100) / 100;
+            byMode.cash.amt = Math.round((byMode.cash.amt + amt) * 100) / 100;
+            byMode.cash.count += 1;
+          }
+        } else if (e.kind === 'income') {
+          incomeAmt = Math.round((incomeAmt + amt) * 100) / 100;
+          if (e.paymentMode === 'bank') {
+            bankIn = Math.round((bankIn + amt) * 100) / 100;
+            byMode.bank.amt = Math.round((byMode.bank.amt + amt) * 100) / 100;
+            byMode.bank.count += 1;
+          } else {
+            cashIn = Math.round((cashIn + amt) * 100) / 100;
+            byMode.cash.amt = Math.round((byMode.cash.amt + amt) * 100) / 100;
+            byMode.cash.count += 1;
+          }
         } else if (e.kind === 'journal') {
           journalCount += 1;
           byMode.other.amt = Math.round((byMode.other.amt + amt) * 100) / 100;
@@ -3667,6 +3722,8 @@
         bankIn,
         bankOut,
         bankNet: Math.round((bankIn - bankOut) * 100) / 100,
+        expenseAmt,
+        incomeAmt,
         partyReceivedAmt,
         totalPartyDue,
         journalCount,
@@ -4124,6 +4181,24 @@
               </div>
               <div class="text-sm font-extrabold text-indigo-900 mt-0.5">${appLang === 'en' ? 'Net:' : appLang === 'hi' ? 'नेट:' : 'નેટ:'} ${fmtRs(tr.bankNet)}</div>
               <div class="text-[10px] font-bold text-slate-600">+${fmtRs(tr.bankIn)} / -${fmtRs(tr.bankOut)}</div>
+            </div>
+
+            <div onclick="openExpenseIncomeSummaryModal('expense')" class="bg-rose-50 hover:bg-rose-100/80 border border-rose-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-extrabold text-rose-950">💸 ${appLang === 'en' ? 'Total Expense' : appLang === 'hi' ? 'कुल खर्च (Expense)' : 'કુલ એક્સપેન્સ'}</span>
+                <span class="text-[9px] font-extrabold text-rose-900 bg-white/80 px-1.5 py-0.5 rounded">→</span>
+              </div>
+              <div class="text-base font-extrabold text-rose-700 mt-0.5">${fmtRs(tr.expenseAmt || 0)}</div>
+              <div class="text-[10px] font-bold text-slate-600">${appLang === 'en' ? 'Office / Salary / CNG...' : appLang === 'hi' ? 'ऑफिस / सैलरी / CNG...' : 'ઓફિસ / સેલરી / CNG...'}</div>
+            </div>
+
+            <div onclick="openExpenseIncomeSummaryModal('income')" class="bg-teal-50 hover:bg-teal-100/80 border border-teal-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-extrabold text-teal-950">💰 ${appLang === 'en' ? 'Total Income' : appLang === 'hi' ? 'कुल इनकम (Income)' : 'કુલ ઇનકમ'}</span>
+                <span class="text-[9px] font-extrabold text-teal-900 bg-white/80 px-1.5 py-0.5 rounded">→</span>
+              </div>
+              <div class="text-base font-extrabold text-teal-700 mt-0.5">${fmtRs(tr.incomeAmt || 0)}</div>
+              <div class="text-[10px] font-bold text-slate-600">${appLang === 'en' ? 'Other Income / Scrap...' : appLang === 'hi' ? 'अन्य आय / स्क्रैप...' : 'અન્ય આવક / ભંગાર...'}</div>
             </div>
           </div>
 
@@ -4890,7 +4965,11 @@
               salesRoutes: Array.isArray(imported.salesRoutes) ? imported.salesRoutes : (db.salesRoutes || []),
               salesParties: Array.isArray(imported.salesParties) ? imported.salesParties : (db.salesParties || []),
               partners: Array.isArray(imported.partners) ? imported.partners : (db.partners || []),
-              bankAccounts: Array.isArray(imported.bankAccounts) ? imported.bankAccounts : (db.bankAccounts || [])
+              bankAccounts: Array.isArray(imported.bankAccounts) ? imported.bankAccounts : (db.bankAccounts || []),
+              expenseHeads: Array.isArray(imported.expenseHeads) ? imported.expenseHeads : (db.expenseHeads || []),
+              incomeHeads: Array.isArray(imported.incomeHeads) ? imported.incomeHeads : (db.incomeHeads || []),
+              deletedEntryIds: Array.isArray(imported.deletedEntryIds) ? imported.deletedEntryIds : (db.deletedEntryIds || []),
+              deletedTxIds: Array.isArray(imported.deletedTxIds) ? imported.deletedTxIds : (db.deletedTxIds || [])
             };
             await cloudAutoPush();
             renderCurrentView();
@@ -7732,7 +7811,7 @@ function splitBandhaPackets(rawPackets) {
 
     function getCashBankSummary() {
       let cashIn = 0, cashOut = 0, bankIn = 0, bankOut = 0;
-      let purchaseAmt = 0, salesAmt = 0, journalCount = 0;
+      let purchaseAmt = 0, salesAmt = 0, expenseAmt = 0, incomeAmt = 0, journalCount = 0;
       let adjCashAdd = 0, adjCashLess = 0, adjBankAdd = 0, adjBankLess = 0;
       const byBank = {};
       const cashByHolder = { admin: 0 };
@@ -7760,6 +7839,32 @@ function splitBandhaPackets(rawPackets) {
           }
         } else if (e.kind === 'sales') {
           salesAmt += amt;
+        } else if (e.kind === 'expense') {
+          expenseAmt = Math.round((expenseAmt + amt) * 100) / 100;
+          if (e.paymentMode === 'bank') {
+            bankOut = Math.round((bankOut + amt) * 100) / 100;
+            if (e.bankId && byBank[e.bankId]) {
+              byBank[e.bankId].outAmt = Math.round((byBank[e.bankId].outAmt + amt) * 100) / 100;
+              byBank[e.bankId].balance = Math.round((byBank[e.bankId].balance - amt) * 100) / 100;
+            }
+          } else {
+            cashOut = Math.round((cashOut + amt) * 100) / 100;
+            const hId = e.holderId || 'admin';
+            cashByHolder[hId] = Math.round(((cashByHolder[hId] || 0) - amt) * 100) / 100;
+          }
+        } else if (e.kind === 'income') {
+          incomeAmt = Math.round((incomeAmt + amt) * 100) / 100;
+          if (e.paymentMode === 'bank') {
+            bankIn = Math.round((bankIn + amt) * 100) / 100;
+            if (e.bankId && byBank[e.bankId]) {
+              byBank[e.bankId].inAmt = Math.round((byBank[e.bankId].inAmt + amt) * 100) / 100;
+              byBank[e.bankId].balance = Math.round((byBank[e.bankId].balance + amt) * 100) / 100;
+            }
+          } else {
+            cashIn = Math.round((cashIn + amt) * 100) / 100;
+            const hId = e.holderId || 'admin';
+            cashByHolder[hId] = Math.round(((cashByHolder[hId] || 0) + amt) * 100) / 100;
+          }
         } else if (e.kind === 'cash') {
           const hId = e.holderId || 'admin';
           if (e.dir === 'in') {
@@ -7905,6 +8010,8 @@ function splitBandhaPackets(rawPackets) {
         byBank,
         purchaseAmt: Math.round(purchaseAmt * 100) / 100,
         salesAmt: Math.round(salesAmt * 100) / 100,
+        expenseAmt: Math.round(expenseAmt * 100) / 100,
+        incomeAmt: Math.round(incomeAmt * 100) / 100,
         adjCashAdd,
         adjCashLess,
         adjBankAdd,
@@ -8479,6 +8586,8 @@ function splitBandhaPackets(rawPackets) {
           purchase: '🛒 પરચેઝ',
           cash: '💵 કેશ',
           bank: '🏦 બેંક',
+          expense: '💸 એક્સપેન્સ',
+          income: '💰 ઇનકમ',
           journal: '🧾 જનરલ વાઉચર',
           stock: '📦 સ્ટોક',
           allVouchers: '📋 બધા વાઉચર',
@@ -8499,6 +8608,8 @@ function splitBandhaPackets(rawPackets) {
           purchase: '🛒 परचेज़',
           cash: '💵 कैश',
           bank: '🏦 बैंक',
+          expense: '💸 खर्च (Expense)',
+          income: '💰 इनकम (Income)',
           journal: '🧾 जर्नल वाउचर',
           stock: '📦 स्टॉक',
           allVouchers: '📋 सभी वाउचर',
@@ -8519,6 +8630,8 @@ function splitBandhaPackets(rawPackets) {
           purchase: '🛒 Purchase',
           cash: '💵 Cash',
           bank: '🏦 Bank',
+          expense: '💸 Expense',
+          income: '💰 Income',
           journal: '🧾 Journal',
           stock: '📦 Stock',
           allVouchers: '📋 All Vouchers',
@@ -8558,12 +8671,16 @@ function splitBandhaPackets(rawPackets) {
         { kind: 'purchase', label: labels.purchase, cls: 'bg-blue-600 text-white' },
         { kind: 'cash', label: labels.cash, cls: 'bg-amber-500 text-slate-950' },
         { kind: 'bank', label: labels.bank, cls: 'bg-indigo-600 text-white' },
+        { kind: 'expense', label: labels.expense, cls: 'bg-rose-600 text-white' },
+        { kind: 'income', label: labels.income, cls: 'bg-teal-600 text-white' },
         { kind: 'journal', label: labels.journal, cls: 'bg-purple-600 text-white' }
       ];
 
       const viewPills = [
         { id: 'stock', label: labels.stock },
         { id: 'all', label: labels.allVouchers },
+        { id: 'expense', label: labels.expense },
+        { id: 'income', label: labels.income },
         { id: 'sales', label: labels.sales },
         { id: 'purchase', label: labels.purchase },
         { id: 'cash', label: labels.cash },
@@ -8677,6 +8794,14 @@ function splitBandhaPackets(rawPackets) {
             <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
               <div class="text-[10px] text-blue-200 font-bold">${labels.totPurchase}</div>
               <div class="text-sm font-extrabold text-blue-200 mt-0.5">${fmtRs(cb.purchaseAmt)}</div>
+            </div>
+            <div onclick="openExpenseIncomeSummaryModal('expense')" class="bg-rose-500/20 hover:bg-rose-500/30 rounded-2xl p-2.5 border border-rose-400/40 cursor-pointer transition">
+              <div class="text-[10px] text-rose-200 font-bold">${labels.expense} (→)</div>
+              <div class="text-sm font-extrabold text-rose-300 mt-0.5">${fmtRs(cb.expenseAmt || 0)}</div>
+            </div>
+            <div onclick="openExpenseIncomeSummaryModal('income')" class="bg-teal-500/20 hover:bg-teal-500/30 rounded-2xl p-2.5 border border-teal-400/40 cursor-pointer transition">
+              <div class="text-[10px] text-teal-200 font-bold">${labels.income} (→)</div>
+              <div class="text-sm font-extrabold text-teal-300 mt-0.5">${fmtRs(cb.incomeAmt || 0)}</div>
             </div>
           </div>
 
@@ -8880,6 +9005,8 @@ function splitBandhaPackets(rawPackets) {
                   purchase: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-blue-600 text-white">${labels.purchase}</span>`,
                   cash: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950">${labels.cash} (${e.dir === 'in' ? '+' : '-'})</span>`,
                   bank: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-indigo-600 text-white">${labels.bank} (${e.dir === 'in' ? '+' : '-'})</span>`,
+                  expense: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-rose-600 text-white">💸 ${appLang === 'en' ? 'Expense (-)' : appLang === 'hi' ? 'खर्च (-)' : 'એક્સપેન્સ (-)'}</span>`,
+                  income: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-teal-600 text-white">💰 ${appLang === 'en' ? 'Income (+)' : appLang === 'hi' ? 'इनकम (+)' : 'ઇનકમ (+)'}</span>`,
                   journal: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-purple-600 text-white">${labels.journal}</span>`,
                   cash_to_bank: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-700 text-white">💵→🏦 ${appLang === 'en' ? 'Cash to Bank' : appLang === 'hi' ? 'कैश से बैंक' : 'કેશ થી બેંક'}</span>`,
                   bank_to_cash: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-teal-700 text-white">🏦→💵 ${appLang === 'en' ? 'Bank to Cash' : appLang === 'hi' ? 'बैंक से कैश' : 'બેંક થી કેશ'}</span>`,
@@ -9622,21 +9749,224 @@ function splitBandhaPackets(rawPackets) {
       showToast('✅');
     }
 
+
+    function getExpenseHeadsList() {
+      if (!Array.isArray(db.expenseHeads)) {
+        db.expenseHeads = [
+          { id: 'exp_office', name: 'ઓફિસ એક્સપેન્સ' },
+          { id: 'exp_salary', name: 'સેલરી એક્સપેન્સ' },
+          { id: 'exp_cng', name: 'CNG / પેટ્રોલ એક્સપેન્સ' },
+          { id: 'exp_driver', name: 'ડ્રાઈવર એક્સપેન્સ' },
+          { id: 'exp_rent', name: 'ભાડું (Rent)' },
+          { id: 'exp_elec', name: 'ઇલેક્ટ્રિસિટી બિલ' },
+          { id: 'exp_repair', name: 'રિપેરિંગ / મેન્ટેનન્સ' },
+          { id: 'exp_damage', name: 'સામાન બગાડ / નુકસાન' }
+        ];
+      }
+      return db.expenseHeads;
+    }
+
+    function getIncomeHeadsList() {
+      if (!Array.isArray(db.incomeHeads)) {
+        db.incomeHeads = [
+          { id: 'inc_other', name: 'અન્ય આવક (Other Income)' },
+          { id: 'inc_scrap', name: 'ભંગાર / સ્ક્રેપ વેચાણ' },
+          { id: 'inc_comm', name: 'કમિશન આવક' }
+        ];
+      }
+      return db.incomeHeads;
+    }
+
+    function openManageHeadModal(headType, reopenEntryModal) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const isExp = headType === 'expense';
+      const list = isExp ? getExpenseHeadsList() : getIncomeHeadsList();
+      const titleTxt = isExp
+        ? (appLang === 'en' ? '💸 Manage Expense Accounts' : appLang === 'hi' ? '💸 खर्च खाते जोड़ें / हटाएं' : '💸 એક્સપેન્સ ખાતા ઉમેરો / હટાવો')
+        : (appLang === 'en' ? '💰 Manage Income Accounts' : appLang === 'hi' ? '💰 इनकम खाते जोड़ें / हटाएं' : '💰 ઇનકમ ખાતા ઉમેરો / હટાવો');
+      const phTxt = isExp
+        ? 'CNG એક્સપેન્સ / સેલરી / રિપેરિંગ / ઓફિસ...'
+        : 'અન્ય આવક / ભંગાર વેચાણ / કમિશન...';
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <h3 class="text-base font-extrabold text-slate-900">${titleTxt}</h3>
+          <button type="button" onclick="${reopenEntryModal ? `openAccountEntryModal('${headType}')` : 'closeModal()'}" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${isExp
+          ? (appLang === 'en' ? 'New Expense Category Name *' : appLang === 'hi' ? 'नए खर्च का नाम *' : 'નવા એક્સપેન્સ ખાતાનું નામ *')
+          : (appLang === 'en' ? 'New Income Category Name *' : appLang === 'hi' ? 'नई इनकम का नाम *' : 'નવા ઇનકમ ખાતાનું નામ *')
+        }</label>
+        <input id="newHeadNameInp" type="text" placeholder="${phTxt}" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+        <button type="button" onclick="saveNewHeadItem('${headType}', ${reopenEntryModal ? 'true' : 'false'})"
+          class="w-full py-2.5 rounded-2xl ${isExp ? 'bg-rose-600 hover:bg-rose-700' : 'bg-teal-600 hover:bg-teal-700'} text-white font-extrabold text-sm mb-3 shadow">
+          + ${t('saveBtn')}
+        </button>
+
+        <div class="border-t border-slate-200 pt-2.5 space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+          <div class="text-[11px] font-extrabold text-slate-700">${appLang === 'en' ? 'Saved Categories:' : appLang === 'hi' ? 'सेव किए गए खाते:' : 'સેવ થયેલ ખાતા:'} (${list.length})</div>
+          ${list.map(h => `
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+              <span class="font-extrabold text-slate-900">${isExp ? '💸' : '💰'} ${escapeHtml(dispName(h.name))}</span>
+              <button type="button" onclick="deleteHeadItem('${headType}', '${h.id}', ${reopenEntryModal ? 'true' : 'false'})"
+                class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2 py-1 rounded-lg">
+                🗑️
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      `);
+    }
+
+    async function saveNewHeadItem(headType, reopenEntryModal) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const name = (document.getElementById('newHeadNameInp')?.value || '').trim();
+      if (!name) return showToast('!');
+      if (headType === 'expense') {
+        const list = getExpenseHeadsList();
+        list.push({ id: 'exp_' + Date.now(), name });
+      } else {
+        const list = getIncomeHeadsList();
+        list.push({ id: 'inc_' + Date.now(), name });
+      }
+      await cloudAutoPush();
+      showToast('✅');
+      if (reopenEntryModal) {
+        openAccountEntryModal(headType);
+      } else {
+        openManageHeadModal(headType, false);
+        renderCurrentView();
+      }
+    }
+
+    async function deleteHeadItem(headType, headId, reopenEntryModal) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      if (headType === 'expense') {
+        db.expenseHeads = getExpenseHeadsList().filter(x => x.id !== headId);
+      } else {
+        db.incomeHeads = getIncomeHeadsList().filter(x => x.id !== headId);
+      }
+      await cloudAutoPush();
+      showToast('🗑️');
+      openManageHeadModal(headType, reopenEntryModal);
+      renderCurrentView();
+    }
+
+    function toggleExpIncPayModeUi() {
+      const mode = document.getElementById('accExpIncModeSel')?.value || 'cash';
+      const cashWrap = document.getElementById('accExpIncCashWrap');
+      const bankWrap = document.getElementById('accExpIncBankWrap');
+      if (cashWrap) cashWrap.classList.toggle('hidden', mode !== 'cash');
+      if (bankWrap) bankWrap.classList.toggle('hidden', mode !== 'bank');
+    }
+
+    function openExpenseIncomeSummaryModal(kindMode) {
+      const isExp = kindMode === 'expense';
+      const accEntries = ((db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [])
+        .filter(e => e.kind === kindMode)
+        .slice()
+        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+      const byCat = {};
+      let grandTot = 0;
+      accEntries.forEach(e => {
+        const amt = Number(e.amount) || 0;
+        grandTot = Math.round((grandTot + amt) * 100) / 100;
+        const catName = dispName(e.partyName || (isExp ? 'અન્ય ખર્ચ' : 'અન્ય આવક'));
+        if (!byCat[catName]) byCat[catName] = { name: catName, total: 0, count: 0 };
+        byCat[catName].total = Math.round((byCat[catName].total + amt) * 100) / 100;
+        byCat[catName].count += 1;
+      });
+      const catList = Object.values(byCat).sort((a, b) => b.total - a.total);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold ${isExp ? 'text-rose-800' : 'text-teal-800'}">
+              ${isExp
+                ? (appLang === 'en' ? '💸 Total Expense Details' : appLang === 'hi' ? '💸 कुल खर्च विवरण' : '💸 કુલ એક્સપેન્સ (ખર્ચ) વિગત')
+                : (appLang === 'en' ? '💰 Total Income Details' : appLang === 'hi' ? '💰 कुल इनकम विवरण' : '💰 કુલ ઇનકમ (આવક) વિગત')
+              }
+            </h3>
+            <p class="text-[11px] font-bold text-slate-500">${accEntries.length} ${t('entriesWord')}</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${!canUserReadOnlyAccounts() ? `
+              <button type="button" onclick="openManageHeadModal('${kindMode}', false)"
+                class="text-[10px] font-extrabold ${isExp ? 'bg-rose-600' : 'bg-teal-600'} text-white px-2.5 py-1.5 rounded-xl">
+                + ${appLang === 'en' ? 'Accounts' : appLang === 'hi' ? 'खाते' : 'ખાતા'}
+              </button>
+            ` : ''}
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
+        </div>
+
+        <div class="${isExp ? 'bg-rose-950 border-rose-500' : 'bg-teal-950 border-teal-500'} text-white rounded-2xl p-3 mb-3 flex items-center justify-between border">
+          <span class="text-xs font-bold">${isExp
+            ? (appLang === 'en' ? 'Grand Total Expense:' : appLang === 'hi' ? 'कुल खर्च:' : 'કુલ ખર્ચ:')
+            : (appLang === 'en' ? 'Grand Total Income:' : appLang === 'hi' ? 'कुल इनकम:' : 'કુલ આવક:')
+          }</span>
+          <span class="text-xl font-extrabold ${isExp ? 'text-rose-300' : 'text-emerald-300'}">${fmtRs(grandTot)}</span>
+        </div>
+
+        <div class="space-y-2 max-h-[54vh] overflow-y-auto pr-0.5 text-xs">
+          ${catList.length === 0 ? `
+            <div class="text-center text-slate-400 py-5 font-bold">—</div>
+          ` : `
+            <div class="text-[11px] font-extrabold text-slate-700">${appLang === 'en' ? 'Category-wise Breakdown:' : appLang === 'hi' ? 'खाते के अनुसार टोटल:' : 'ખાતા મુજબ ટોટલ:'}</div>
+            ${catList.map(c => `
+              <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                <div>
+                  <span class="font-extrabold text-slate-900">${isExp ? '💸' : '💰'} ${escapeHtml(c.name)}</span>
+                  <span class="text-[10px] text-slate-500 font-bold ml-1">(${c.count})</span>
+                </div>
+                <span class="text-sm font-extrabold ${isExp ? 'text-rose-700' : 'text-teal-700'}">${fmtRs(c.total)}</span>
+              </div>
+            `).join('')}
+
+            <div class="text-[11px] font-extrabold text-slate-700 pt-2">${appLang === 'en' ? 'Recent Entries:' : appLang === 'hi' ? 'हाल की एंट्री:' : 'તાજેતરની એન્ટ્રી:'}</div>
+            ${accEntries.slice(0, 20).map(e => `
+              <div onclick="openVoucherDetailPopup('${e.id}')" class="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-3 py-2 cursor-pointer">
+                <div class="min-w-0 pr-2">
+                  <div class="font-extrabold text-slate-900 truncate">${escapeHtml(dispName(e.partyName || ''))}</div>
+                  <div class="text-[10px] text-slate-500 font-semibold">
+                    📅 ${formatDisplayDate(e.date)} • ${e.paymentMode === 'bank' ? '🏦 ' + escapeHtml(getBankAccountName(e.bankId)) : '💵 ' + escapeHtml(getHolderDisplayName(e.holderId))}
+                    ${e.note ? ' • ' + escapeHtml(dispName(e.note)) : ''}
+                  </div>
+                </div>
+                <span class="font-extrabold ${isExp ? 'text-rose-700' : 'text-teal-700'} shrink-0">${isExp ? '-' : '+'}${fmtRs(e.amount)}</span>
+              </div>
+            `).join('')}
+          `}
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
+    }
+
     function openAccountEntryModal(kind) {
       if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const isGoods = kind === 'sales' || kind === 'purchase';
       const isCashOrBank = kind === 'cash' || kind === 'bank';
+      const isExpOrInc = kind === 'expense' || kind === 'income';
       const isJournal = kind === 'journal';
       const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
         ? db.bankAccounts
         : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
       const cashHolders = getCashHoldersList();
+      const expHeads = getExpenseHeadsList();
+      const incHeads = getIncomeHeadsList();
 
       const mTitle = {
         sales: appLang === 'en' ? '📈 Sales Entry' : appLang === 'hi' ? '📈 सेल्स एंट्री' : '📈 સેલ્સ એન્ટ્રી',
         purchase: appLang === 'en' ? '🛒 Purchase Entry' : appLang === 'hi' ? '🛒 परचेज़ एंट्री' : '🛒 પરચેઝ એન્ટ્રી',
         cash: appLang === 'en' ? '💵 Cash Voucher' : appLang === 'hi' ? '💵 कैश वाउचर' : '💵 કેશ વાઉચર',
         bank: appLang === 'en' ? '🏦 Bank Voucher' : appLang === 'hi' ? '🏦 बैंक वाउचर' : '🏦 બેંક વાઉચર',
+        expense: appLang === 'en' ? '💸 Expense Entry (Pay Out)' : appLang === 'hi' ? '💸 खर्च एंट्री (Expense)' : '💸 એક્સપેન્સ એન્ટ્રી (ખર્ચ)',
+        income: appLang === 'en' ? '💰 Income Entry (Receipt)' : appLang === 'hi' ? '💰 इनकम एंट्री (Income)' : '💰 ઇનકમ એન્ટ્રી (આવક)',
         journal: appLang === 'en' ? '🧾 Journal Voucher' : appLang === 'hi' ? '🧾 जर्नल वाउचर' : '🧾 જનરલ વાઉચર'
       }[kind] || kind;
 
@@ -9689,6 +10019,55 @@ function splitBandhaPackets(rawPackets) {
             <label class="block text-xs font-bold text-slate-700 mb-1">Credit (Cr)</label>
             <input id="accCreditInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-2.5" />
           </div>
+        ` : (isExpOrInc ? `
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-extrabold ${kind === 'expense' ? 'text-rose-900' : 'text-teal-900'}">
+              ${kind === 'expense'
+                ? (appLang === 'en' ? '💸 Select Expense Account *' : appLang === 'hi' ? '💸 खर्च का खाता चुनें *' : '💸 એક્સપેન્સ ખાતું પસંદ કરો *')
+                : (appLang === 'en' ? '💰 Select Income Account *' : appLang === 'hi' ? '💰 इनकम का खाता चुनें *' : '💰 ઇનકમ ખાતું પસંદ કરો *')
+              }
+            </label>
+            <button type="button" onclick="openManageHeadModal('${kind}', true)"
+              class="text-[10px] font-extrabold ${kind === 'expense' ? 'bg-rose-600' : 'bg-teal-600'} text-white px-2.5 py-1 rounded-lg shadow-sm">
+              + ${appLang === 'en' ? 'Add / Edit Name' : appLang === 'hi' ? 'नया नाम जोड़ें' : 'નવું નામ ઉમેરો'}
+            </button>
+          </div>
+          <select id="accHeadSel" class="w-full py-2.5 px-3 rounded-xl border-2 ${kind === 'expense' ? 'border-rose-300 bg-rose-50/40' : 'border-teal-300 bg-teal-50/40'} text-xs font-extrabold mb-2.5">
+            ${(kind === 'expense' ? expHeads : incHeads).map(h => `<option value="${h.id}">${escapeHtml(dispName(h.name))}</option>`).join('')}
+          </select>
+
+          <label class="block text-xs font-bold text-slate-700 mb-1">
+            ${kind === 'expense'
+              ? (appLang === 'en' ? 'Paid From (Cash / Bank) *' : appLang === 'hi' ? 'भुगतान कहाँ से किया? (कैश / बैंक) *' : 'પેમેન્ટ ક્યાંથી આપ્યું? (કેશ / બેંક) *')
+              : (appLang === 'en' ? 'Received In (Cash / Bank) *' : appLang === 'hi' ? 'राशि कहाँ आई? (कैश / बैंक) *' : 'રકમ શેમાં આવી? (કેશ / બેંક) *')
+            }
+          </label>
+          <select id="accExpIncModeSel" onchange="toggleExpIncPayModeUi()"
+            class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="cash" selected>💵 ${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश (Cash)' : 'કેશ (Cash)'}</option>
+            <option value="bank">🏦 ${appLang === 'en' ? 'Bank Account' : appLang === 'hi' ? 'बैंक खाता (Bank)' : 'બેંક ખાતું (Bank)'}</option>
+          </select>
+
+          <div id="accExpIncCashWrap" class="bg-amber-50/70 border border-amber-300 rounded-2xl p-2.5 mb-2.5">
+            <label class="block text-[11px] font-extrabold text-amber-950 mb-1">🤝 ${kind === 'expense'
+              ? (appLang === 'en' ? 'Deduct Cash From:' : appLang === 'hi' ? 'किसके कैश से घटाएं?' : 'કોની કેશમાંથી ઘટાડવું?')
+              : (appLang === 'en' ? 'Add Cash To:' : appLang === 'hi' ? 'किसके कैश में जोड़ें?' : 'કોની કેશમાં ઉમેરવું?')
+            }</label>
+            <select id="accExpIncCashHolderSel" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold">
+              ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+            </select>
+          </div>
+
+          <div id="accExpIncBankWrap" class="hidden bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <label class="block text-[11px] font-extrabold text-indigo-950">🏦 ${appLang === 'en' ? 'Bank Account:' : appLang === 'hi' ? 'बैंक खाता:' : 'બેંક ખાતું:'}</label>
+            <select id="accExpIncBankSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+              ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`).join('')}
+            </select>
+            <label class="block text-[11px] font-extrabold text-indigo-950">📲 ${appLang === 'en' ? 'Transfer Mode:' : appLang === 'hi' ? 'ट्रांसफर माध्यम:' : 'ટ્રાન્સફર માધ્યમ:'}</label>
+            <select id="accExpIncTransferSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+              ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}">${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
+            </select>
+          </div>
         ` : `
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Party / Account Name *' : appLang === 'hi' ? 'पार्टी / खाता नाम *' : 'પાર્ટી / ખાતાનું નામ *'}</label>
           <div class="relative mb-2.5">
@@ -9699,7 +10078,7 @@ function splitBandhaPackets(rawPackets) {
               class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
             <div id="accPartySuggestBox" class="hidden absolute left-0 right-0 top-full mt-1 z-40 bg-white border border-slate-300 rounded-2xl shadow-xl max-h-48 overflow-y-auto"></div>
           </div>
-        `}
+        `)}
 
         ${kind === 'sales' ? `
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
@@ -9844,11 +10223,28 @@ function splitBandhaPackets(rawPackets) {
       const debitHead = (document.getElementById('accDebitInp')?.value || '').trim();
       const creditHead = (document.getElementById('accCreditInp')?.value || '').trim();
       const weight = Number(document.getElementById('accWeightInp')?.value) || 0;
-      const paymentMode = document.getElementById('accPayModeSel')?.value || 'credit';
-      const dir = document.getElementById('accDirSel')?.value || 'in';
-      const holderId = document.getElementById('accCashHolderSel')?.value || 'admin';
-      const bankId = document.getElementById('accBankIdSel')?.value || '';
-      const transferMode = document.getElementById('accTransferModeSel')?.value || 'gpay';
+      const isExpOrInc = kind === 'expense' || kind === 'income';
+      const selectedHeadId = isExpOrInc ? (document.getElementById('accHeadSel')?.value || '') : '';
+      const headObj = isExpOrInc
+        ? (kind === 'expense' ? getExpenseHeadsList() : getIncomeHeadsList()).find(h => h.id === selectedHeadId)
+        : null;
+      const headLabel = headObj ? headObj.name : '';
+
+      const paymentMode = isExpOrInc
+        ? (document.getElementById('accExpIncModeSel')?.value || 'cash')
+        : (document.getElementById('accPayModeSel')?.value || 'credit');
+      const dir = isExpOrInc
+        ? (kind === 'expense' ? 'out' : 'in')
+        : (document.getElementById('accDirSel')?.value || 'in');
+      const holderId = isExpOrInc
+        ? (document.getElementById('accExpIncCashHolderSel')?.value || 'admin')
+        : (document.getElementById('accCashHolderSel')?.value || 'admin');
+      const bankId = isExpOrInc
+        ? (document.getElementById('accExpIncBankSel')?.value || '')
+        : (document.getElementById('accBankIdSel')?.value || '');
+      const transferMode = isExpOrInc
+        ? (document.getElementById('accExpIncTransferSel')?.value || 'gpay')
+        : (document.getElementById('accTransferModeSel')?.value || 'gpay');
       const date = document.getElementById('accDateInp')?.value || getTodayISO();
       const time = document.getElementById('accTimeInp')?.value || getNowTime24();
       const note = (document.getElementById('accNoteInp')?.value || '').trim();
@@ -9888,14 +10284,15 @@ function splitBandhaPackets(rawPackets) {
       db.accounts.entries.push({
         id: mainAccEntryId,
         kind,
+        headId: selectedHeadId,
         journalTransferType,
         fromHolderId: jFromHolder,
         toHolderId: jToHolder,
         fromBankId: jFromBank,
         toBankId: jToBank,
-        partyId: matchedParty ? matchedParty.id : '',
-        routeId: matchedParty ? matchedParty.routeId : '',
-        partyName: computedParty || (kind === 'journal' ? `${debitHead} / ${creditHead}` : ''),
+        partyId: (!isExpOrInc && matchedParty) ? matchedParty.id : '',
+        routeId: (!isExpOrInc && matchedParty) ? matchedParty.routeId : '',
+        partyName: isExpOrInc ? headLabel : (computedParty || (kind === 'journal' ? `${debitHead} / ${creditHead}` : '')),
         debitHead: computedDr,
         creditHead: computedCr,
         product,
@@ -10009,8 +10406,9 @@ function splitBandhaPackets(rawPackets) {
       const cashHolders = getCashHoldersList();
       const isSale = e.kind === 'sales';
       const isPurchase = e.kind === 'purchase';
-      const isCash = e.kind === 'cash';
-      const isBank = e.kind === 'bank';
+      const isCash = e.kind === 'cash' || ((e.kind === 'expense' || e.kind === 'income') && e.paymentMode !== 'bank');
+      const isBank = e.kind === 'bank' || ((e.kind === 'expense' || e.kind === 'income') && e.paymentMode === 'bank');
+      const isExpOrIncEdit = e.kind === 'expense' || e.kind === 'income';
       const isJournal = e.kind === 'journal' || ['cash_to_bank', 'bank_to_cash', 'cash_to_cash', 'bank_to_bank'].includes(e.kind);
 
       const curCashPart = isSale ? Math.max(0, Number(e.cashPart) || 0) : (isCash && e.dir === 'in' ? (Number(e.amount) || 0) : 0);
@@ -10155,8 +10553,8 @@ function splitBandhaPackets(rawPackets) {
 
       const isSale = e.kind === 'sales';
       const isPurchase = e.kind === 'purchase';
-      const isCash = e.kind === 'cash';
-      const isBank = e.kind === 'bank';
+      const isCash = e.kind === 'cash' || ((e.kind === 'expense' || e.kind === 'income') && e.paymentMode !== 'bank');
+      const isBank = e.kind === 'bank' || ((e.kind === 'expense' || e.kind === 'income') && e.paymentMode === 'bank');
       const isJournal = e.kind === 'journal' || ['cash_to_bank', 'bank_to_cash', 'cash_to_cash', 'bank_to_bank'].includes(e.kind);
 
       const dt = document.getElementById('editAccDateInp')?.value || e.date || getTodayISO();
@@ -10348,6 +10746,12 @@ function splitBandhaPackets(rawPackets) {
           <div class="flex justify-between"><span>${appLang === 'en' ? 'Direction:' : appLang === 'hi' ? 'प्रकार:' : 'પ્રકાર:'}</span><b>${e.dir === 'in' ? '+ In (જમા)' : '- Out (ચૂકવણી)'}</b></div>
           <div class="flex justify-between"><span>🏦 ${appLang === 'en' ? 'Bank:' : appLang === 'hi' ? 'बैंक:' : 'બેંક:'}</span><b>${escapeHtml(getBankAccountName(e.bankId))}</b></div>
           <div class="flex justify-between"><span>📲 ${appLang === 'en' ? 'Mode:' : appLang === 'hi' ? 'माध्यम:' : 'માધ્યમ:'}</span><b>${escapeHtml(getTransferModeLabel(e.transferMode))}</b></div>
+        `;
+      } else if (e.kind === 'expense' || e.kind === 'income') {
+        const isExp = e.kind === 'expense';
+        extraRows = `
+          <div class="flex justify-between"><span>${appLang === 'en' ? 'Account Type:' : appLang === 'hi' ? 'खाता प्रकार:' : 'ખાતાનો પ્રકાર:'}</span><b class="${isExp ? 'text-rose-700' : 'text-teal-700'}">${isExp ? '💸 Expense (-)' : '💰 Income (+)'}</b></div>
+          <div class="flex justify-between"><span>${appLang === 'en' ? 'Payment Mode:' : appLang === 'hi' ? 'माध्यम:' : 'માધ્યમ:'}</span><b>${e.paymentMode === 'bank' ? ('🏦 ' + escapeHtml(getBankAccountName(e.bankId)) + ' (' + escapeHtml(getTransferModeLabel(e.transferMode)) + ')') : ('💵 ' + escapeHtml(getHolderDisplayName(e.holderId)))}</b></div>
         `;
       }
 
