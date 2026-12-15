@@ -8397,6 +8397,539 @@ function splitBandhaPackets(rawPackets) {
       showToast('✅');
     }
 
+
+    let cbStmtState = {
+      mode: 'cash',
+      bankId: 'all',
+      holderId: 'all',
+      preset: 'today',
+      fromDate: getTodayISO(),
+      toDate: getTodayISO(),
+      subTab: 'entries'
+    };
+
+    function setCbStmtPreset(pr) {
+      cbStmtState.preset = pr;
+      const today = getTodayISO();
+      if (pr === 'today') {
+        cbStmtState.fromDate = today;
+        cbStmtState.toDate = today;
+      } else if (pr === 'week') {
+        cbStmtState.fromDate = shiftDateISO(today, -6);
+        cbStmtState.toDate = today;
+      } else if (pr === 'month') {
+        cbStmtState.fromDate = getMonthStartISO(today);
+        cbStmtState.toDate = today;
+      } else if (pr === 'all') {
+        cbStmtState.fromDate = '';
+        cbStmtState.toDate = '';
+      }
+      renderCbStatementModal();
+    }
+
+    function openCashOrBankStatementModal(mode, bankId, preset, subTab) {
+      if (!canUserAccessFullAccount()) return;
+      cbStmtState.mode = mode === 'bank' ? 'bank' : 'cash';
+      if (bankId !== undefined) cbStmtState.bankId = bankId || 'all';
+      if (preset !== undefined) {
+        setCbStmtPreset(preset);
+        if (subTab) cbStmtState.subTab = subTab;
+        return;
+      }
+      if (!cbStmtState.fromDate && cbStmtState.preset === 'today') {
+        cbStmtState.fromDate = getTodayISO();
+        cbStmtState.toDate = getTodayISO();
+      }
+      if (subTab) cbStmtState.subTab = subTab;
+      renderCbStatementModal();
+    }
+
+    function renderCbStatementModal() {
+      const isBank = cbStmtState.mode === 'bank';
+      const cb = getCashBankSummary();
+      const allBanks = Object.values(cb.byBank || {});
+      const cashHolders = getCashHoldersList();
+
+      const inDateRange = (d) => {
+        if (cbStmtState.preset === 'all') return true;
+        const dt = d || '';
+        if (cbStmtState.fromDate && dt < cbStmtState.fromDate) return false;
+        if (cbStmtState.toDate && dt > cbStmtState.toDate) return false;
+        return true;
+      };
+
+      const rawAcc = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const movs = [];
+
+      rawAcc.forEach(e => {
+        if (!inDateRange(e.date)) return;
+        const amt = Number(e.amount) || 0;
+        if (amt <= 0) return;
+
+        if (!isBank) {
+          // CASH MOVEMENTS
+          if (e.kind === 'cash') {
+            const hId = e.holderId || 'admin';
+            if (cbStmtState.holderId !== 'all' && cbStmtState.holderId !== hId) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: e.dir === 'in' ? 'in' : 'out',
+              amount: amt,
+              title: e.partyName ? dispName(e.partyName) : getHolderDisplayName(hId),
+              sub: `${getHolderDisplayName(hId)}${e.note ? ' • ' + dispName(e.note) : ''}`,
+              tag: e.dir === 'in' ? '💵 + Cash In' : '💵 - Cash Out'
+            });
+          } else if ((e.kind === 'expense' || e.kind === 'income') && e.paymentMode !== 'bank') {
+            const hId = e.holderId || 'admin';
+            if (cbStmtState.holderId !== 'all' && cbStmtState.holderId !== hId) return;
+            const isInc = e.kind === 'income';
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: isInc ? 'in' : 'out',
+              amount: amt,
+              title: dispName(e.partyName || (isInc ? 'ઇનકમ' : 'એક્સપેન્સ')),
+              sub: `${getHolderDisplayName(hId)}${e.note ? ' • ' + dispName(e.note) : ''}`,
+              tag: isInc ? '💰 Income' : '💸 Expense'
+            });
+          } else if (e.kind === 'purchase' && e.paymentMode === 'cash') {
+            const hId = e.holderId || 'admin';
+            if (cbStmtState.holderId !== 'all' && cbStmtState.holderId !== hId) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: 'out',
+              amount: amt,
+              title: dispName(e.partyName || 'પરચેઝ'),
+              sub: `🛒 ${getProduct(e.product).short}${e.note ? ' • ' + dispName(e.note) : ''}`,
+              tag: '🛒 Purchase (Cash)'
+            });
+          } else if (e.kind === 'admin_adj' && e.adjTarget === 'cash') {
+            const hId = e.holderId || 'admin';
+            if (cbStmtState.holderId !== 'all' && cbStmtState.holderId !== hId) return;
+            const isLess = e.adjDir === 'less';
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: isLess ? 'out' : 'in',
+              amount: amt,
+              title: dispName(e.note || (isLess ? 'Cash Less' : 'Cash Add')),
+              sub: getHolderDisplayName(hId),
+              tag: isLess ? '🔐 - Less' : '🔐 + Add'
+            });
+          } else if (e.kind === 'journal' && e.journalTransferType === 'cash_to_bank') {
+            const fH = e.fromHolderId || 'admin';
+            if (cbStmtState.holderId !== 'all' && cbStmtState.holderId !== fH) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: 'out',
+              amount: amt,
+              title: `${getHolderDisplayName(fH)} → ${getBankAccountName(e.toBankId)}`,
+              sub: e.note ? dispName(e.note) : 'Cash to Bank',
+              tag: '💵→🏦 Deposit'
+            });
+          } else if (e.kind === 'journal' && e.journalTransferType === 'bank_to_cash') {
+            const tH = e.toHolderId || 'admin';
+            if (cbStmtState.holderId !== 'all' && cbStmtState.holderId !== tH) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: 'in',
+              amount: amt,
+              title: `${getBankAccountName(e.fromBankId)} → ${getHolderDisplayName(tH)}`,
+              sub: e.note ? dispName(e.note) : 'Bank to Cash',
+              tag: '🏦→💵 Withdraw'
+            });
+          } else if (e.kind === 'partner_cash_transfer' || (e.kind === 'journal' && e.journalTransferType === 'cash_to_cash')) {
+            const fH = e.fromHolderId || 'admin';
+            const tH = e.toHolderId || 'admin';
+            if (cbStmtState.holderId === 'all') {
+              movs.push({
+                entryId: e.id,
+                date: e.date || '',
+                time: e.time || '',
+                createdAt: Number(e.createdAt) || 0,
+                dir: 'transfer',
+                amount: amt,
+                title: `${getHolderDisplayName(fH)} → ${getHolderDisplayName(tH)}`,
+                sub: e.note ? dispName(e.note) : 'Partner Cash Transfer',
+                tag: '🔄 Transfer'
+              });
+            } else if (cbStmtState.holderId === fH) {
+              movs.push({
+                entryId: e.id,
+                date: e.date || '',
+                time: e.time || '',
+                createdAt: Number(e.createdAt) || 0,
+                dir: 'out',
+                amount: amt,
+                title: `→ ${getHolderDisplayName(tH)}`,
+                sub: e.note ? dispName(e.note) : 'Transfer Out',
+                tag: '🔄 Out'
+              });
+            } else if (cbStmtState.holderId === tH) {
+              movs.push({
+                entryId: e.id,
+                date: e.date || '',
+                time: e.time || '',
+                createdAt: Number(e.createdAt) || 0,
+                dir: 'in',
+                amount: amt,
+                title: `← ${getHolderDisplayName(fH)}`,
+                sub: e.note ? dispName(e.note) : 'Transfer In',
+                tag: '🔄 In'
+              });
+            }
+          }
+        } else {
+          // BANK MOVEMENTS
+          if (e.kind === 'bank') {
+            if (cbStmtState.bankId !== 'all' && e.bankId !== cbStmtState.bankId) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: e.dir === 'in' ? 'in' : 'out',
+              amount: amt,
+              title: e.partyName ? dispName(e.partyName) : getBankAccountName(e.bankId),
+              sub: `🏦 ${getBankAccountName(e.bankId)} • ${getTransferModeLabel(e.transferMode)}${e.note ? ' • ' + dispName(e.note) : ''}`,
+              tag: e.dir === 'in' ? '🏦 + Bank In' : '🏦 - Bank Out'
+            });
+          } else if ((e.kind === 'expense' || e.kind === 'income') && e.paymentMode === 'bank') {
+            if (cbStmtState.bankId !== 'all' && e.bankId !== cbStmtState.bankId) return;
+            const isInc = e.kind === 'income';
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: isInc ? 'in' : 'out',
+              amount: amt,
+              title: dispName(e.partyName || (isInc ? 'ઇનકમ' : 'એક્સપેન્સ')),
+              sub: `🏦 ${getBankAccountName(e.bankId)} • ${getTransferModeLabel(e.transferMode)}${e.note ? ' • ' + dispName(e.note) : ''}`,
+              tag: isInc ? '💰 Income' : '💸 Expense'
+            });
+          } else if (e.kind === 'purchase' && e.paymentMode === 'bank') {
+            if (cbStmtState.bankId !== 'all' && e.bankId !== cbStmtState.bankId) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: 'out',
+              amount: amt,
+              title: dispName(e.partyName || 'પરચેઝ'),
+              sub: `🏦 ${getBankAccountName(e.bankId)} • 🛒 ${getProduct(e.product).short}`,
+              tag: '🛒 Purchase (Bank)'
+            });
+          } else if (e.kind === 'admin_adj' && e.adjTarget === 'bank') {
+            if (cbStmtState.bankId !== 'all' && e.bankId !== cbStmtState.bankId) return;
+            const isLess = e.adjDir === 'less';
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: isLess ? 'out' : 'in',
+              amount: amt,
+              title: dispName(e.note || (isLess ? 'Bank Less' : 'Bank Add')),
+              sub: `🏦 ${getBankAccountName(e.bankId)}`,
+              tag: isLess ? '🔐 - Less' : '🔐 + Add'
+            });
+          } else if (e.kind === 'journal' && e.journalTransferType === 'cash_to_bank') {
+            if (cbStmtState.bankId !== 'all' && e.toBankId !== cbStmtState.bankId) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: 'in',
+              amount: amt,
+              title: `${getHolderDisplayName(e.fromHolderId)} → ${getBankAccountName(e.toBankId)}`,
+              sub: e.note ? dispName(e.note) : 'Cash Deposited to Bank',
+              tag: '💵→🏦 Deposit'
+            });
+          } else if (e.kind === 'journal' && e.journalTransferType === 'bank_to_cash') {
+            if (cbStmtState.bankId !== 'all' && e.fromBankId !== cbStmtState.bankId) return;
+            movs.push({
+              entryId: e.id,
+              date: e.date || '',
+              time: e.time || '',
+              createdAt: Number(e.createdAt) || 0,
+              dir: 'out',
+              amount: amt,
+              title: `${getBankAccountName(e.fromBankId)} → ${getHolderDisplayName(e.toHolderId)}`,
+              sub: e.note ? dispName(e.note) : 'Cash Withdrawn from Bank',
+              tag: '🏦→💵 Withdraw'
+            });
+          } else if (e.kind === 'partner_bank_transfer' || (e.kind === 'journal' && e.journalTransferType === 'bank_to_bank')) {
+            if (cbStmtState.bankId === 'all') {
+              movs.push({
+                entryId: e.id,
+                date: e.date || '',
+                time: e.time || '',
+                createdAt: Number(e.createdAt) || 0,
+                dir: 'transfer',
+                amount: amt,
+                title: `${getBankAccountName(e.fromBankId)} → ${getBankAccountName(e.toBankId)}`,
+                sub: e.note ? dispName(e.note) : 'Bank to Bank Transfer',
+                tag: '🔄 Transfer'
+              });
+            } else if (cbStmtState.bankId === e.fromBankId) {
+              movs.push({
+                entryId: e.id,
+                date: e.date || '',
+                time: e.time || '',
+                createdAt: Number(e.createdAt) || 0,
+                dir: 'out',
+                amount: amt,
+                title: `→ ${getBankAccountName(e.toBankId)}`,
+                sub: e.note ? dispName(e.note) : 'Bank Transfer Out',
+                tag: '🔄 Out'
+              });
+            } else if (cbStmtState.bankId === e.toBankId) {
+              movs.push({
+                entryId: e.id,
+                date: e.date || '',
+                time: e.time || '',
+                createdAt: Number(e.createdAt) || 0,
+                dir: 'in',
+                amount: amt,
+                title: `← ${getBankAccountName(e.fromBankId)}`,
+                sub: e.note ? dispName(e.note) : 'Bank Transfer In',
+                tag: '🔄 In'
+              });
+            }
+          }
+        }
+      });
+
+      movs.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt - a.createdAt));
+
+      let totIn = 0, totOut = 0;
+      movs.forEach(m => {
+        if (m.dir === 'in') totIn = Math.round((totIn + m.amount) * 100) / 100;
+        else if (m.dir === 'out') totOut = Math.round((totOut + m.amount) * 100) / 100;
+      });
+      const netPeriod = Math.round((totIn - totOut) * 100) / 100;
+
+      const liveBal = !isBank
+        ? (cbStmtState.holderId === 'all' ? cb.cashBalance : (cb.cashByHolder[cbStmtState.holderId] || 0))
+        : (cbStmtState.bankId === 'all' ? cb.bankBalance : ((cb.byBank[cbStmtState.bankId] && cb.byBank[cbStmtState.bankId].balance) || 0));
+
+      const presets = [
+        { id: 'today', label: appLang === 'en' ? 'Today' : appLang === 'hi' ? 'आज' : 'આજનો' },
+        { id: 'week', label: appLang === 'en' ? '7 Days' : appLang === 'hi' ? '7 दिन' : '૭ દિવસ' },
+        { id: 'month', label: appLang === 'en' ? 'Month' : appLang === 'hi' ? 'महीना' : 'આ મહિનો' },
+        { id: 'all', label: appLang === 'en' ? 'All' : appLang === 'hi' ? 'सभी' : 'બધો જ' }
+      ];
+
+      const subTabs = [
+        { id: 'entries', label: appLang === 'en' ? '📋 Statement' : appLang === 'hi' ? '📋 स्टेटमेंट' : '📋 સ્ટેટમેન્ટ' },
+        { id: 'date', label: appLang === 'en' ? '📅 Date-wise' : appLang === 'hi' ? '📅 तारीख वाइज़' : '📅 તારીખ વાઈઝ' },
+        { id: 'head', label: appLang === 'en' ? '🏢 Head-wise' : appLang === 'hi' ? '🏢 खाता वाइज़' : '🏢 ખાતા વાઈઝ' }
+      ];
+
+      let listHtml = '';
+      if (cbStmtState.subTab === 'entries') {
+        listHtml = movs.length === 0
+          ? `<div class="text-center text-slate-400 py-6 font-bold">${appLang === 'en' ? 'No entries in selected date range' : appLang === 'hi' ? 'इस तारीख में कोई एंट्री नहीं है' : 'પસંદ કરેલ તારીખમાં કોઈ એન્ટ્રી નથી'}</div>`
+          : movs.map(m => {
+              const isPlus = m.dir === 'in';
+              const isMinus = m.dir === 'out';
+              return `
+                <div onclick="${m.entryId ? `openVoucherDetailPopup('${m.entryId}')` : ''}"
+                  class="bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 cursor-pointer">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                      <span>${escapeHtml(m.title)}</span>
+                      <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">${escapeHtml(m.tag)}</span>
+                    </div>
+                    <div class="text-[10px] font-bold text-slate-500 truncate mt-0.5">
+                      📅 ${formatDisplayDate(m.date)}${m.time ? ' • ' + formatDisplayTime(m.time) : ''}${m.sub ? ' • ' + escapeHtml(m.sub) : ''}
+                    </div>
+                  </div>
+                  <div class="text-sm font-extrabold shrink-0 ${isPlus ? 'text-emerald-700' : (isMinus ? 'text-rose-700' : 'text-indigo-700')}">
+                    ${isPlus ? '+' : (isMinus ? '-' : '')}${fmtRs(m.amount)}
+                  </div>
+                </div>
+              `;
+            }).join('');
+      } else if (cbStmtState.subTab === 'date') {
+        const dMap = {};
+        movs.forEach(m => {
+          const dt = m.date || '—';
+          if (!dMap[dt]) dMap[dt] = { date: dt, inAmt: 0, outAmt: 0, count: 0 };
+          dMap[dt].count += 1;
+          if (m.dir === 'in') dMap[dt].inAmt = Math.round((dMap[dt].inAmt + m.amount) * 100) / 100;
+          else if (m.dir === 'out') dMap[dt].outAmt = Math.round((dMap[dt].outAmt + m.amount) * 100) / 100;
+        });
+        const dList = Object.values(dMap).sort((a, b) => b.date.localeCompare(a.date));
+        listHtml = dList.length === 0
+          ? `<div class="text-center text-slate-400 py-6 font-bold">—</div>`
+          : dList.map(r => {
+              const netD = Math.round((r.inAmt - r.outAmt) * 100) / 100;
+              return `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold text-slate-900">📅 ${formatDisplayDate(r.date)} <span class="text-[10px] text-slate-500">(${r.count})</span></div>
+                    <div class="text-[10px] font-bold text-slate-600 mt-0.5">
+                      <span class="text-emerald-700">+${fmtRs(r.inAmt)}</span> • <span class="text-rose-700">-${fmtRs(r.outAmt)}</span>
+                    </div>
+                  </div>
+                  <div class="text-right">
+                    <div class="text-[9px] font-bold text-slate-500">${appLang === 'en' ? 'Net' : appLang === 'hi' ? 'नेट' : 'નેટ'}</div>
+                    <div class="text-sm font-extrabold ${netD >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtRs(netD)}</div>
+                  </div>
+                </div>
+              `;
+            }).join('');
+      } else {
+        const hMap = {};
+        movs.forEach(m => {
+          const k = m.title || '—';
+          if (!hMap[k]) hMap[k] = { title: k, inAmt: 0, outAmt: 0, count: 0 };
+          hMap[k].count += 1;
+          if (m.dir === 'in') hMap[k].inAmt = Math.round((hMap[k].inAmt + m.amount) * 100) / 100;
+          else if (m.dir === 'out') hMap[k].outAmt = Math.round((hMap[k].outAmt + m.amount) * 100) / 100;
+        });
+        const hList = Object.values(hMap).sort((a, b) => (b.inAmt + b.outAmt) - (a.inAmt + a.outAmt));
+        listHtml = hList.length === 0
+          ? `<div class="text-center text-slate-400 py-6 font-bold">—</div>`
+          : hList.map(h => `
+              <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                <div class="min-w-0 pr-2">
+                  <div class="font-extrabold text-slate-900 truncate">${escapeHtml(h.title)}</div>
+                  <div class="text-[10px] font-bold text-slate-500">${h.count} ${t('entriesWord')}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  ${h.inAmt > 0 ? `<div class="text-xs font-extrabold text-emerald-700">+${fmtRs(h.inAmt)}</div>` : ''}
+                  ${h.outAmt > 0 ? `<div class="text-xs font-extrabold text-rose-700">-${fmtRs(h.outAmt)}</div>` : ''}
+                </div>
+              </div>
+            `).join('');
+      }
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">
+              ${isBank
+                ? (appLang === 'en' ? '🏦 Bank Statement & Date Report' : appLang === 'hi' ? '🏦 बैंक स्टेटमेंट और तारीख रिपोर्ट' : '🏦 બેંક સ્ટેટમેન્ટ & તારીખ વાઈઝ રિપોર્ટ')
+                : (appLang === 'en' ? '💵 Cash Report & Statement' : appLang === 'hi' ? '💵 कैश रिपोर्ट और स्टेटमेंट' : '💵 કેશ રિપોર્ટ & સ્ટેટમેન્ટ')
+              }
+            </h3>
+            <p class="text-[10px] font-bold text-slate-500">
+              ${appLang === 'en' ? 'Live Current Balance:' : appLang === 'hi' ? 'अभी कुल बैलेंस:' : 'હાલનું લાઈવ બેલેન્સ:'} <b class="text-indigo-700">${fmtRs(liveBal)}</b>
+            </p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl mb-2.5">
+          <button type="button" onclick="cbStmtState.mode='cash'; renderCbStatementModal();"
+            class="py-1.5 rounded-xl text-xs font-extrabold transition ${!isBank ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-600'}">
+            💵 ${appLang === 'en' ? 'Cash Report' : appLang === 'hi' ? 'कैश रिपोर्ट' : 'કેશ રિપોર્ટ'}
+          </button>
+          <button type="button" onclick="cbStmtState.mode='bank'; renderCbStatementModal();"
+            class="py-1.5 rounded-xl text-xs font-extrabold transition ${isBank ? 'bg-indigo-600 text-white shadow' : 'text-slate-600'}">
+            🏦 ${appLang === 'en' ? 'Bank Statement' : appLang === 'hi' ? 'बैंक स्टेटमेंट' : 'બેંક સ્ટેટમેન્ટ'}
+          </button>
+        </div>
+
+        ${isBank ? `
+          <div class="flex gap-1 overflow-x-auto no-scrollbar pb-2">
+            <button type="button" onclick="cbStmtState.bankId='all'; renderCbStatementModal();"
+              class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-xl border ${cbStmtState.bankId === 'all' ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-700 border-slate-300'}">
+              🌐 ${appLang === 'en' ? 'All Banks' : appLang === 'hi' ? 'सभी बैंक' : 'બધી બેંક'}
+            </button>
+            ${allBanks.map(b => `
+              <button type="button" onclick="cbStmtState.bankId='${b.id}'; renderCbStatementModal();"
+                class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-xl border ${cbStmtState.bankId === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-700 border-slate-300'}">
+                🏦 ${escapeHtml(dispName(b.name))} (${fmtRs(b.balance)})
+              </button>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="flex gap-1 overflow-x-auto no-scrollbar pb-2">
+            <button type="button" onclick="cbStmtState.holderId='all'; renderCbStatementModal();"
+              class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-xl border ${cbStmtState.holderId === 'all' ? 'bg-amber-500 text-slate-950 border-amber-600' : 'bg-white text-slate-700 border-slate-300'}">
+              🌐 ${appLang === 'en' ? 'All Cash' : appLang === 'hi' ? 'सभी कैश' : 'બધી કેશ'}
+            </button>
+            ${cashHolders.map(h => `
+              <button type="button" onclick="cbStmtState.holderId='${h.id}'; renderCbStatementModal();"
+                class="shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-xl border ${cbStmtState.holderId === h.id ? 'bg-amber-500 text-slate-950 border-amber-600' : 'bg-white text-slate-700 border-slate-300'}">
+                ${escapeHtml(h.name)} (${fmtRs(cb.cashByHolder[h.id] || 0)})
+              </button>
+            `).join('')}
+          </div>
+        `}
+
+        <div class="grid grid-cols-4 gap-1 mb-2">
+          ${presets.map(pr => `
+            <button type="button" onclick="setCbStmtPreset('${pr.id}')"
+              class="py-1.5 px-1 rounded-xl text-[10px] font-extrabold border transition ${cbStmtState.preset === pr.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'}">
+              ${pr.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 mb-2.5">
+          <input type="date" value="${cbStmtState.fromDate}" onchange="cbStmtState.preset='custom'; cbStmtState.fromDate=this.value; renderCbStatementModal();"
+            class="w-full py-1 px-2 rounded-xl border border-slate-300 text-[11px] font-extrabold" />
+          <input type="date" value="${cbStmtState.toDate}" onchange="cbStmtState.preset='custom'; cbStmtState.toDate=this.value; renderCbStatementModal();"
+            class="w-full py-1 px-2 rounded-xl border border-slate-300 text-[11px] font-extrabold" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 mb-2.5 text-center text-xs">
+          <div class="bg-emerald-50 border border-emerald-300 rounded-xl p-1.5">
+            <div class="text-[9px] font-bold text-emerald-900">${appLang === 'en' ? 'In (+)' : appLang === 'hi' ? 'आवक (+)' : 'આવક (+)'}</div>
+            <div class="text-xs font-extrabold text-emerald-700">+${fmtRs(totIn)}</div>
+          </div>
+          <div class="bg-rose-50 border border-rose-300 rounded-xl p-1.5">
+            <div class="text-[9px] font-bold text-rose-900">${appLang === 'en' ? 'Out (-)' : appLang === 'hi' ? 'जावक (-)' : 'જાવક (-)'}</div>
+            <div class="text-xs font-extrabold text-rose-700">-${fmtRs(totOut)}</div>
+          </div>
+          <div class="bg-slate-900 text-white rounded-xl p-1.5">
+            <div class="text-[9px] font-bold text-amber-300">${appLang === 'en' ? 'Period Net' : appLang === 'hi' ? 'नेट' : 'સમયગાળા નેટ'}</div>
+            <div class="text-xs font-extrabold text-white">${fmtRs(netPeriod)}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1 mb-2">
+          ${subTabs.map(st => `
+            <button type="button" onclick="cbStmtState.subTab='${st.id}'; renderCbStatementModal();"
+              class="py-1.5 px-1 rounded-xl border text-[10px] font-extrabold transition ${cbStmtState.subTab === st.id ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+              ${st.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="space-y-1.5 max-h-[38vh] overflow-y-auto pr-0.5 text-xs">
+          ${listHtml}
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
+    }
+
     function openTotalCashBreakdownModal() {
       const cb = getCashBankSummary();
       const banks = Object.values(cb.byBank || {});
@@ -8939,13 +9472,15 @@ function splitBandhaPackets(rawPackets) {
           ` : ''}
 
           <div class="grid grid-cols-2 gap-2 text-xs">
-            <div onclick="openTotalCashBreakdownModal()" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-white/10 cursor-pointer">
+            <div onclick="openCashOrBankStatementModal('cash')" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-amber-300/30 cursor-pointer transition">
               <div class="text-[10px] text-amber-200 font-bold">${labels.cashBal}</div>
               <div class="text-base font-extrabold text-amber-300 mt-0.5">${fmtRs(cb.cashBalance)}</div>
+              <div class="text-[9px] text-amber-100/80 font-bold mt-0.5">${appLang === 'en' ? 'Tap for Date Statement →' : appLang === 'hi' ? 'तारीख वाइज़ स्टेटमेंट →' : 'તારીખ વાઈઝ સ્ટેટમેન્ટ →'}</div>
             </div>
-            <div onclick="openTotalCashBreakdownModal()" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-white/10 cursor-pointer">
+            <div onclick="openCashOrBankStatementModal('bank', 'all')" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-indigo-300/30 cursor-pointer transition">
               <div class="text-[10px] text-indigo-200 font-bold">${labels.bankBal}</div>
               <div class="text-base font-extrabold text-indigo-200 mt-0.5">${fmtRs(cb.bankBalance)}</div>
+              <div class="text-[9px] text-indigo-100/80 font-bold mt-0.5">${appLang === 'en' ? 'Tap for Bank Statement →' : appLang === 'hi' ? 'बैंक स्टेटमेंट देखें →' : 'બેંક સ્ટેટમેન્ટ જુઓ →'}</div>
             </div>
             <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
               <div class="text-[10px] text-emerald-200 font-bold">${labels.totSales}</div>
@@ -8968,7 +9503,7 @@ function splitBandhaPackets(rawPackets) {
           ${bankList.length > 0 ? `
             <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
               ${bankList.map(bk => `
-                <div onclick="openTotalCashBreakdownModal()" class="shrink-0 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1.5 text-[11px] cursor-pointer">
+                <div onclick="openCashOrBankStatementModal('bank', '${bk.id}')" class="shrink-0 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl px-2.5 py-1.5 text-[11px] cursor-pointer transition">
                   <span class="font-bold text-indigo-200">🏦 ${escapeHtml(dispName(bk.name))}:</span>
                   <b class="text-emerald-300 ml-1">${fmtRs(bk.balance)}</b>
                 </div>
