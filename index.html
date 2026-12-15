@@ -1466,6 +1466,7 @@
           { id: 'rt_surat', name: 'સુરત' }
         ],
         salesParties: [],
+        purchaseParties: [],
         partners: [
           { id: 'prt_jagdish', name: 'જગદીશભાઈ' }
         ],
@@ -1606,6 +1607,7 @@
             accounts: (parsed.accounts && Array.isArray(parsed.accounts.entries)) ? { entries: parsed.accounts.entries } : { entries: [] },
             salesRoutes: Array.isArray(parsed.salesRoutes) ? parsed.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }],
             salesParties: Array.isArray(parsed.salesParties) ? parsed.salesParties : [],
+            purchaseParties: Array.isArray(parsed.purchaseParties) ? parsed.purchaseParties : [],
             partners: Array.isArray(parsed.partners) ? parsed.partners : [{ id: 'prt_jagdish', name: 'જગદીશભાઈ' }],
             bankAccounts: Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts : [],
             deletedEntryIds: Array.isArray(parsed.deletedEntryIds) ? parsed.deletedEntryIds : [],
@@ -1668,6 +1670,7 @@
           : ((db.accounts && Array.isArray(db.accounts.entries) && db.accounts.entries.length > 0) ? db.accounts : (remote.accounts && Array.isArray(remote.accounts.entries) ? { entries: remote.accounts.entries } : { entries: [] })),
         salesRoutes: (Array.isArray(remote.salesRoutes) && remote.salesRoutes.length > 0) ? remote.salesRoutes : ((Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) ? db.salesRoutes : [{ id: 'rt_surat', name: 'સુરત' }]),
         salesParties: (Array.isArray(remote.salesParties) && remote.salesParties.length > 0) ? remote.salesParties : ((Array.isArray(db.salesParties) && db.salesParties.length > 0) ? db.salesParties : []),
+        purchaseParties: (Array.isArray(remote.purchaseParties) && remote.purchaseParties.length > 0) ? remote.purchaseParties : ((Array.isArray(db.purchaseParties) && db.purchaseParties.length > 0) ? db.purchaseParties : []),
         partners: (Array.isArray(remote.partners) && remote.partners.length > 0) ? remote.partners : ((Array.isArray(db.partners) && db.partners.length > 0) ? db.partners : []),
         bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : []),
         deletedEntryIds: Array.from(new Set([...(Array.isArray(db.deletedEntryIds) ? db.deletedEntryIds : []), ...(Array.isArray(remote.deletedEntryIds) ? remote.deletedEntryIds : [])])).slice(-2000),
@@ -5066,6 +5069,7 @@
               accounts: (imported.accounts && Array.isArray(imported.accounts.entries)) ? imported.accounts : (db.accounts || { entries: [] }),
               salesRoutes: Array.isArray(imported.salesRoutes) ? imported.salesRoutes : (db.salesRoutes || []),
               salesParties: Array.isArray(imported.salesParties) ? imported.salesParties : (db.salesParties || []),
+              purchaseParties: Array.isArray(imported.purchaseParties) ? imported.purchaseParties : (db.purchaseParties || []),
               partners: Array.isArray(imported.partners) ? imported.partners : (db.partners || []),
               bankAccounts: Array.isArray(imported.bankAccounts) ? imported.bankAccounts : (db.bankAccounts || []),
               expenseHeads: Array.isArray(imported.expenseHeads) ? imported.expenseHeads : (db.expenseHeads || []),
@@ -5748,6 +5752,40 @@
       renderCurrentView();
       showToast('✅');
     }
+
+    function onPurchasePartySelectChange() {
+      const sel = document.getElementById('accPurchasePartySel');
+      const pInp = document.getElementById('accPartyInp');
+      if (sel && pInp && sel.value) {
+        const pp = (db.purchaseParties || []).find(x => x.id === sel.value);
+        if (pp) pInp.value = dispName(pp.name);
+      }
+      refreshPurchasePartyPreview();
+    }
+
+    function refreshPurchasePartyPreview() {
+      const selId = document.getElementById('accPurchasePartySel')?.value || '';
+      const box = document.getElementById('accPurchasePartyPreview');
+      if (!box) return;
+      if (!selId) {
+        box.textContent = appLang === 'en' ? 'Select a purchase party to view payable balance' : appLang === 'hi' ? 'बकाया राशि देखने के लिए पार्टी चुनें' : 'ચૂકવવાની બાકી રકમ જોવા પરચેઝ પાર્ટી પસંદ કરો';
+        return;
+      }
+      const pp = (db.purchaseParties || []).find(x => x.id === selId);
+      if (!pp) return;
+      const ps = getPurchasePartySummary(pp.id, pp.name);
+      const addAmt = Number(document.getElementById('accAmtInp')?.value) || 0;
+      const mode = document.getElementById('accPayModeSel')?.value || 'credit';
+      const afterPayable = mode === 'credit' ? Math.round((ps.payableDue + addAmt) * 100) / 100 : ps.payableDue;
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span>${appLang === 'en' ? 'Current Payable:' : appLang === 'hi' ? 'अभी देने बाकी:' : 'હાલ ચૂકવવાના બાકી:'} <b class="text-rose-700">${fmtRs(ps.payableDue)}</b></span>
+          <span>${appLang === 'en' ? 'After Entry:' : appLang === 'hi' ? 'एंट्री बाद:' : 'એન્ટ્રી પછી:'} <b class="text-blue-900">${fmtRs(afterPayable)}</b></span>
+        </div>
+      `;
+    }
+
 
     function deleteTxConfirm(txId) {
       if (!canUserDeleteTx()) return;
@@ -6927,14 +6965,22 @@
     }
 
     function getPartySalesSummary(partyId, partyNameFallback) {
+      const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
+        (partyId && p.id === partyId) ||
+        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+      );
+      const opBal = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
+      const opType = (prtObj && prtObj.openingType === 'payable') ? 'payable' : 'receivable';
+
       let soldBandha = 0;
-      let soldAmount = 0;
-      let totalSettledOnParty = 0;
+      let soldAmount = opType === 'receivable' ? opBal : 0;
+      let totalSettledOnParty = opType === 'payable' ? opBal : 0;
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
       accEntries.forEach(e => {
         const matchParty = (partyId && e.partyId === partyId) ||
-          (partyNameFallback && e.partyName && String(e.partyName).trim() === String(partyNameFallback).trim());
+          (prtObj && e.partyId === prtObj.id) ||
+          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
         if (!matchParty) return;
         const amt = Number(e.amount) || 0;
         const b = Number(e.bandha) || 0;
@@ -6955,11 +7001,182 @@
 
       const dueAmount = Math.max(0, Math.round((soldAmount - totalSettledOnParty) * 100) / 100);
       return {
+        openingBalance: opBal,
+        openingType: opType,
         soldBandha,
         soldAmount,
         totalReceived: totalSettledOnParty,
         dueAmount
       };
+    }
+
+    function getPurchasePartySummary(partyId, partyNameFallback) {
+      const pObj = (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(p =>
+        (partyId && (p.id === partyId || p.purchasePartyId === partyId)) ||
+        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+      );
+      const opBal = Math.max(0, Number(pObj && pObj.openingBalance) || 0);
+      const opType = (pObj && pObj.openingType === 'receivable') ? 'receivable' : 'payable';
+
+      let purchasedBandha = 0;
+      let purchasedAmount = opType === 'payable' ? opBal : 0;
+      let paidAmount = opType === 'receivable' ? opBal : 0;
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      accEntries.forEach(e => {
+        const matchParty = (partyId && (e.purchasePartyId === partyId || e.partyId === partyId)) ||
+          (pObj && (e.purchasePartyId === pObj.id || e.partyId === pObj.id)) ||
+          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
+        if (!matchParty) return;
+        const amt = Number(e.amount) || 0;
+        const b = Number(e.bandha) || 0;
+        if (e.kind === 'purchase') {
+          purchasedBandha += b;
+          purchasedAmount = Math.round((purchasedAmount + amt) * 100) / 100;
+          if (e.paymentMode === 'cash' || e.paymentMode === 'bank') {
+            paidAmount = Math.round((paidAmount + amt) * 100) / 100;
+          }
+        } else if ((e.kind === 'cash' && e.dir === 'out') || (e.kind === 'bank' && e.dir === 'out')) {
+          paidAmount = Math.round((paidAmount + amt) * 100) / 100;
+        }
+      });
+
+      const netDiff = Math.round((purchasedAmount - paidAmount) * 100) / 100;
+      const payableDue = netDiff > 0 ? netDiff : 0;
+      const receivableDue = netDiff < 0 ? Math.abs(netDiff) : 0;
+
+      return {
+        openingBalance: opBal,
+        openingType: opType,
+        purchasedBandha,
+        purchasedAmount,
+        paidAmount,
+        payableDue,
+        receivableDue,
+        dueAmount: payableDue
+      };
+    }
+
+    function openAddPurchasePartyModal(reopenPurchaseEntry) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const plist = Array.isArray(db.purchaseParties) ? db.purchaseParties : [];
+
+      openModal(`
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h3 class="text-base font-extrabold text-blue-950">🛒 ${appLang === 'en' ? 'Purchase Parties & Opening Balance' : appLang === 'hi' ? 'परचेज़ पार्टी और ओपनिंग बैलेंस' : 'પરચેઝ પાર્ટી & ઓપનિંગ બેલેન્સ'}</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Purchase Party Name *' : appLang === 'hi' ? 'परचेज़ पार्टी का नाम *' : 'પરચેઝ પાર્ટીનું નામ *'}</label>
+        <input id="newPurPartyNameInp" type="text" placeholder="વિશાલભાઈ / विशालभाई" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Opening Balance (₹)' : appLang === 'hi' ? 'शुरुआती बाकी (₹)' : 'ઓપનિંગ બેલેન્સ (₹)'}</label>
+            <input id="newPurPartyOpAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="800000" class="w-full py-2 px-3 rounded-xl border border-blue-300 bg-blue-50/40 text-sm font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Balance Type' : appLang === 'hi' ? 'हिसाब का प्रकार' : 'ચૂકવવાના / લેવાના'}</label>
+            <select id="newPurPartyOpTypeSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold">
+              <option value="payable" selected>🔴 ${appLang === 'en' ? 'To Pay (Credit)' : appLang === 'hi' ? 'चुकाने बाकी (Credit)' : 'ચૂકવવાના બાકી (દેવા)'}</option>
+              <option value="receivable">🟢 ${appLang === 'en' ? 'To Receive (Debit)' : appLang === 'hi' ? 'लेने बाकी (Debit)' : 'લેવાના બાકી (લેણા)'}</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('mobileOpt')}</label>
+        <input id="newPurPartyPhoneInp" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold mb-3" />
+
+        <button type="button" onclick="saveNewPurchaseParty(${reopenPurchaseEntry ? 'true' : 'false'})" class="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow mb-3">
+          ${t('saveBtn')}
+        </button>
+
+        ${plist.length > 0 ? `
+          <div class="border-t border-slate-200 pt-2.5 space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+            <div class="text-[11px] font-extrabold text-slate-700">${appLang === 'en' ? 'Saved Purchase Parties:' : appLang === 'hi' ? 'मौजूदा परचेज़ पार्टियां:' : 'સેવ થયેલ પરચેઝ પાર્ટીઓ:'}</div>
+            ${plist.map(p => {
+              const ps = getPurchasePartySummary(p.id, p.name);
+              return `
+                <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-slate-900 truncate">🛒 ${escapeHtml(dispName(p.name))}</div>
+                    <div class="text-[10px] font-bold text-slate-500">
+                      ${appLang === 'en' ? 'Pur:' : appLang === 'hi' ? 'परचेज़:' : 'પરચેઝ:'} <b>${fmtRs(ps.purchasedAmount)}</b> • ${appLang === 'en' ? 'Paid:' : appLang === 'hi' ? 'चुकाया:' : 'ચૂકવેલ:'} <b>${fmtRs(ps.paidAmount)}</b>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="text-right">
+                      ${ps.receivableDue > 0
+                        ? `<span class="text-xs font-extrabold text-emerald-700">${appLang === 'en' ? 'Rec:' : appLang === 'hi' ? 'लेने:' : 'લેવાના:'} ${fmtRs(ps.receivableDue)}</span>`
+                        : `<span class="text-xs font-extrabold text-rose-700">${appLang === 'en' ? 'Pay:' : appLang === 'hi' ? 'देने:' : 'ચૂકવવાના:'} ${fmtRs(ps.payableDue)}</span>`
+                      }
+                    </div>
+                    ${(session && session.role === 'admin') ? `
+                      <button type="button" onclick="deletePurchasePartyConfirm('${p.id}')" class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2 py-1 rounded-lg">🗑️</button>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      `);
+    }
+
+    async function saveNewPurchaseParty(reopenPurchaseEntry) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const name = (document.getElementById('newPurPartyNameInp')?.value || '').trim();
+      if (!name) return showToast('!');
+      const opAmt = Math.max(0, Number(document.getElementById('newPurPartyOpAmtInp')?.value) || 0);
+      const opType = document.getElementById('newPurPartyOpTypeSel')?.value === 'receivable' ? 'receivable' : 'payable';
+      const phone = (document.getElementById('newPurPartyPhoneInp')?.value || '').trim();
+
+      if (!Array.isArray(db.purchaseParties)) db.purchaseParties = [];
+      const newParty = {
+        id: 'pprt_' + Date.now(),
+        name,
+        phone,
+        openingBalance: opAmt,
+        openingType: opType,
+        createdAt: Date.now()
+      };
+      db.purchaseParties.push(newParty);
+
+      await cloudAutoPush();
+      showToast('✅');
+      if (reopenPurchaseEntry) {
+        openAccountEntryModal('purchase', newParty.id);
+      } else {
+        closeModal();
+        renderCurrentView();
+      }
+    }
+
+    function deletePurchasePartyConfirm(partyId) {
+      if (!session || session.role !== 'admin') return;
+      const p = (db.purchaseParties || []).find(x => x.id === partyId);
+      if (!p) return;
+      const ps = getPurchasePartySummary(p.id, p.name);
+      if (Math.abs(ps.payableDue) > 0 || Math.abs(ps.receivableDue) > 0 || ps.purchasedAmount > 0) {
+        openModal(`
+          <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+            <h3 class="text-base font-extrabold text-rose-700">⚠️ ${appLang === 'en' ? 'Balance Pending' : appLang === 'hi' ? 'बैलेंस बाकी है' : 'પાર્ટીમાં બેલેન્સ બાકી છે'}</h3>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
+          <div class="bg-rose-50 border border-rose-300 rounded-2xl p-3 text-xs text-rose-950 font-bold mb-3">
+            <div>🛒 <b>${escapeHtml(dispName(p.name))}</b></div>
+            <div class="mt-1">${appLang === 'en' ? 'Payable:' : appLang === 'hi' ? 'देने बाकी:' : 'ચૂકવવાના બાકી:'} <b>${fmtRs(ps.payableDue)}</b> • ${appLang === 'en' ? 'Receivable:' : appLang === 'hi' ? 'लेने बाकी:' : 'લેવાના બાકી:'} <b>${fmtRs(ps.receivableDue)}</b></div>
+          </div>
+          <button type="button" onclick="openAddPurchasePartyModal(false)" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">${t('closeBtn')}</button>
+        `);
+        return;
+      }
+      db.purchaseParties = (db.purchaseParties || []).filter(x => x.id !== partyId);
+      cloudAutoPush().then(() => {
+        openAddPurchasePartyModal(false);
+        renderCurrentView();
+        showToast('🗑️');
+      });
     }
 
     function buildBankAndModeSelectorHtml(prefix, partyId, routeId, isSaleModal) {
@@ -9589,6 +9806,10 @@ function splitBandhaPackets(rawPackets) {
                   class="text-[10px] font-extrabold bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 px-2 py-1 rounded-xl border border-sky-400/30">
                   + ${appLang === 'en' ? 'Party' : appLang === 'hi' ? 'पार्टी' : 'પાર્ટી'}
                 </button>
+                <button type="button" onclick="openAddPurchasePartyModal(false)"
+                  class="text-[10px] font-extrabold bg-blue-500/25 hover:bg-blue-500/35 text-blue-200 px-2 py-1 rounded-xl border border-blue-400/30">
+                  + ${appLang === 'en' ? 'Pur. Party' : appLang === 'hi' ? 'परचेज़ पार्टी' : 'પરચેઝ પાર્ટી'}
+                </button>
                 <button type="button" onclick="openPartnerTransferModal('cash')"
                   class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
                   🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
@@ -10991,6 +11212,25 @@ function splitBandhaPackets(rawPackets) {
             <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
           </select>
         ` : (kind === 'purchase' ? `
+          <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-extrabold text-blue-950">🛒 ${appLang === 'en' ? 'Purchase Party *' : appLang === 'hi' ? 'परचेज़ पार्टी चुनें *' : 'પરચેઝ પાર્ટી પસંદ કરો *'}</label>
+              <button type="button" onclick="openAddPurchasePartyModal(true)" class="text-[10px] font-extrabold bg-blue-600 text-white px-2.5 py-1 rounded-lg shadow-sm">
+                + ${appLang === 'en' ? 'New Party' : appLang === 'hi' ? 'नई पार्टी' : 'નવી પાર્ટી'}
+              </button>
+            </div>
+            <select id="accPurchasePartySel" onchange="onPurchasePartySelectChange()" class="w-full py-2 px-2.5 rounded-xl border border-blue-300 bg-white text-xs font-extrabold">
+              <option value="">${appLang === 'en' ? '-- Select Purchase Party --' : appLang === 'hi' ? '-- परचेज़ पार्टी चुनें --' : '-- પરચેઝ પાર્ટી પસંદ કરો --'}</option>
+              ${(Array.isArray(db.purchaseParties) ? db.purchaseParties : []).map(pp => {
+                const pps = getPurchasePartySummary(pp.id, pp.name);
+                return `<option value="${pp.id}">${escapeHtml(dispName(pp.name))} (${appLang === 'en' ? 'Pay:' : appLang === 'hi' ? 'देने:' : 'ચૂકવવાના:'} ${fmtRs(pps.payableDue)})</option>`;
+              }).join('')}
+            </select>
+            <div id="accPurchasePartyPreview" class="text-[11px] font-extrabold text-blue-950 bg-white/90 border border-blue-200 rounded-xl px-2.5 py-1.5">
+              ${appLang === 'en' ? 'Select a purchase party to view payable balance' : appLang === 'hi' ? 'बकाया राशि देखने के लिए पार्टी चुनें' : 'ચૂકવવાની બાકી રકમ જોવા પરચેઝ પાર્ટી પસંદ કરો'}
+            </div>
+          </div>
+
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
           <select id="accProdSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
             ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
@@ -11006,8 +11246,8 @@ function splitBandhaPackets(rawPackets) {
             </div>
           </div>
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
-          <select id="accPayModeSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
-            <option value="credit">${appLang === 'en' ? 'Credit (Udhar)' : appLang === 'hi' ? 'उधार (Credit)' : 'ઉધાર (Credit)'}</option>
+          <select id="accPayModeSel" onchange="refreshPurchasePartyPreview()" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+            <option value="credit" selected>${appLang === 'en' ? 'Credit / Due (Adds to Payable)' : appLang === 'hi' ? 'उधार / बाकी (देने में जुड़ेगा)' : 'ઉધાર / બાકી (ચૂકવવાના બાકીમાં ઉમેરાશે)'}</option>
             <option value="cash">${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}</option>
             <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
           </select>
@@ -11080,11 +11320,18 @@ function splitBandhaPackets(rawPackets) {
       }
 
       if (!db.accounts) db.accounts = { entries: [] };
-      const partyName = (document.getElementById('accPartyInp')?.value || '').trim();
-      const matchedParty = (Array.isArray(db.salesParties) ? db.salesParties : []).find(pt =>
-        String(pt.name || '').trim().toLowerCase() === partyName.toLowerCase() ||
-        String(dispName(pt.name || '')).trim().toLowerCase() === partyName.toLowerCase()
-      );
+      const selPurPartyId = kind === 'purchase' ? (document.getElementById('accPurchasePartySel')?.value || '') : '';
+      const matchedPurParty = kind === 'purchase'
+        ? (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(pp => pp.id === selPurPartyId)
+        : null;
+      const rawPartyInp = (document.getElementById('accPartyInp')?.value || '').trim();
+      const partyName = matchedPurParty ? matchedPurParty.name : rawPartyInp;
+      const matchedParty = kind === 'purchase'
+        ? matchedPurParty
+        : (Array.isArray(db.salesParties) ? db.salesParties : []).find(pt =>
+            String(pt.name || '').trim().toLowerCase() === partyName.toLowerCase() ||
+            String(dispName(pt.name || '')).trim().toLowerCase() === partyName.toLowerCase()
+          );
       const debitHead = (document.getElementById('accDebitInp')?.value || '').trim();
       const creditHead = (document.getElementById('accCreditInp')?.value || '').trim();
       const weight = Number(document.getElementById('accWeightInp')?.value) || 0;
@@ -11156,7 +11403,9 @@ function splitBandhaPackets(rawPackets) {
         fromBankId: jFromBank,
         toBankId: jToBank,
         partyId: (!isExpOrInc && matchedParty) ? matchedParty.id : '',
-        routeId: (!isExpOrInc && matchedParty) ? matchedParty.routeId : '',
+        purchasePartyId: kind === 'purchase' && matchedPurParty ? matchedPurParty.id : '',
+        partyType: kind === 'purchase' ? 'purchase' : (kind === 'sales' ? 'sales' : ''),
+        routeId: (!isExpOrInc && matchedParty && matchedParty.routeId) ? matchedParty.routeId : '',
         partyName: isExpOrInc ? headLabel : (computedParty || (kind === 'journal' ? `${debitHead} / ${creditHead}` : '')),
         debitHead: computedDr,
         creditHead: computedCr,
