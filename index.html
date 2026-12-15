@@ -8028,12 +8028,57 @@ function openReadyStockRatesModal() {
       const curProd = getProduct(mfgSelectedProd);
       const curBom = getManufacturingBomForProduct(mfgSelectedProd);
       const purItems = getPurchaseItemsList();
+      const rawSummaryList = getRawMaterialStockSummary();
+      const rawRateById = {};
+      rawSummaryList.forEach(rm => {
+        rawRateById[rm.id] = Math.max(0, Number(rm.rate) || 0);
+      });
+
+      let totalBomCostPerBandha = 0;
+      const bomRowsWithCost = curBom.map((row, idx) => {
+        const it = purItems.find(x => x.id === row.itemId);
+        const uRaw = String((it && it.unit) || '').trim();
+        const uStr = row.unitMode === 'gram' ? 'g' : (uRaw || 'kg');
+        const qtyPerB = Math.max(0, Number(row.qtyPerBandha) || 0);
+
+        let qtyInItemUnit = qtyPerB;
+        if (row.unitMode === 'gram') {
+          const uLow = uRaw.toLowerCase();
+          if (!/gram|gm|ગ્રામ|ग्राम/.test(uLow)) {
+            qtyInItemUnit = qtyPerB / 1000;
+          }
+        } else {
+          const uLow = uRaw.toLowerCase();
+          if (/gram|gm|ગ્રામ|ग्राम/.test(uLow) && qtyPerB >= 50) {
+            // keep as entered if unit itself is grams
+          }
+        }
+
+        const itemRate = Math.max(0, Number((it && (it.rate ?? it.lastRate)) ?? rawRateById[row.itemId] ?? 0) || 0);
+        const lineCost = Math.round((qtyInItemUnit * itemRate) * 100) / 100;
+        totalBomCostPerBandha = Math.round((totalBomCostPerBandha + lineCost) * 100) / 100;
+
+        return {
+          idx,
+          row,
+          it,
+          uStr,
+          qtyPerB,
+          itemRate,
+          lineCost
+        };
+      });
+
+      const ladyWagePerBandha = getRate(mfgSelectedProd);
+      const totalMakeCostPerBandha = Math.round((totalBomCostPerBandha + ladyWagePerBandha) * 100) / 100;
+      const sellRatePerBandha = getSalesRate(mfgSelectedProd);
+      const estProfitPerBandha = Math.round((sellRatePerBandha - totalMakeCostPerBandha) * 100) / 100;
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-purple-900">🏭 ${appLang === 'en' ? 'Manufacturing Setup (1 Bandha BOM)' : appLang === 'hi' ? 'मैन्युफैक्चरिंग सेटअप (1 बांधा BOM)' : 'મેન્યુફેક્ચરિંગ સેટઅપ (૧ બાંધાનો હિસાબ)'}</h3>
-            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Set once — applies automatically to new goods given to ladies' : appLang === 'hi' ? 'एक बार सेट करें — आगे लेडीज़ को दिए जाने वाले नए माल पर लागू होगा' : 'એકવાર સેટ કરો — હવે પછી લેડીઝને અપાતા નવા માલમાંથી ઓટો માઇનસ થશે'}</p>
+            <h3 class="text-base font-extrabold text-purple-900">🏭 ${appLang === 'en' ? 'Manufacturing Setup & Costing (1 Bandha)' : appLang === 'hi' ? 'मैन्युफैक्चरिंग सेटअप और लागत (1 बांधा)' : 'મેન્યુફેક્ચરિંગ સેટઅપ & પડતર (૧ બાંધાનો ખર્ચ)'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Set once — shows exact item cost, total cost & profit per Bandha' : appLang === 'hi' ? 'एक बार सेट करें — हर आइटम की लागत, कुल लागत और मुनाफ़ा दिखेगा' : 'એકવાર સેટ કરો — દરેક આઈટમનો ખર્ચ, કુલ પડતર અને નફો/નુકસાન દેખાશે'}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
@@ -8052,6 +8097,30 @@ function openReadyStockRatesModal() {
           }).join('')}
         </div>
 
+        <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-purple-200 font-bold">🧶 ${appLang === 'en' ? 'Raw Material Cost / 1 Bandha:' : appLang === 'hi' ? 'रॉ मटेरियल लागत / 1 बांधा:' : 'રો-મટીરીયલ ખર્ચ / ૧ બાંધો:'}</span>
+            <span class="font-extrabold text-purple-300 text-sm">${fmtRs(totalBomCostPerBandha)}</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">👩 ${appLang === 'en' ? 'Ladies Wage / 1 Bandha:' : appLang === 'hi' ? 'लेडीज़ मज़दूरी / 1 बांधा:' : 'લેડીઝ મજૂરી / ૧ બાંધો:'}</span>
+            <span class="font-extrabold text-amber-300">${fmtRs(ladyWagePerBandha)}</span>
+          </div>
+          <div class="pt-1.5 border-t border-white/15 flex items-center justify-between">
+            <span class="font-extrabold text-emerald-300">💰 ${appLang === 'en' ? 'Total Cost / 1 Bandha:' : appLang === 'hi' ? 'कुल तैयार लागत / 1 बांधा:' : 'કુલ તૈયાર પડતર / ૧ બાંધો:'}</span>
+            <span class="text-base font-extrabold text-white">${fmtRs(totalMakeCostPerBandha)}</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] pt-1 border-t border-white/10">
+            <span class="text-slate-300 font-semibold">${appLang === 'en' ? 'Sale Rate:' : appLang === 'hi' ? 'बिक्री रेट:' : 'વેચાણ રેટ:'} <b class="text-blue-300">${fmtRs(sellRatePerBandha)}</b></span>
+            <span class="font-extrabold ${estProfitPerBandha >= 0 ? 'text-emerald-300' : 'text-rose-300'}">
+              ${estProfitPerBandha >= 0
+                ? (appLang === 'en' ? 'Profit / Bandha:' : appLang === 'hi' ? 'नफ़ा / बांधा:' : 'નફો / બાંધો:')
+                : (appLang === 'en' ? 'Loss / Bandha:' : appLang === 'hi' ? 'नुकसान / बांधा:' : 'નુકસાન / બાંધો:')
+              } ${fmtRs(estProfitPerBandha)}
+            </span>
+          </div>
+        </div>
+
         <div class="bg-purple-50/80 border border-purple-200 rounded-2xl p-2.5 mb-3 space-y-2">
           <div class="text-xs font-extrabold text-purple-950">
             ${curProd.short} — ${appLang === 'en' ? 'Add Raw Material Per 1 Bandha:' : appLang === 'hi' ? '1 बांधा में जाने वाला रॉ मटेरियल जोड़ें:' : '૧ બાંધામાં જતી રો-મટીરીયલ આઈટમ ઉમેરો:'}
@@ -8063,7 +8132,10 @@ function openReadyStockRatesModal() {
             </div>
           ` : `
             <select id="mfgItemSel" onchange="onMfgItemSelectChange()" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
-              ${purItems.map(it => `<option value="${it.id}">${escapeHtml(dispName(it.name))} (${escapeHtml(it.unit || 'kg')})</option>`).join('')}
+              ${purItems.map(it => {
+                const rVal = Math.max(0, Number(it.rate ?? it.lastRate) || 0);
+                return `<option value="${it.id}">${escapeHtml(dispName(it.name))} (${escapeHtml(it.unit || 'kg')}${rVal > 0 ? ' • ' + fmtRs(rVal) : ''})</option>`;
+              }).join('')}
             </select>
 
             <div class="grid grid-cols-2 gap-2">
@@ -8090,26 +8162,27 @@ function openReadyStockRatesModal() {
 
         <div class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5 text-xs">
           <div class="text-[11px] font-extrabold text-slate-700">
-            📋 ${curProd.short} ${appLang === 'en' ? 'Configured Items (Per 1 Bandha):' : appLang === 'hi' ? 'सेट की गई आइटम (1 बांधा):' : 'સેટ કરેલ આઈટમો (૧ બાંધા મુજબ):'}
+            📋 ${curProd.short} ${appLang === 'en' ? 'Configured Items & Cost (Per 1 Bandha):' : appLang === 'hi' ? 'सेट की गई आइटम और लागत (1 बांधा):' : 'સેટ કરેલ આઈટમો & રકમ (૧ બાંધા મુજબ):'}
           </div>
-          ${curBom.length === 0 ? `
+          ${bomRowsWithCost.length === 0 ? `
             <div class="text-[11px] text-slate-400 text-center py-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">—</div>
-          ` : curBom.map((row, idx) => {
-            const it = purItems.find(x => x.id === row.itemId);
-            const uStr = row.unitMode === 'gram' ? 'g' : (it && it.unit ? it.unit : 'kg');
-            return `
-              <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                <div class="min-w-0">
-                  <div class="font-extrabold text-slate-900 truncate">📦 ${it ? escapeHtml(dispName(it.name)) : escapeHtml(row.itemId)}</div>
-                  <div class="text-[10px] font-bold text-purple-800">${fmtNum(row.qtyPerBandha)} ${escapeHtml(uStr)} / 1 ${t('bandho')}</div>
+          ` : bomRowsWithCost.map(itemObj => `
+            <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <div class="min-w-0">
+                <div class="font-extrabold text-slate-900 truncate">📦 ${itemObj.it ? escapeHtml(dispName(itemObj.it.name)) : escapeHtml(itemObj.row.itemId)}</div>
+                <div class="text-[10px] font-bold text-slate-600">
+                  ${fmtNum(itemObj.qtyPerB)} ${escapeHtml(itemObj.uStr)} / 1 ${t('bandho')}${itemObj.itemRate > 0 ? ` • @${fmtRs(itemObj.itemRate)}/${escapeHtml(itemObj.it && itemObj.it.unit ? itemObj.it.unit : 'unit')}` : ''}
                 </div>
-                <button type="button" onclick="removeMfgBomRow('${mfgSelectedProd}', ${idx})"
-                  class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-xs font-extrabold text-purple-900 bg-purple-100 px-2 py-0.5 rounded-lg">${fmtRs(itemObj.lineCost)}</span>
+                <button type="button" onclick="removeMfgBomRow('${mfgSelectedProd}', ${itemObj.idx})"
+                  class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2 py-1 rounded-lg">
                   🗑️
                 </button>
               </div>
-            `;
-          }).join('')}
+            </div>
+          `).join('')}
         </div>
 
         <div class="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[10px] font-bold text-slate-500">
@@ -8122,47 +8195,6 @@ function openReadyStockRatesModal() {
           </button>
         </div>
       `);
-    }
-
-    function onMfgItemSelectChange() {
-      const selId = document.getElementById('mfgItemSel')?.value || '';
-      const it = getPurchaseItemsList().find(x => x.id === selId);
-      const lbl = document.getElementById('mfgQtyLbl');
-      if (lbl && it) {
-        lbl.textContent = `${appLang === 'en' ? 'Qty per 1 Bandha' : appLang === 'hi' ? '1 बांधा में मात्रा' : '૧ બાંધામાં જથ્થો'} (${it.unit || 'kg'}) *`;
-      }
-    }
-
-    async function addMfgBomRow(pid) {
-      if (!session || session.role !== 'admin') return;
-      const mfg = ensureManufacturingConfig();
-      const itemId = document.getElementById('mfgItemSel')?.value || '';
-      const qtyPerBandha = Math.max(0, Number(document.getElementById('mfgQtyInp')?.value) || 0);
-      const unitMode = document.getElementById('mfgUnitModeSel')?.value || 'item_unit';
-      if (!itemId || qtyPerBandha <= 0) return showToast('!');
-
-      const arr = getManufacturingBomForProduct(pid);
-      const existingIdx = arr.findIndex(r => r.itemId === itemId);
-      if (existingIdx >= 0) {
-        arr[existingIdx] = { itemId, qtyPerBandha, unitMode };
-      } else {
-        arr.push({ itemId, qtyPerBandha, unitMode });
-      }
-      if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
-        mfg.enabledFromTs = Date.now();
-      }
-      await cloudAutoPush();
-      openManufacturingModal(pid);
-      showToast('✅');
-    }
-
-    async function removeMfgBomRow(pid, idx) {
-      if (!session || session.role !== 'admin') return;
-      const arr = getManufacturingBomForProduct(pid);
-      arr.splice(idx, 1);
-      await cloudAutoPush();
-      openManufacturingModal(pid);
-      showToast('🗑️');
     }
 
     function getRawMaterialStockSummary() {
