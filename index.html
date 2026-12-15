@@ -8017,25 +8017,10 @@ function openReadyStockRatesModal() {
 
     let mfgSelectedProd = 'green';
 
-    function openManufacturingModal(pid) {
-      if (!session || session.role !== 'admin') {
-        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
-      }
-      const mfg = ensureManufacturingConfig();
-      if (pid && PRODUCTS.some(p => p.id === pid)) {
-        mfgSelectedProd = pid;
-      }
-      const curProd = getProduct(mfgSelectedProd);
-      const curBom = getManufacturingBomForProduct(mfgSelectedProd);
-      const purItems = getPurchaseItemsList();
-      const rawSummaryList = getRawMaterialStockSummary();
-      const rawRateById = {};
-      rawSummaryList.forEach(rm => {
-        rawRateById[rm.id] = Math.max(0, Number(rm.rate) || 0);
-      });
-
-      let totalBomCostPerBandha = 0;
-      const bomRowsWithCost = curBom.map((row, idx) => {
+    function computeBomCostPerBandha(pid, purItems, rawRateById) {
+      const curBom = getManufacturingBomForProduct(pid);
+      let totalBomCost = 0;
+      const rows = curBom.map((row, idx) => {
         const it = purItems.find(x => x.id === row.itemId);
         const uRaw = String((it && it.unit) || '').trim();
         const uStr = row.unitMode === 'gram' ? 'g' : (uRaw || 'kg');
@@ -8047,16 +8032,11 @@ function openReadyStockRatesModal() {
           if (!/gram|gm|ગ્રામ|ग्राम/.test(uLow)) {
             qtyInItemUnit = qtyPerB / 1000;
           }
-        } else {
-          const uLow = uRaw.toLowerCase();
-          if (/gram|gm|ગ્રામ|ग्राम/.test(uLow) && qtyPerB >= 50) {
-            // keep as entered if unit itself is grams
-          }
         }
 
         const itemRate = Math.max(0, Number((it && (it.rate ?? it.lastRate)) ?? rawRateById[row.itemId] ?? 0) || 0);
         const lineCost = Math.round((qtyInItemUnit * itemRate) * 100) / 100;
-        totalBomCostPerBandha = Math.round((totalBomCostPerBandha + lineCost) * 100) / 100;
+        totalBomCost = Math.round((totalBomCost + lineCost) * 100) / 100;
 
         return {
           idx,
@@ -8068,8 +8048,30 @@ function openReadyStockRatesModal() {
           lineCost
         };
       });
+      return { totalBomCost, rows };
+    }
 
-      const ladyWagePerBandha = getRate(mfgSelectedProd);
+    function openManufacturingModal(pid) {
+      if (!session || session.role !== 'admin') {
+        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
+      }
+      const mfg = ensureManufacturingConfig();
+      if (pid && PRODUCTS.some(p => p.id === pid)) {
+        mfgSelectedProd = pid;
+      }
+      const curProd = getProduct(mfgSelectedProd);
+      const purItems = getPurchaseItemsList();
+
+      const rawRateById = {};
+      purItems.forEach(it => {
+        rawRateById[it.id] = Math.max(0, Number(it.rate ?? it.lastRate) || 0);
+      });
+
+      const { totalBomCost: totalBomCostPerBandha, rows: bomRowsWithCost } = computeBomCostPerBandha(mfgSelectedProd, purItems, rawRateById);
+
+      // Wage rate set in db.rates is for 1 pair (2 bandhas when returned double), so per 1 bandha wage is half
+      const pairWageRate = getRate(mfgSelectedProd);
+      const ladyWagePerBandha = Math.round((pairWageRate / 2) * 100) / 100;
       const totalMakeCostPerBandha = Math.round((totalBomCostPerBandha + ladyWagePerBandha) * 100) / 100;
       const sellRatePerBandha = getSalesRate(mfgSelectedProd);
       const estProfitPerBandha = Math.round((sellRatePerBandha - totalMakeCostPerBandha) * 100) / 100;
@@ -8103,7 +8105,7 @@ function openReadyStockRatesModal() {
             <span class="font-extrabold text-purple-300 text-sm">${fmtRs(totalBomCostPerBandha)}</span>
           </div>
           <div class="flex items-center justify-between">
-            <span class="text-slate-300 font-bold">👩 ${appLang === 'en' ? 'Ladies Wage / 1 Bandha:' : appLang === 'hi' ? 'लेडीज़ मज़दूरी / 1 बांधा:' : 'લેડીઝ મજૂરી / ૧ બાંધો:'}</span>
+            <span class="text-slate-300 font-bold">👩 ${appLang === 'en' ? 'Ladies Wage / 1 Bandha (2x=${fmtRs(pairWageRate)}):' : appLang === 'hi' ? 'लेडीज़ मज़दूरी / 1 बांधा (2x=${fmtRs(pairWageRate)}):' : `લેડીઝ મજૂરી / ૧ બાંધો (2x=${fmtRs(pairWageRate)}):`}</span>
             <span class="font-extrabold text-amber-300">${fmtRs(ladyWagePerBandha)}</span>
           </div>
           <div class="pt-1.5 border-t border-white/15 flex items-center justify-between">
@@ -8195,6 +8197,51 @@ function openReadyStockRatesModal() {
           </button>
         </div>
       `);
+    }
+
+    function onMfgItemSelectChange() {
+      const selId = document.getElementById('mfgItemSel')?.value || '';
+      const it = getPurchaseItemsList().find(x => x.id === selId);
+      const lbl = document.getElementById('mfgQtyLbl');
+      if (lbl && it) {
+        lbl.textContent = `${appLang === 'en' ? 'Qty per 1 Bandha' : appLang === 'hi' ? '1 बांधा में मात्रा' : '૧ બાંધામાં જથ્થો'} (${it.unit || 'kg'}) *`;
+      }
+    }
+
+    async function addMfgBomRow(pid) {
+      if (!session || session.role !== 'admin') return;
+      const mfg = ensureManufacturingConfig();
+      const itemId = document.getElementById('mfgItemSel')?.value || '';
+      const qtyPerBandha = Math.max(0, Number(document.getElementById('mfgQtyInp')?.value) || 0);
+      const unitMode = document.getElementById('mfgUnitModeSel')?.value || 'item_unit';
+      if (!itemId || qtyPerBandha <= 0) {
+        return showToast(appLang === 'en' ? 'Enter quantity > 0' : appLang === 'hi' ? 'मात्रा लिखें' : 'જથ્થો લખો');
+      }
+
+      const arr = getManufacturingBomForProduct(pid);
+      const existingIdx = arr.findIndex(r => r.itemId === itemId);
+      if (existingIdx >= 0) {
+        arr[existingIdx] = { itemId, qtyPerBandha, unitMode };
+      } else {
+        arr.push({ itemId, qtyPerBandha, unitMode });
+      }
+      if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
+        mfg.enabledFromTs = Date.now();
+      }
+      saveLocalDbOnly();
+      openManufacturingModal(pid);
+      showToast('✅');
+      try { await cloudAutoPush(); } catch (e) {}
+    }
+
+    async function removeMfgBomRow(pid, idx) {
+      if (!session || session.role !== 'admin') return;
+      const arr = getManufacturingBomForProduct(pid);
+      arr.splice(idx, 1);
+      saveLocalDbOnly();
+      openManufacturingModal(pid);
+      showToast('🗑️');
+      try { await cloudAutoPush(); } catch (e) {}
     }
 
     function getRawMaterialStockSummary() {
