@@ -4235,6 +4235,160 @@
       `);
     }
 
+    function getCompleteBalanceSheetData() {
+      const stk = getStockSummary();
+      const rawList = getRawMaterialStockSummary();
+      const cb = getCashBankSummary();
+      const recList = getSalesReceivablePartiesList();
+
+      let readyStockValue = 0;
+      const readyProdRows = PRODUCTS.map(p => {
+        const st = stk.byProd[p.id];
+        const bQty = Number(st.stockBandha) || 0;
+        const sRate = getSalesRate(p.id);
+        const val = Math.round((bQty * sRate) * 100) / 100;
+        readyStockValue = Math.round((readyStockValue + val) * 100) / 100;
+        return {
+          product: p,
+          bandha: bQty,
+          rate: sRate,
+          value: val
+        };
+      });
+
+      const rawStockValue = Number(rawList.totalRawValue) || 0;
+      const totalStockValue = Math.round((readyStockValue + rawStockValue) * 100) / 100;
+
+      const cashBalance = Number(cb.cashBalance) || 0;
+      const bankBalance = Number(cb.bankBalance) || 0;
+      const receivableDue = Math.round(recList.reduce((acc, x) => acc + (Number(x.dueAmount) || 0), 0) * 100) / 100;
+
+      const purParties = Array.isArray(db.purchaseParties) ? db.purchaseParties : [];
+      let payableDue = 0;
+      const purDueRows = [];
+      purParties.forEach(pp => {
+        const ps = getPurchasePartySummary(pp.id, pp.name);
+        if (ps.payableDue > 0) {
+          payableDue = Math.round((payableDue + ps.payableDue) * 100) / 100;
+          purDueRows.push({
+            id: pp.id,
+            name: pp.name,
+            due: ps.payableDue
+          });
+        }
+      });
+
+      const gJob = getGlobalSummary();
+      const ladiesWageDue = Number(gJob.totalDueWage) || 0;
+
+      const totalAssets = Math.round((readyStockValue + rawStockValue + cashBalance + bankBalance + receivableDue) * 100) / 100;
+      const totalLiabilities = Math.round((payableDue + ladiesWageDue) * 100) / 100;
+      const netPosition = Math.round((totalAssets - totalLiabilities) * 100) / 100;
+
+      return {
+        readyProdRows,
+        readyStockValue,
+        rawList,
+        rawStockValue,
+        totalStockValue,
+        cashBalance,
+        bankBalance,
+        receivableDue,
+        recList,
+        payableDue,
+        purDueRows,
+        ladiesWageDue,
+        totalAssets,
+        totalLiabilities,
+        netPosition
+      };
+    }
+
+    function openBalanceSheetModal() {
+      if (!canUserViewSalesAccountReport()) return;
+      const bs = getCompleteBalanceSheetData();
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">⚖️ ${appLang === 'en' ? 'Business Balance Sheet' : appLang === 'hi' ? 'बिज़नेस बैलेंस शीट' : 'બિઝનેસ બેલેન્સ શીટ (ક્યાં ઊભા છીએ)'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Ready Stock + Raw Stock + Cash + Bank - Due' : appLang === 'hi' ? 'रेडी स्टॉक + रॉ स्टॉक + कैश + बैंक - बाकी' : 'રેડી માલ + રો-મટીરીયલ સ્ટોક + કેશ + બેંક - લેતી-દેતી'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 text-white rounded-2xl p-3.5 mb-3 space-y-2 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">${appLang === 'en' ? 'Total Assets (Stock + Cash + Bank + To Receive):' : appLang === 'hi' ? 'कुल संपत्ति (स्टॉक + कैश + बैंक + लेने बाकी):' : 'કુલ જમા / માલ-મિલકત (સ્ટોક + કેશ + બેંક + લેણા):'}</span>
+            <span class="font-extrabold text-emerald-300 text-sm">${fmtRs(bs.totalAssets)}</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">${appLang === 'en' ? 'Total Due to Pay (Purchase + Ladies Wage):' : appLang === 'hi' ? 'कुल देने बाकी (परचेज़ + मज़दूरी):' : 'કુલ ચૂકવવાના બાકી (પરચેઝ + લેડીઝ મજૂરી):'}</span>
+            <span class="font-extrabold text-rose-300 text-sm">-${fmtRs(bs.totalLiabilities)}</span>
+          </div>
+          <div class="pt-2 border-t border-white/15 flex items-center justify-between">
+            <span class="text-xs font-extrabold text-amber-300">${appLang === 'en' ? 'Net Position (Where You Stand):' : appLang === 'hi' ? 'नेट स्थिति (आप कहाँ खड़े हैं):' : 'નેટ પોઝિશન (બધું બાદ કરતાં તમે ક્યાં છો):'}</span>
+            <span class="text-lg font-extrabold ${bs.netPosition >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${fmtRs(bs.netPosition)}</span>
+          </div>
+        </div>
+
+        <div class="space-y-2.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+          <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between font-extrabold text-emerald-950">
+              <span>🎨 ${appLang === 'en' ? 'Ready Stock Value (4 Main Colors)' : appLang === 'hi' ? 'रेडी स्टॉक वैल्यू (4 मुख्य कलर)' : 'રેડી માલ સ્ટોક વેલ્યુ (૪ મુખ્ય કલર)'}</span>
+              <span class="text-emerald-700">${fmtRs(bs.readyStockValue)}</span>
+            </div>
+            ${bs.readyProdRows.map(r => `
+              <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-emerald-200/70 text-[11px]">
+                <span class="font-bold text-slate-800">${r.product.short}: <b>${fmtNum(r.bandha)}</b> ${t('bandha')} @ ${fmtRs(r.rate)}</span>
+                <span class="font-extrabold text-emerald-700">${fmtRs(r.value)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between font-extrabold text-indigo-950">
+              <span>🧶 ${appLang === 'en' ? 'Raw Material Stock Value' : appLang === 'hi' ? 'रॉ मटेरियल स्टॉक वैल्यू' : 'રો-મટીરીયલ સ્ટોક વેલ્યુ'}</span>
+              <span class="text-indigo-700">${fmtRs(bs.rawStockValue)}</span>
+            </div>
+            ${bs.rawList.length === 0 ? `<div class="text-[11px] text-slate-400 text-center py-1">—</div>` : bs.rawList.map(rm => `
+              <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-indigo-200/70 text-[11px]">
+                <span class="font-bold text-slate-800 truncate pr-2">📦 ${escapeHtml(dispName(rm.name))}: <b>${fmtNum(rm.availUnitQty)} ${escapeHtml(rm.unit || '')}</b>${rm.rate > 0 ? ` @ ${fmtRs(rm.rate)}` : ''}</span>
+                <span class="font-extrabold text-indigo-700 shrink-0">${fmtRs(rm.stockValue)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-slate-700">💵 ${appLang === 'en' ? 'Cash Balance' : appLang === 'hi' ? 'कैश बैलेंस' : 'કેશ બેલેન્સ'}</span>
+              <span class="font-extrabold text-slate-900">${fmtRs(bs.cashBalance)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-slate-700">🏦 ${appLang === 'en' ? 'Bank Balance' : appLang === 'hi' ? 'बैंक बैलेंस' : 'બેંક બેલેન્સ'}</span>
+              <span class="font-extrabold text-slate-900">${fmtRs(bs.bankBalance)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-800">📈 ${appLang === 'en' ? 'Receivable Due (To Receive)' : appLang === 'hi' ? 'लेने बाकी उधारी' : 'ઉધાર લેવાના બાકી (લેણા)'}</span>
+              <span class="font-extrabold text-emerald-700">+${fmtRs(bs.receivableDue)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-rose-800">🛒 ${appLang === 'en' ? 'Payable Due (Purchase)' : appLang === 'hi' ? 'देने बाकी (परचेज़)' : 'દેવાના બાકી (પરચેઝ પાર્ટી)'}</span>
+              <span class="font-extrabold text-rose-700">-${fmtRs(bs.payableDue)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-amber-900">👩 ${appLang === 'en' ? 'Ladies Wage Due' : appLang === 'hi' ? 'लेडीज़ मज़दूरी बाकी' : 'લેડીઝ મજૂરી ચૂકવવાની બાકી'}</span>
+              <span class="font-extrabold text-amber-800">-${fmtRs(bs.ladiesWageDue)}</span>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
+    }
+
     function renderTotalAllInOneSection() {
       if (!canUserViewSalesAccountReport()) return '';
       const tr = buildTotalAllInOneReportData();
@@ -4256,6 +4410,23 @@
               ${appLang === 'en' ? 'ALL-IN-ONE' : appLang === 'hi' ? 'ऑल-इन-वन' : 'ઓલ-ઈન-વન'}
             </span>
           </div>
+          ${(() => {
+            const bs = getCompleteBalanceSheetData();
+            return `
+              <div onclick="openBalanceSheetModal()" class="bg-slate-950 hover:bg-slate-900 text-white rounded-2xl p-3 border border-amber-300/50 cursor-pointer transition space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-amber-300">⚖️ ${appLang === 'en' ? 'Balance Sheet & Stock Value (Tap to Open)' : appLang === 'hi' ? 'बैलेंस शीट और स्टॉक वैल्यू (खोलने के लिए टच करें)' : 'બેલેન્સ શીટ & સ્ટોક વેલ્યુ (ખોલવા ટચ કરો →)'}</span>
+                  <span class="text-sm font-extrabold ${bs.netPosition >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${fmtRs(bs.netPosition)}</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5 text-[10px] font-bold text-slate-200">
+                  <div>🎨 ${appLang === 'en' ? 'Ready Stock:' : appLang === 'hi' ? 'रेडी स्टॉक:' : 'રેડી માલ:'} <b class="text-emerald-300">${fmtRs(bs.readyStockValue)}</b></div>
+                  <div>🧶 ${appLang === 'en' ? 'Raw Stock:' : appLang === 'hi' ? 'रॉ स्टॉक:' : 'રો સ્ટોક:'} <b class="text-indigo-300">${fmtRs(bs.rawStockValue)}</b></div>
+                  <div>💵 ${appLang === 'en' ? 'Cash:' : appLang === 'hi' ? 'कैश:' : 'કેશ:'} <b>${fmtRs(bs.cashBalance)}</b> • 🏦 <b>${fmtRs(bs.bankBalance)}</b></div>
+                  <div>📌 ${appLang === 'en' ? 'Due + / -:' : appLang === 'hi' ? 'बाकी + / -:' : 'લેણા / દેણા:'} <b class="text-emerald-300">+${fmtRs(bs.receivableDue)}</b> / <b class="text-rose-300">-${fmtRs(bs.payableDue + bs.ladiesWageDue)}</b></div>
+                </div>
+              </div>
+            `;
+          })()}
 
           <div class="grid grid-cols-2 gap-2">
             <div onclick="openTotalAccountingPopup('sales', 'party')" class="bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-300 rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition">
@@ -7714,6 +7885,70 @@
       return Object.values(map);
     }
 
+    function getRawMaterialStockSummary() {
+      const items = getPurchaseItemsList();
+      const map = {};
+      items.forEach(it => {
+        const u = (it.unit || (appLang === 'en' ? 'unit' : appLang === 'hi' ? 'यूनिट' : 'યુનિટ')).trim();
+        const altU = (it.altUnit || '').trim();
+        const factor = Math.max(0, Number(it.altFactor) || 0);
+        const unitRate = Math.max(0, Number(it.rate ?? it.lastRate) || 0);
+        map[it.id] = {
+          id: it.id,
+          name: it.name,
+          unit: u,
+          altUnit: altU,
+          altFactor: factor,
+          rate: unitRate,
+          purchasedUnitQty: 0,
+          usedUnitQty: 0,
+          availUnitQty: 0,
+          availAltQty: 0,
+          stockValue: 0
+        };
+      });
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      accEntries.forEach(e => {
+        if (e.kind === 'purchase') {
+          const pid = e.purchaseItemId;
+          if (!pid || !map[pid]) return;
+          const q = Number(e.purchaseQty) || 0;
+          if (q > 0) {
+            map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
+          }
+          if ((Number(e.purchaseRate) || 0) > 0 && map[pid].rate <= 0) {
+            map[pid].rate = Number(e.purchaseRate);
+          }
+        } else if (e.kind === 'admin_adj' && e.adjTarget === 'raw') {
+          const pid = e.purchaseItemId;
+          if (!pid || !map[pid]) return;
+          const q = Number(e.adjQty) || 0;
+          if (q > 0) {
+            if (e.adjDir === 'less') {
+              map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty - q) * 1000) / 1000;
+            } else {
+              map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
+            }
+          }
+        }
+      });
+
+      let totalRawValue = 0;
+      Object.values(map).forEach(st => {
+        st.availUnitQty = Math.round((st.purchasedUnitQty - st.usedUnitQty) * 1000) / 1000;
+        if (st.altFactor > 0) {
+          st.availAltQty = Math.round((st.availUnitQty * st.altFactor) * 1000) / 1000;
+        }
+        st.stockValue = Math.round((st.availUnitQty * (Number(st.rate) || 0)) * 100) / 100;
+        totalRawValue = Math.round((totalRawValue + st.stockValue) * 100) / 100;
+      });
+
+      const list = Object.values(map);
+      list.totalRawValue = totalRawValue;
+      return list;
+    }
+
     function openPurchaseItemListModal(reopenPurchaseEntry) {
       if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const items = getPurchaseItemsList();
@@ -7722,7 +7957,7 @@
         <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5 mb-3">
           <div>
             <h3 class="text-base font-extrabold text-indigo-950">📦 ${appLang === 'en' ? 'Raw Material / Purchase Item List' : appLang === 'hi' ? 'रॉ मटेरियल / परचेज़ आइटम लिस्ट' : 'રો મટીરીયલ / પરચેઝ આઈટમ લિસ્ટ'}</h3>
-            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Main unit + optional Alternate Unit (e.g. 1 carton = 13200 pcs or 1 kg = 200 pcs)' : appLang === 'hi' ? 'मुख्य यूनिट + वैकल्पिक अल्टरनेट यूनिट (जैसे 1 कार्टन = 13200 पीस या 1 kg = 200 पीस)' : 'મુખ્ય યુનિટ + અલ્ટરનેટ યુનિટ (દા.ત. ૧ કાર્ટૂન = ૧૩૨૦૦ પીસ અથવા ૧ કિલો = ૨૦૦ નંગ)'}</p>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Set Unit, Alternate Unit & Rate (₹/unit or ₹/kg) for stock value' : appLang === 'hi' ? 'स्टॉक वैल्यू के लिए यूनिट, अल्टरनेट यूनिट और रेट (₹/यूनिट या ₹/kg) सेट करें' : 'સ્ટોક વેલ્યુ માટે યુનિટ, અલ્ટરનેટ યુનિટ અને રેટ (₹/યુનિટ અથવા ₹/kg) સેટ કરો'}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
@@ -7731,16 +7966,21 @@
         <input id="newPurItemNameInp" type="text" placeholder="${appLang === 'en' ? 'e.g. Tambaku Cartoon / Sopari' : appLang === 'hi' ? 'जैसे तंबाकू कार्टन / सुपारी' : 'દા.ત. તમાકુ કાર્ટૂન / સોપારી'}"
           class="w-full py-2.5 px-3 rounded-xl border border-indigo-300 bg-indigo-50/30 text-sm font-bold mb-2.5" />
 
-        <div class="grid grid-cols-2 gap-2 mb-2.5">
+        <div class="grid grid-cols-3 gap-2 mb-2.5">
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Purchase Unit *' : appLang === 'hi' ? 'परचेज़ यूनिट *' : 'પરચેઝ યુનિટ *'}</label>
-            <input id="newPurItemUnitInp" type="text" placeholder="carton / kg / pcs"
-              class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Unit *' : appLang === 'hi' ? 'यूनिट *' : 'યુનિટ *'}</label>
+            <input id="newPurItemUnitInp" type="text" placeholder="kg / carton"
+              class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Alternate Unit' : appLang === 'hi' ? 'अल्टरनेट यूनिट' : 'અલ્ટરનેટ યુનિટ'}</label>
-            <input id="newPurItemAltUnitInp" type="text" placeholder="pcs / kg / packet"
-              class="w-full py-2 px-2.5 rounded-xl border border-emerald-300 bg-emerald-50/40 text-xs font-bold" />
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Alt Unit' : appLang === 'hi' ? 'अल्टरनेट' : 'અલ્ટરનેટ'}</label>
+            <input id="newPurItemAltUnitInp" type="text" placeholder="pcs / kg"
+              class="w-full py-2 px-2 rounded-xl border border-emerald-300 bg-emerald-50/40 text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-amber-950 mb-1">₹ ${appLang === 'en' ? 'Rate / Unit' : appLang === 'hi' ? 'रेट / यूनिट' : 'રેટ / યુનિટ'}</label>
+            <input id="newPurItemRateInp" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"
+              class="w-full py-2 px-2 rounded-xl border border-amber-400 bg-amber-50/40 text-xs font-extrabold" />
           </div>
         </div>
 
@@ -7750,9 +7990,6 @@
           </label>
           <input id="newPurItemAltFactorInp" type="number" step="0.001" min="0" inputmode="decimal" placeholder="13200 / 200"
             class="w-full py-2 px-2.5 rounded-xl border border-emerald-300 bg-white text-sm font-extrabold" />
-          <p class="text-[10px] font-bold text-emerald-800 mt-1">
-            ${appLang === 'en' ? 'Example: Purchase Unit = carton, Alternate Unit = pcs, Qty in 1 = 13200 → 1 carton = 13,200 pcs.' : appLang === 'hi' ? 'उदाहरण: परचेज़ यूनिट = कार्टन, अल्टरनेट यूनिट = pcs, मात्रा = 13200 → 1 कार्टन = 13,200 पीस।' : 'દા.ત. પરચેઝ યુનિટ = carton, અલ્ટરનેટ યુનિટ = pcs, સંખ્યા = 13200 → ૧ કાર્ટૂનમાં ૧૩,૨૦૦ પીસ.'}
-          </p>
         </div>
 
         <button type="button" onclick="saveNewPurchaseItem(${reopenPurchaseEntry ? 'true' : 'false'})"
@@ -7763,23 +8000,26 @@
         ${items.length > 0 ? `
           <div class="border-t border-slate-200 pt-2.5 space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
             <div class="text-[11px] font-extrabold text-slate-700">${appLang === 'en' ? 'Saved Purchase Items:' : appLang === 'hi' ? 'सेव किए गए परचेज़ आइटम:' : 'સેવ થયેલ આઈટમ લિસ્ટ:'}</div>
-            ${items.map(it => `
-              <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
-                <div class="min-w-0">
-                  <div class="font-extrabold text-slate-900 truncate">📦 ${escapeHtml(dispName(it.name))}</div>
-                  <div class="text-[10px] font-bold text-slate-500">
-                    ${it.unit ? escapeHtml(it.unit) : ''}
-                    ${(it.altUnit && Number(it.altFactor) > 0) ? ` • 🔁 1 ${escapeHtml(it.unit || 'unit')} = ${fmtNum(it.altFactor)} ${escapeHtml(it.altUnit)}` : ''}
+            ${items.map(it => {
+              const rVal = Number(it.rate ?? it.lastRate) || 0;
+              return `
+                <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-slate-900 truncate">📦 ${escapeHtml(dispName(it.name))}</div>
+                    <div class="text-[10px] font-bold text-slate-500">
+                      ${it.unit ? escapeHtml(it.unit) : ''}${rVal > 0 ? ` • ${fmtRs(rVal)}/${escapeHtml(it.unit || 'unit')}` : ''}
+                      ${(it.altUnit && Number(it.altFactor) > 0) ? ` • 🔁 1=${fmtNum(it.altFactor)} ${escapeHtml(it.altUnit)}` : ''}
+                    </div>
                   </div>
+                  ${(session && session.role === 'admin') ? `
+                    <button type="button" onclick="deletePurchaseItem('${it.id}', ${reopenPurchaseEntry ? 'true' : 'false'})"
+                      class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
+                      🗑️
+                    </button>
+                  ` : ''}
                 </div>
-                ${(session && session.role === 'admin') ? `
-                  <button type="button" onclick="deletePurchaseItem('${it.id}', ${reopenPurchaseEntry ? 'true' : 'false'})"
-                    class="text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg shrink-0">
-                    🗑️
-                  </button>
-                ` : ''}
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         ` : ''}
       `);
@@ -7792,6 +8032,7 @@
       const unit = (document.getElementById('newPurItemUnitInp')?.value || '').trim();
       const altUnit = (document.getElementById('newPurItemAltUnitInp')?.value || '').trim();
       const altFactor = Math.max(0, Number(document.getElementById('newPurItemAltFactorInp')?.value) || 0);
+      const rate = Math.max(0, Number(document.getElementById('newPurItemRateInp')?.value) || 0);
       if (!Array.isArray(db.purchaseItems)) db.purchaseItems = [];
       const created = {
         id: 'pitem_' + Date.now(),
@@ -7799,6 +8040,8 @@
         unit,
         altUnit,
         altFactor,
+        rate,
+        lastRate: rate,
         createdAt: Date.now()
       };
       db.purchaseItems.push(created);
@@ -11405,7 +11648,7 @@ function splitBandhaPackets(rawPackets) {
     function openAdminPowerAdjModal(dirMode, targetMode) {
       if (!session || session.role !== 'admin') return;
       const adjDir = dirMode === 'less' ? 'less' : 'add';
-      const adjTarget = ['stock', 'cash', 'bank'].includes(targetMode) ? targetMode : 'stock';
+      const adjTarget = ['stock', 'raw', 'cash', 'bank'].includes(targetMode) ? targetMode : 'stock';
       const holders = getCashHoldersList();
       const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
         ? db.bankAccounts
