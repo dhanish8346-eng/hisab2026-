@@ -1907,7 +1907,16 @@
 
     function getCurrentStaffRecord() {
       if (!session || session.role !== 'staff') return null;
-      return db.staffUsers.find(u => u.id === session.staffId || u.phone === session.phone) || null;
+      const sPhone = String(session.phone || '').replace(/\D/g, '');
+      const sId = String(session.staffId || '').trim();
+      const sName = String(session.name || '').trim();
+      return db.staffUsers.find(u => {
+        const uPhone = String(u.phone || '').replace(/\D/g, '');
+        if (sId && u.id === sId) return true;
+        if (sPhone && uPhone && uPhone === sPhone) return true;
+        if (sName && u.name && String(u.name).trim() === sName) return true;
+        return false;
+      }) || null;
     }
 
     function canUserReadOnlyAccounts() {
@@ -5727,6 +5736,62 @@
         collectedIn,
         settledOut,
         balance
+      };
+    }
+
+    function getStaffDailyReconciliation(staffId, dateIso) {
+      const dt = dateIso || getTodayISO();
+      const stf = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
+      const stfName = (stf && stf.name) || '';
+      const matchIds = new Set([staffId, stf && stf.id, stf && stf.phone].filter(Boolean));
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+
+      let saleCount = 0;
+      let totalSoldBandha = 0;
+      let totalSoldAmt = 0;
+      let totalCashCollected = 0;
+      let totalBankCollected = 0;
+
+      accEntries.forEach(e => {
+        if (e.date !== dt) return;
+        const isMine = matchIds.has(e.staffId) ||
+          (stf && stf.phone && e.staffPhone === stf.phone) ||
+          (stfName && e.createdBy && String(e.createdBy).trim() === String(stfName).trim());
+        if (!isMine) return;
+
+        const amt = Number(e.amount) || 0;
+        if (e.kind === 'sales') {
+          saleCount += 1;
+          totalSoldBandha = Math.round((totalSoldBandha + (Number(e.bandha) || 0)) * 100) / 100;
+          totalSoldAmt = Math.round((totalSoldAmt + amt) * 100) / 100;
+          const cP = Math.max(0, Number(e.cashPart) || 0);
+          const bP = Math.max(0, Number(e.bankPart) || 0);
+          if (cP > 0 || bP > 0) {
+            totalCashCollected = Math.round((totalCashCollected + cP) * 100) / 100;
+            totalBankCollected = Math.round((totalBankCollected + bP) * 100) / 100;
+          } else if (e.paymentMode === 'cash') {
+            totalCashCollected = Math.round((totalCashCollected + amt) * 100) / 100;
+          } else if (e.paymentMode === 'bank') {
+            totalBankCollected = Math.round((totalBankCollected + amt) * 100) / 100;
+          }
+        } else if (e.kind === 'sales_pocket_in') {
+          totalCashCollected = Math.round((totalCashCollected + amt) * 100) / 100;
+        } else if (e.kind === 'bank' && e.dir === 'in') {
+          totalBankCollected = Math.round((totalBankCollected + amt) * 100) / 100;
+        }
+      });
+
+      const totalCollectedAll = Math.round((totalCashCollected + totalBankCollected) * 100) / 100;
+      const totalDueOnDaySales = Math.max(0, Math.round((totalSoldAmt - totalCollectedAll) * 100) / 100);
+
+      return {
+        saleCount,
+        totalSoldBandha,
+        totalSoldAmt,
+        totalCashCollected,
+        totalBankCollected,
+        totalCollectedAll,
+        totalDueOnDaySales
       };
     }
 
