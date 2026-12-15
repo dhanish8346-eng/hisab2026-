@@ -2725,7 +2725,7 @@
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
         </div>
 
-        <div class="grid grid-cols-3 gap-1.5 mb-3">
+        <div class="grid grid-cols-2 gap-1.5 mb-3">
           ${tabs.map(tb => `
             <button type="button" onclick="openDueWageBreakdownModal('${tb.id}')"
               class="py-2 px-1.5 rounded-xl border text-[11px] font-extrabold transition ${currentDueModalTab === tb.id ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-100 text-slate-700 border-slate-200'}">
@@ -7683,12 +7683,24 @@
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
       accEntries.forEach(e => {
-        if (e.kind !== 'purchase') return;
-        const pid = e.purchaseItemId;
-        if (!pid || !map[pid]) return;
-        const q = Number(e.purchaseQty) || 0;
-        if (q > 0) {
-          map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
+        if (e.kind === 'purchase') {
+          const pid = e.purchaseItemId;
+          if (!pid || !map[pid]) return;
+          const q = Number(e.purchaseQty) || 0;
+          if (q > 0) {
+            map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
+          }
+        } else if (e.kind === 'admin_adj' && e.adjTarget === 'raw') {
+          const pid = e.purchaseItemId;
+          if (!pid || !map[pid]) return;
+          const q = Number(e.adjQty) || 0;
+          if (q > 0) {
+            if (e.adjDir === 'less') {
+              map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty - q) * 1000) / 1000;
+            } else {
+              map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
+            }
+          }
         }
       });
 
@@ -11438,6 +11450,10 @@ function splitBandhaPackets(rawPackets) {
             class="py-2 px-2 rounded-xl border text-xs font-extrabold ${adjTarget === 'stock' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-300'}">
             📦 ${appLang === 'en' ? 'Stock' : appLang === 'hi' ? 'स्टॉक' : 'સ્ટોક'}
           </button>
+          <button type="button" onclick="openAdminPowerAdjModal('${adjDir}', 'raw')"
+            class="py-2 px-2 rounded-xl border text-xs font-extrabold ${adjTarget === 'raw' ? 'bg-emerald-700 text-white border-emerald-800' : 'bg-slate-50 text-slate-700 border-slate-300'}">
+            🧶 ${appLang === 'en' ? 'Raw Mat.' : appLang === 'hi' ? 'रॉ मटेरियल' : 'રો મટીરીયલ'}
+          </button>
           <button type="button" onclick="openAdminPowerAdjModal('${adjDir}', 'cash')"
             class="py-2 px-2 rounded-xl border text-xs font-extrabold ${adjTarget === 'cash' ? 'bg-amber-500 text-slate-950 border-amber-600' : 'bg-slate-50 text-slate-700 border-slate-300'}">
             💵 ${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}
@@ -11456,6 +11472,31 @@ function splitBandhaPackets(rawPackets) {
           <label class="block text-xs font-bold text-slate-700 mb-1">${t('bandhaCountLbl')} *</label>
           <input id="admAdjBandhaInp" type="number" inputmode="numeric" placeholder="300"
             class="w-full py-2.5 px-3 rounded-xl border-2 border-slate-400 text-base font-extrabold mb-2.5" />
+        ` : adjTarget === 'raw' ? `
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-extrabold text-emerald-950">🧶 ${appLang === 'en' ? 'Select Raw Material *' : appLang === 'hi' ? 'रॉ मटेरियल चुनें *' : 'રો મટીરીયલ પસંદ કરો *'}</label>
+              <button type="button" onclick="openPurchaseItemListModal(false)" class="text-[10px] font-extrabold bg-emerald-700 text-white px-2.5 py-1 rounded-lg">+ ${appLang === 'en' ? 'Item' : appLang === 'hi' ? 'आइटम' : 'આઈટમ'}</button>
+            </div>
+            <select id="admAdjRawItemSel" onchange="onAdmRawItemChange()" class="w-full py-2 px-2.5 rounded-xl border border-emerald-300 bg-white text-xs font-extrabold">
+              <option value="">${appLang === 'en' ? '-- Select Raw Material --' : appLang === 'hi' ? '-- रॉ मटेरियल चुनें --' : '-- રો મટીરીયલ પસંદ કરો --'}</option>
+              ${getPurchaseItemsList().map(it => `<option value="${it.id}">${escapeHtml(dispName(it.name))}${it.unit ? ' (' + escapeHtml(it.unit) + ')' : ''}${(it.altUnit && Number(it.altFactor) > 0) ? ' • ' + fmtNum(it.altFactor) + ' ' + escapeHtml(it.altUnit) : ''}</option>`).join('')}
+            </select>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label id="admAdjRawQtyLbl" class="block text-[11px] font-extrabold text-emerald-950 mb-1">${appLang === 'en' ? 'Qty *' : appLang === 'hi' ? 'मात्रा *' : 'જથ્થો / સંખ્યા *'}</label>
+                <input id="admAdjRawQtyInp" type="number" step="0.001" min="0" inputmode="decimal" oninput="recalcAdmRawPreview()" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-emerald-400 bg-white text-sm font-extrabold" />
+              </div>
+              <div>
+                <label id="admAdjRawAltLbl" class="block text-[11px] font-extrabold text-slate-700 mb-1">${appLang === 'en' ? 'Alt Qty (Optional)' : appLang === 'hi' ? 'अल्टरनेट मात्रा' : 'અલ્ટરનેટ જથ્થો'}</label>
+                <input id="admAdjRawAltInp" type="number" step="0.001" min="0" inputmode="decimal" placeholder="0"
+                  class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-sm font-extrabold" />
+              </div>
+            </div>
+            <div id="admAdjRawHint" class="text-[10px] font-bold text-emerald-800"></div>
+          </div>
         ` : adjTarget === 'cash' ? `
           <label class="block text-xs font-bold text-slate-700 mb-1">🤝 ${appLang === 'en' ? 'Cash Holder' : appLang === 'hi' ? 'कैश किसके पास?' : 'કેશ કોની પાસે?'}</label>
           <select id="admAdjCashHolderSel" class="w-full py-2 px-3 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-extrabold mb-2.5">
@@ -11524,6 +11565,38 @@ function splitBandhaPackets(rawPackets) {
           date: dt,
           time: tm,
           note: note || (adjDir === 'less' ? 'Stock Less' : 'Stock Add'),
+          createdAt: nowTs,
+          createdBy: byName
+        });
+      } else if (adjTarget === 'raw') {
+        const rawItemId = document.getElementById('admAdjRawItemSel')?.value || '';
+        const rawItem = getPurchaseItemsList().find(x => x.id === rawItemId);
+        if (!rawItem) return showToast(appLang === 'en' ? 'Select a raw material' : appLang === 'hi' ? 'रॉ मटेरियल चुनें' : 'રો મટીરીયલ પસંદ કરો');
+        const qty = Math.max(0, Number(document.getElementById('admAdjRawQtyInp')?.value) || 0);
+        const factor = Math.max(0, Number(rawItem.altFactor) || 0);
+        const rawAltVal = Number(document.getElementById('admAdjRawAltInp')?.value);
+        const altQty = (isFinite(rawAltVal) && rawAltVal > 0)
+          ? Math.round(rawAltVal * 1000) / 1000
+          : Math.round((qty * factor) * 1000) / 1000;
+        if (qty <= 0 && altQty <= 0) return showToast('!');
+
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_adj_r',
+          kind: 'admin_adj',
+          adjTarget: 'raw',
+          adjDir,
+          purchaseItemId: rawItem.id,
+          purchaseItemName: rawItem.name,
+          purchaseItemUnit: rawItem.unit || '',
+          purchaseAltUnit: rawItem.altUnit || '',
+          purchaseAltFactor: factor,
+          adjQty: qty,
+          adjAltQty: altQty,
+          partyName: `${adjDir === 'less' ? '➖ Less' : '➕ Add'} • ${dispName(rawItem.name)}`,
+          amount: 0,
+          date: dt,
+          time: tm,
+          note: note || (adjDir === 'less' ? 'Raw Material Less' : 'Opening Raw Stock'),
           createdAt: nowTs,
           createdBy: byName
         });
@@ -12771,6 +12844,40 @@ function splitBandhaPackets(rawPackets) {
       await cloudAutoPush();
       openVoucherDetailPopup(entryId);
       showToast('✅');
+    }
+
+    function onAdmRawItemChange() {
+      const selId = document.getElementById('admAdjRawItemSel')?.value || '';
+      const it = getPurchaseItemsList().find(x => x.id === selId);
+      const qLbl = document.getElementById('admAdjRawQtyLbl');
+      const aLbl = document.getElementById('admAdjRawAltLbl');
+      const hBox = document.getElementById('admAdjRawHint');
+      if (qLbl) {
+        qLbl.textContent = it && it.unit
+          ? `${appLang === 'en' ? 'Qty' : appLang === 'hi' ? 'मात्रा' : 'જથ્થો'} (${escapeHtml(it.unit)}) *`
+          : (appLang === 'en' ? 'Qty *' : appLang === 'hi' ? 'मात्रा *' : 'જથ્થો / સંખ્યા *');
+      }
+      if (aLbl) {
+        aLbl.textContent = it && it.altUnit
+          ? `${escapeHtml(it.altUnit)} (${appLang === 'en' ? 'Alt' : appLang === 'hi' ? 'अल्टरनेट' : 'અલ્ટરનેટ'})`
+          : (appLang === 'en' ? 'Alt Qty' : appLang === 'hi' ? 'अल्टरनेट' : 'અલ્ટરનેટ જથ્થો');
+      }
+      if (hBox) {
+        hBox.textContent = (it && it.altUnit && Number(it.altFactor) > 0)
+          ? `🔁 1 ${it.unit || 'unit'} = ${fmtNum(it.altFactor)} ${it.altUnit}`
+          : '';
+      }
+      recalcAdmRawPreview();
+    }
+
+    function recalcAdmRawPreview() {
+      const selId = document.getElementById('admAdjRawItemSel')?.value || '';
+      const it = getPurchaseItemsList().find(x => x.id === selId);
+      const qty = Math.max(0, Number(document.getElementById('admAdjRawQtyInp')?.value) || 0);
+      const aInp = document.getElementById('admAdjRawAltInp');
+      if (it && it.altUnit && Number(it.altFactor) > 0 && aInp) {
+        aInp.value = String(Math.round((qty * Number(it.altFactor)) * 1000) / 1000);
+      }
     }
 
     function openVoucherDetailPopup(entryId) {
