@@ -2094,12 +2094,7 @@
     }
 
         function getPendingWageDatesForStaff(staffId) {
-      const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
-      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
-      const matchNames = new Set([stfRec && stfRec.name].filter(Boolean));
-
-      // Collect wage items & payments across transactions (prioritizing items issued/collected by this staff or general if admin)
-      const isSpecificStaff = staffId && staffId !== ADMIN_POCKET_ID;
+      // Collect all wage-earning and payment transactions chronologically (oldest first)
       const wageItems = [];
       let totalPaidAll = 0;
 
@@ -2112,33 +2107,21 @@
         const wage = Number(tx.wageAmount) || 0;
         const paid = Number(tx.paidAmount) || 0;
         if (wage > 0) {
-          const belongsToStaff = !isSpecificStaff ||
-            matchIds.has(tx.issuedByStaffId) ||
-            matchIds.has(tx.collectedByStaffId) ||
-            (stfRec && stfRec.phone && (tx.issuedByStaffPhone === stfRec.phone || tx.collectedByStaffPhone === stfRec.phone)) ||
-            (tx.createdBy && matchNames.has(tx.createdBy));
-          if (belongsToStaff) {
-            wageItems.push({
-              id: tx.id,
-              date: tx.date || '',
-              workerId: tx.workerId || '',
-              product: tx.product || 'green',
-              wage: Math.round(wage * 100) / 100,
-              allocatedPaid: 0
-            });
-          }
+          wageItems.push({
+            id: tx.id,
+            date: tx.date || '',
+            workerId: tx.workerId || '',
+            product: tx.product || 'green',
+            wage: Math.round(wage * 100) / 100,
+            allocatedPaid: 0
+          });
         }
         if (paid > 0) {
-          const paidByThisStaff = !isSpecificStaff ||
-            matchIds.has(tx.paidByStaffId) ||
-            (stfRec && stfRec.phone && tx.paidByStaffPhone === stfRec.phone);
-          if (paidByThisStaff) {
-            totalPaidAll = Math.round((totalPaidAll + paid) * 100) / 100;
-          }
+          totalPaidAll = Math.round((totalPaidAll + paid) * 100) / 100;
         }
       });
 
-      // FIFO allocation: oldest wage items get settled first
+      // FIFO (Oldest-First): oldest wage items get paid first; once closed, excess flows to newer items
       let remPool = totalPaidAll;
       wageItems.forEach(item => {
         if (remPool <= 0) return;
