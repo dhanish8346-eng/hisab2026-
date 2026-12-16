@@ -1628,9 +1628,17 @@
               { id: 'inc_other', name: 'અન્ય આવક (Other Income)' },
               { id: 'inc_scrap', name: 'ભંગાર / સ્ક્રેપ વેચાણ' },
               { id: 'inc_comm', name: 'કમિશન આવક' }
-            ]
+            ],
+            manufacturing: (parsed.manufacturing && typeof parsed.manufacturing === 'object')
+              ? parsed.manufacturing
+              : {
+                  enabledFromTs: 0,
+                  deductFromDate: getTodayISO(),
+                  bomByProduct: { green: [], red: [], redeagle: [], blue: [] }
+                }
           };
           pruneDeletedRecords();
+          if (typeof ensureManufacturingConfig === 'function') ensureManufacturingConfig();
           return true;
         }
       } catch (e) {}
