@@ -4668,8 +4668,35 @@
         };
       });
 
+      // Staff Return Pocket value (in 2x bandha held with staff before settlement to main stock)
+      let staffRetPocketBandha = 0;
+      let staffRetPocketValue = 0;
+      const staffRetRows = [];
+      const activeStaff = (Array.isArray(db.staffUsers) ? db.staffUsers : []).filter(u => u.status !== 'deactivated');
+      activeStaff.forEach(u => {
+        const sp = getStaffBoraPocketSummary(u.id);
+        let uBandha = 0;
+        let uVal = 0;
+        PRODUCTS.forEach(p => {
+          const rb = Math.max(0, Number((sp.byProd && sp.byProd[p.id] && sp.byProd[p.id].retBalBandha) || 0));
+          const rVal = Math.round((rb * getSalesRate(p.id)) * 100) / 100;
+          uBandha += rb;
+          uVal = Math.round((uVal + rVal) * 100) / 100;
+        });
+        if (uBandha > 0 || uVal > 0) {
+          staffRetPocketBandha += uBandha;
+          staffRetPocketValue = Math.round((staffRetPocketValue + uVal) * 100) / 100;
+          staffRetRows.push({
+            staffId: u.id,
+            name: u.name,
+            bandha: uBandha,
+            value: uVal
+          });
+        }
+      });
+
       const rawStockValue = Number(rawList.totalRawValue) || 0;
-      const totalStockValue = Math.round((readyStockValue + ladiesStockValue + rawStockValue) * 100) / 100;
+      const totalStockValue = Math.round((readyStockValue + ladiesStockValue + staffRetPocketValue + rawStockValue) * 100) / 100;
 
       const cashBalance = Number(cb.cashBalance) || 0;
       const bankBalance = Number(cb.bankBalance) || 0;
@@ -4692,7 +4719,7 @@
 
       const ladiesWageDue = Number(gJob.totalDueWage) || 0;
 
-      const totalAssets = Math.round((readyStockValue + ladiesStockValue + rawStockValue + cashBalance + bankBalance + receivableDue) * 100) / 100;
+      const totalAssets = Math.round((readyStockValue + ladiesStockValue + staffRetPocketValue + rawStockValue + cashBalance + bankBalance + receivableDue) * 100) / 100;
       const totalLiabilities = Math.round((payableDue + ladiesWageDue) * 100) / 100;
       const netPosition = Math.round((totalAssets - totalLiabilities) * 100) / 100;
 
@@ -4701,6 +4728,9 @@
         readyStockValue,
         ladiesProdRows,
         ladiesStockValue,
+        staffRetPocketBandha,
+        staffRetPocketValue,
+        staffRetRows,
         rawList,
         rawStockValue,
         totalStockValue,
@@ -4773,6 +4803,24 @@
               <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-amber-200/80 text-[11px]">
                 <span class="font-bold text-slate-800">${r.product.short}: <b>${fmtNum(r.singleBandha)}</b> ${t('bandha')} → <b>${fmtNum(r.doubleBandha)}</b> (2x) @ ${fmtRs(r.rate)}</span>
                 <span class="font-extrabold text-amber-800">${fmtRs(r.value)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="bg-purple-50/80 border border-purple-300 rounded-2xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 font-extrabold text-purple-950">
+              <span>🧺 ${appLang === 'en' ? 'Staff Return Pocket (2x Before Settle)' : appLang === 'hi' ? 'स्टाफ रिटर्न पॉकेट (सेटल पहले 2x)' : 'સ્ટાફ રિટર્ન પોકેટ (સેટલ પહેલાં 2x)'}</span>
+              <span class="text-purple-800">${fmtRs(bs.staffRetPocketValue)}</span>
+            </div>
+            ${bs.staffRetRows.length === 0 ? `
+              <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-purple-200/70 text-[11px]">
+                <span class="font-bold text-slate-600">${fmtNum(bs.staffRetPocketBandha)} ${t('bandha')}</span>
+                <span class="font-extrabold text-purple-800">${fmtRs(bs.staffRetPocketValue)}</span>
+              </div>
+            ` : bs.staffRetRows.map(sr => `
+              <div onclick="closeModal(); openStaffBoraPocketModal('${sr.staffId}');" class="flex items-center justify-between bg-white hover:bg-purple-50 rounded-xl px-2.5 py-1.5 border border-purple-200/80 text-[11px] cursor-pointer">
+                <span class="font-bold text-slate-800">👷 ${escapeHtml(dispName(sr.name))}: <b>${fmtNum(sr.bandha)}</b> ${t('bandha')} (2x)</span>
+                <span class="font-extrabold text-purple-800">${fmtRs(sr.value)}</span>
               </div>
             `).join('')}
           </div>
@@ -9951,8 +9999,18 @@ function splitBandhaPackets(rawPackets) {
 
       db.transactions.forEach(tx => {
         if (tx.type === 'return') {
+          // If collected by a staff member, hold in staff return pocket until settled via staff_ret_settle
+          if (tx.collectedByStaffId || tx.collectedByStaffPhone || tx.collectedByStaffName) {
+            return;
+          }
           const pid = byProd[tx.product] ? tx.product : 'green';
           const b = (Number(tx.bandha) || 0) * 2;
+          const w = Number(tx.weight) || 0;
+          byProd[pid].returnedBandha += b;
+          byProd[pid].returnedWeight = Math.round((byProd[pid].returnedWeight + w) * 1000) / 1000;
+        } else if (tx.type === 'staff_ret_settle') {
+          const pid = byProd[tx.product] ? tx.product : 'green';
+          const b = Number(tx.bandha) || 0;
           const w = Number(tx.weight) || 0;
           byProd[pid].returnedBandha += b;
           byProd[pid].returnedWeight = Math.round((byProd[pid].returnedWeight + w) * 1000) / 1000;
