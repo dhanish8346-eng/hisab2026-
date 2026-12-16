@@ -7143,14 +7143,15 @@ function openReadyStockRatesModal() {
     }
 
 
-    function deleteTxConfirm(txId) {
+        function deleteTxConfirm(txId) {
       if (!canUserDeleteTx()) return;
       const tx = db.transactions.find(t => t.id === txId);
       const w = tx ? db.workers.find(x => x.id === tx.workerId) : null;
+      const p = tx ? getProduct(tx.product) : null;
       const infoLine = tx
         ? `<div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 mb-3 text-xs font-bold text-slate-800 space-y-0.5">
-            <div>${w ? '👩 ' + escapeHtml(dispName(w.name)) : ''} ${Number(tx.bandha) > 0 ? '• ' + fmtNum(tx.bandha) + ' ' + t('bandha') : ''} ${Number(tx.weight) > 0 ? '• ' + fmtNum(tx.weight) + ' kg' : ''} ${Number(tx.paidAmount) > 0 ? '• ' + fmtRs(tx.paidAmount) : ''}</div>
-            <div class="text-[10px] text-slate-500">📅 ${formatDisplayDate(tx.date)}${tx.note ? ' • ' + escapeHtml(dispName(tx.note)) : ''}</div>
+            <div>${w ? '👩 ' + escapeHtml(dispName(w.name)) : ''} ${p ? '• ' + escapeHtml(p.short) : ''}</div>
+            <div>📅 ${formatDisplayDate(tx.date)} • ${t('bandha')}: <b>${fmtNum(tx.bandha)}</b> • kg: <b>${fmtNum(tx.weight)}</b>${Number(tx.paidAmount) > 0 ? ' • ' + fmtRs(tx.paidAmount) : ''}</div>
           </div>`
         : '';
 
@@ -7167,16 +7168,27 @@ function openReadyStockRatesModal() {
 
     async function executeDeleteTx(txId) {
       if (!canUserDeleteTx()) return;
-      recordDeletedTxIds([txId]);
-      db.transactions = db.transactions.filter(t => t.id !== txId);
+      const targetTx = (db.transactions || []).find(t => t.id === txId);
+      const removedTxIds = [txId];
+      if (targetTx && targetTx.type === 'staff_fund' && db.accounts && Array.isArray(db.accounts.entries)) {
+        const removedAccIds = db.accounts.entries
+          .filter(e => e && e.refStaffFundId === txId)
+          .map(e => e.id)
+          .filter(Boolean);
+        db.accounts.entries = db.accounts.entries.filter(e => e && e.refStaffFundId !== txId);
+        if (removedAccIds.length > 0) recordDeletedEntryIds(removedAccIds);
+      }
+      recordDeletedTxIds(removedTxIds);
+      db.transactions = (db.transactions || []).filter(t => t && !removedTxIds.includes(t.id));
       pruneDeletedRecords();
       closeModal();
-      await cloudAutoPush();
+      saveLocalDbOnly();
       renderCurrentView();
       showToast('🗑️');
+      try { await cloudAutoPush(); } catch (e) {}
     }
 
-    function getWorkerBlockReason(workerId) {
+function getWorkerBlockReason(workerId) {
       const ws = getWorkerSummary(workerId);
       const txCount = db.transactions.filter(t => t.workerId === workerId).length;
       const hasBandha = Math.abs(Number(ws.totalBandha) || 0) > 0;
@@ -14603,27 +14615,41 @@ function splitBandhaPackets(rawPackets) {
     async function deleteAccountEntry(entryId) {
       if (!session || session.role !== 'admin' || canUserReadOnlyAccounts()) return;
       if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
+      const targetEntry = db.accounts.entries.find(e => e && e.id === entryId);
       const legacyTsPrefix = (entryId && entryId.endsWith('_s')) ? entryId.slice(0, -2) : '';
       const removedIds = [];
+      const removedRefTxIds = [];
+
       db.accounts.entries = db.accounts.entries.filter(e => {
+        if (!e) return false;
         const isMatch = (e.id === entryId) ||
           (e.linkedSaleId === entryId) ||
           (legacyTsPrefix && (e.id === legacyTsPrefix + '_c' || e.id === legacyTsPrefix + '_b' || e.id === legacyTsPrefix + '_sp'));
         if (isMatch) {
           if (e.id) removedIds.push(e.id);
+          if (e.refStaffFundId) removedRefTxIds.push(e.refStaffFundId);
           return false;
         }
         return true;
       });
+      if (targetEntry && targetEntry.refStaffFundId) {
+        removedRefTxIds.push(targetEntry.refStaffFundId);
+      }
       if (entryId) removedIds.push(entryId);
       recordDeletedEntryIds(removedIds);
+      if (removedRefTxIds.length > 0) {
+        recordDeletedTxIds(removedRefTxIds);
+        db.transactions = (db.transactions || []).filter(tx => tx && !removedRefTxIds.includes(tx.id));
+      }
       pruneDeletedRecords();
-      await cloudAutoPush();
+      closeModal();
+      saveLocalDbOnly();
       renderCurrentView();
       showToast('🗑️');
+      try { await cloudAutoPush(); } catch (e) {}
     }
 
-    window.addEventListener('DOMContentLoaded', async () => {
+window.addEventListener('DOMContentLoaded', async () => {
       document.documentElement.lang = appLang;
       applyStaticTranslations();
       try {
