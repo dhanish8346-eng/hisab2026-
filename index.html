@@ -2041,7 +2041,51 @@
 
     const ADMIN_POCKET_ID = 'admin_self';
 
-        function getStaffPocketStatement(staffId) {
+        function getStaffPocketSummary(staffId) {
+      if (staffId === ADMIN_POCKET_ID) {
+        let givenToAdmin = 0;
+        let spentByAdmin = 0;
+        db.transactions.forEach(tx => {
+          if (tx.type === 'staff_fund' && tx.staffId === ADMIN_POCKET_ID) {
+            givenToAdmin += Number(tx.paidAmount) || 0;
+          } else if ((tx.type === 'return' || tx.type === 'pay') && (tx.paidByStaffId === ADMIN_POCKET_ID || (!tx.paidByStaffId && tx.createdBy && tx.createdBy.includes('એડમિન')))) {
+            spentByAdmin += Number(tx.paidAmount) || 0;
+          }
+        });
+        givenToAdmin = Math.round(givenToAdmin * 100) / 100;
+        spentByAdmin = Math.round(spentByAdmin * 100) / 100;
+        return {
+          givenToStaff: givenToAdmin,
+          spentByStaff: spentByAdmin,
+          balance: Math.round((givenToAdmin - spentByAdmin) * 100) / 100
+        };
+      }
+
+      const stfRec = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
+      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
+      let givenToStaff = 0;
+      let spentByStaff = 0;
+
+      db.transactions.forEach(tx => {
+        if (tx.type === 'staff_fund' && (matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone))) {
+          givenToStaff += Number(tx.paidAmount) || 0;
+        } else if ((tx.type === 'return' || tx.type === 'pay') && (matchIds.has(tx.paidByStaffId) || (stfRec && stfRec.phone && tx.paidByStaffPhone === stfRec.phone))) {
+          spentByStaff += Number(tx.paidAmount) || 0;
+        }
+      });
+
+      givenToStaff = Math.round(givenToStaff * 100) / 100;
+      spentByStaff = Math.round(spentByStaff * 100) / 100;
+      const balance = Math.round((givenToStaff - spentByStaff) * 100) / 100;
+
+      return {
+        givenToStaff: givenToStaff,
+        spentByStaff: spentByStaff,
+        balance: balance
+      };
+    }
+
+    function getStaffPocketStatement(staffId) {
       const items = [];
       if (staffId === ADMIN_POCKET_ID) {
         (db.transactions || []).forEach(tx => {
@@ -2169,6 +2213,7 @@ function toggleStaffPocketSourceUi() {
     }
 
     function onPocketDateCheckChange() {
+      const targetId = document.getElementById('staffPocketSel')?.value || ADMIN_POCKET_ID;
       const chks = Array.from(document.querySelectorAll('.pocket-date-chk:checked'));
       const sumDue = chks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0);
       const amtInp = document.getElementById('staffPocketAmtInp');
