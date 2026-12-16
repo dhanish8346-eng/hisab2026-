@@ -2093,6 +2093,128 @@
       if (bankWrap) bankWrap.classList.toggle('hidden', mode !== 'bank');
     }
 
+        function getPendingWageDatesForStaff(staffId) {
+      const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
+      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
+      const matchNames = new Set([stfRec && stfRec.name].filter(Boolean));
+
+      // Collect wage items & payments across transactions (prioritizing items issued/collected by this staff or general if admin)
+      const isSpecificStaff = staffId && staffId !== ADMIN_POCKET_ID;
+      const wageItems = [];
+      let totalPaidAll = 0;
+
+      const sortedTxs = (db.transactions || [])
+        .slice()
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+
+      sortedTxs.forEach(tx => {
+        if (tx.type === 'staff_fund') return;
+        const wage = Number(tx.wageAmount) || 0;
+        const paid = Number(tx.paidAmount) || 0;
+        if (wage > 0) {
+          const belongsToStaff = !isSpecificStaff ||
+            matchIds.has(tx.issuedByStaffId) ||
+            matchIds.has(tx.collectedByStaffId) ||
+            (stfRec && stfRec.phone && (tx.issuedByStaffPhone === stfRec.phone || tx.collectedByStaffPhone === stfRec.phone)) ||
+            (tx.createdBy && matchNames.has(tx.createdBy));
+          if (belongsToStaff) {
+            wageItems.push({
+              id: tx.id,
+              date: tx.date || '',
+              workerId: tx.workerId || '',
+              product: tx.product || 'green',
+              wage: Math.round(wage * 100) / 100,
+              allocatedPaid: 0
+            });
+          }
+        }
+        if (paid > 0) {
+          const paidByThisStaff = !isSpecificStaff ||
+            matchIds.has(tx.paidByStaffId) ||
+            (stfRec && stfRec.phone && tx.paidByStaffPhone === stfRec.phone);
+          if (paidByThisStaff) {
+            totalPaidAll = Math.round((totalPaidAll + paid) * 100) / 100;
+          }
+        }
+      });
+
+      // FIFO allocation: oldest wage items get settled first
+      let remPool = totalPaidAll;
+      wageItems.forEach(item => {
+        if (remPool <= 0) return;
+        const take = Math.min(item.wage, remPool);
+        item.allocatedPaid = Math.round(take * 100) / 100;
+        remPool = Math.round((remPool - take) * 100) / 100;
+      });
+
+      const byDate = {};
+      wageItems.forEach(item => {
+        const dt = item.date || '—';
+        if (!byDate[dt]) {
+          byDate[dt] = {
+            date: dt,
+            totalWage: 0,
+            paidWage: 0,
+            dueWage: 0,
+            workersCount: new Set()
+          };
+        }
+        byDate[dt].totalWage = Math.round((byDate[dt].totalWage + item.wage) * 100) / 100;
+        byDate[dt].paidWage = Math.round((byDate[dt].paidWage + item.allocatedPaid) * 100) / 100;
+        byDate[dt].dueWage = Math.max(0, Math.round((byDate[dt].totalWage - byDate[dt].paidWage) * 100) / 100);
+        if (item.workerId) byDate[dt].workersCount.add(item.workerId);
+      });
+
+      return Object.values(byDate)
+        .filter(d => d.dueWage > 0)
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }
+
+    function onPocketDateCheckChange() {
+      const chks = Array.from(document.querySelectorAll('.pocket-date-chk:checked'));
+      const sumDue = chks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0);
+      const amtInp = document.getElementById('staffPocketAmtInp');
+      if (amtInp && chks.length > 0) {
+        amtInp.value = Math.round(sumDue * 100) / 100;
+      }
+      updatePocketLinkedPreview();
+    }
+
+    function updatePocketLinkedPreview() {
+      const box = document.getElementById('pocketLinkedAllocationBox');
+      if (!box) return;
+      const amt = Math.max(0, Number(document.getElementById('staffPocketAmtInp')?.value) || 0);
+      const allChks = Array.from(document.querySelectorAll('.pocket-date-chk'));
+      const checkedChks = allChks.filter(el => el.checked);
+      const activeChks = checkedChks.length > 0 ? checkedChks : allChks;
+
+      if (activeChks.length === 0) {
+        box.innerHTML = `<div class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'No pending wage dates found.' : appLang === 'hi' ? 'कोई बाकी तारीख नहीं मिली।' : 'હાલ કોઈ તારીખની બાકી મજૂરી નથી.'}</div>`;
+        return;
+      }
+
+      let remAmt = amt;
+      const lines = activeChks.map(el => {
+        const dt = el.dataset.date || '';
+        const due = Number(el.dataset.due) || 0;
+        const applied = Math.min(due, remAmt);
+        remAmt = Math.max(0, Math.round((remAmt - applied) * 100) / 100);
+        const leftAfter = Math.max(0, Math.round((due - applied) * 100) / 100);
+        return `
+          <div class="flex items-center justify-between text-[10px] bg-white rounded-lg px-2 py-1 border border-indigo-200/80">
+            <span class="font-extrabold text-slate-800">📅 ${formatDisplayDate(dt)} (${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(due)})</span>
+            <span class="font-extrabold text-emerald-700">→ ${fmtRs(applied)} ${leftAfter > 0 ? `<span class="text-amber-700">(${t('remShort')} ${fmtRs(leftAfter)})</span>` : `<span class="text-slate-400">✓</span>`}</span>
+          </div>
+        `;
+      });
+
+      if (remAmt > 0) {
+        lines.push(`<div class="text-[10px] font-extrabold text-indigo-800 pt-0.5">+ ${fmtRs(remAmt)} ${appLang === 'en' ? 'extra in pocket' : appLang === 'hi' ? 'अतिरिक्त पॉकेट शेष' : 'વધારાના પોકેટમાં જમા'}</div>`);
+      }
+
+      box.innerHTML = lines.join('');
+    }
+
     function openGiveStaffPocketModal(preStaffId) {
       if (!session || session.role !== 'admin') return;
       const staffList = db.staffUsers.filter(u => u.status !== 'deactivated');
@@ -2132,6 +2254,14 @@
 
         <div id="staffPocketPreviewBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-3 text-xs"></div>
 
+        <div class="bg-indigo-50/80 border-2 border-indigo-200 rounded-2xl p-2.5 mb-3 space-y-2">
+          <div class="text-[11px] font-extrabold text-indigo-950">
+            ☑️ ${appLang === 'en' ? 'Link Pocket Money to Which Wage Date(s) (Oldest First):' : appLang === 'hi' ? 'किस तारीख की मज़दूरी के लिए पैसे दे रहे हैं? (पुराने पहले):' : 'કઈ તારીખની મજૂરી પેટે પૈસા આપો છો? (જૂની તારીખ પહેલાં):'}
+          </div>
+          <div id="pocketPendingDatesChecklist" class="space-y-1.5 max-h-36 overflow-y-auto pr-0.5"></div>
+          <div id="pocketLinkedAllocationBox" class="space-y-1 pt-1 border-t border-indigo-200"></div>
+        </div>
+
         <label class="block text-xs font-bold text-slate-700 mb-1">${lblSource}</label>
         <select id="staffPocketSourceModeSel" onchange="toggleStaffPocketSourceUi()"
           class="w-full py-2.5 px-3 rounded-xl border-2 border-amber-400 bg-amber-50/40 text-xs font-extrabold mb-2.5">
@@ -2158,7 +2288,7 @@
         </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('balanceAmtLabel')}</label>
-        <input id="staffPocketAmtInp" type="number" step="1" inputmode="numeric" placeholder="6000"
+        <input id="staffPocketAmtInp" type="number" step="1" inputmode="numeric" oninput="updatePocketLinkedPreview()" placeholder="6000"
           class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-3" />
 
         <div class="grid grid-cols-2 gap-2 mb-3">
@@ -2185,8 +2315,10 @@
     function refreshStaffPocketPreview() {
       const selEl = document.getElementById('staffPocketSel');
       const box = document.getElementById('staffPocketPreviewBox');
+      const chkListEl = document.getElementById('pocketPendingDatesChecklist');
       if (!selEl || !box) return;
-      const ps = getStaffPocketSummary(selEl.value);
+      const targetId = selEl.value;
+      const ps = getStaffPocketSummary(targetId);
       box.innerHTML = `
         <div class="flex items-center justify-between">
           <span class="text-slate-300 font-semibold">${t('totTakenGiven')} <b class="text-white">${fmtRs(ps.givenToStaff)}</b></span>
@@ -2197,6 +2329,26 @@
           <span class="text-base font-extrabold text-emerald-400">${fmtRs(ps.balance)}</span>
         </div>
       `;
+
+      if (chkListEl) {
+        const pendingDates = getPendingWageDatesForStaff(targetId);
+        if (pendingDates.length === 0) {
+          chkListEl.innerHTML = `<div class="text-[11px] text-slate-500 text-center py-2">${appLang === 'en' ? 'No pending wage dates for this selection' : appLang === 'hi' ? 'इस चयन के लिए कोई बाकी तारीख नहीं' : 'આ પસંદગી માટે કોઈ બાકી મજૂરી તારીખ નથી'}</div>`;
+        } else {
+          chkListEl.innerHTML = pendingDates.map((pd, i) => `
+            <label class="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-indigo-200 cursor-pointer text-xs">
+              <span class="flex items-center gap-2 font-extrabold text-slate-900">
+                <input type="checkbox" class="pocket-date-chk w-4 h-4 accent-indigo-600"
+                  data-date="${escapeHtml(pd.date)}" data-due="${pd.dueWage}"
+                  ${i === 0 ? 'checked' : ''} onchange="onPocketDateCheckChange()" />
+                <span>📅 ${formatDisplayDate(pd.date)} <span class="text-[10px] font-semibold text-slate-500">(${pd.workersCount.size} ${t('workersWord')})</span></span>
+              </span>
+              <span class="font-extrabold text-amber-700">${t('pending')}: ${fmtRs(pd.dueWage)}</span>
+            </label>
+          `).join('');
+        }
+      }
+      updatePocketLinkedPreview();
     }
 
     async function submitStaffPocketFund() {
@@ -2209,8 +2361,16 @@
       const amt = Number(document.getElementById('staffPocketAmtInp').value) || 0;
       const date = document.getElementById('staffPocketDateInp').value || getTodayISO();
       const time = document.getElementById('staffPocketTimeInp').value || getNowTime24();
-      const note = (document.getElementById('staffPocketNoteInp').value || '').trim();
+      const rawNote = (document.getElementById('staffPocketNoteInp').value || '').trim();
       if (amt <= 0) return showToast('₹ > 0');
+
+      const linkedDates = Array.from(document.querySelectorAll('.pocket-date-chk:checked')).map(el => el.dataset.date).filter(Boolean);
+      const linkedDateText = linkedDates.length > 0
+        ? linkedDates.map(d => formatDisplayDate(d)).join(', ')
+        : '';
+      const finalNote = rawNote
+        ? (linkedDateText && !rawNote.includes(linkedDateText) ? `${rawNote} (${linkedDateText})` : rawNote)
+        : (linkedDateText ? `તારીખ ${linkedDateText} મજૂરી પોકેટ` : 'પોકેટ બેલેન્સ');
 
       let targetName = '👑 એડમિન પોકેટ';
       let targetPhone = '';
@@ -2232,6 +2392,7 @@
         staffName: targetName,
         staffPhone: targetPhone,
         type: 'staff_fund',
+        linkedDates: linkedDates,
         sourceMode: sourceMode,
         cashHolderId: sourceMode === 'cash' ? cashHolderId : '',
         bankId: sourceMode === 'bank' ? bankId : '',
@@ -2244,7 +2405,7 @@
         paidAmount: amt,
         date: date,
         time: time,
-        note: note || 'પોકેટ બેલેન્સ',
+        note: finalNote,
         createdAt: nowTs,
         createdBy: byName
       });
@@ -2265,7 +2426,7 @@
           amount: amt,
           date: date,
           time: time,
-          note: note || (`Pocket: ${dispName(targetName)} (${getBankAccountName(bankId)})`),
+          note: finalNote || (`Pocket: ${dispName(targetName)} (${getBankAccountName(bankId)})`),
           createdAt: nowTs + 1,
           createdBy: byName
         });
@@ -2280,7 +2441,7 @@
           amount: amt,
           date: date,
           time: time,
-          note: note || (`Pocket: ${dispName(targetName)} (${getHolderDisplayName(cashHolderId)})`),
+          note: finalNote || (`Pocket: ${dispName(targetName)} (${getHolderDisplayName(cashHolderId)})`),
           createdAt: nowTs + 1,
           createdBy: byName
         });
@@ -2292,7 +2453,7 @@
       showToast(`✅ ${dispName(targetName)} +${fmtRs(amt)}`);
     }
 
-    function resolvePayerForCurrentSession(selectId) {
+function resolvePayerForCurrentSession(selectId) {
       if (session && session.role === 'staff') {
         const stfRec = db.staffUsers.find(u => u.id === session.staffId || u.phone === session.phone);
         return {
@@ -3051,8 +3212,17 @@
         });
       });
 
+      // FIFO (Oldest-First) wage payment allocation across transactions
+      const sortedAllTxs = db.transactions
+        .slice()
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+
       const dateMap = {};
-      db.transactions.forEach(tx => {
+      const fifoWageSlots = [];
+      let fifoPaidPool = 0;
+
+      sortedAllTxs.forEach(tx => {
+        if (tx.type === 'staff_fund') return;
         const dt = tx.date || '—';
         if (!dateMap[dt]) {
           dateMap[dt] = {
@@ -3070,9 +3240,12 @@
         const w = db.workers.find(x => x.id === tx.workerId);
 
         dateMap[dt].wageEarned = Math.round((dateMap[dt].wageEarned + wage) * 100) / 100;
-        dateMap[dt].paidAmount = Math.round((dateMap[dt].paidAmount + paid) * 100) / 100;
         if (wage > 0) {
           dateMap[dt].byProd[pid] = Math.round((dateMap[dt].byProd[pid] + wage) * 100) / 100;
+          fifoWageSlots.push({ dateKey: dt, wage: wage });
+        }
+        if (paid > 0) {
+          fifoPaidPool = Math.round((fifoPaidPool + paid) * 100) / 100;
         }
         if (wage > 0 || paid > 0 || b > 0) {
           dateMap[dt].items.push({
@@ -3083,6 +3256,16 @@
             wage: wage,
             paid: paid
           });
+        }
+      });
+
+      let remFifoPool = fifoPaidPool;
+      fifoWageSlots.forEach(slot => {
+        if (remFifoPool <= 0) return;
+        const alloc = Math.min(slot.wage, remFifoPool);
+        remFifoPool = Math.round((remFifoPool - alloc) * 100) / 100;
+        if (dateMap[slot.dateKey]) {
+          dateMap[slot.dateKey].paidAmount = Math.round((dateMap[slot.dateKey].paidAmount + alloc) * 100) / 100;
         }
       });
 
