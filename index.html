@@ -2326,6 +2326,395 @@
       `;
     }
 
+    function getStaffBoraPocketSummary(staffId, productId) {
+      const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
+      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
+      const matchNames = new Set([stfRec && stfRec.name].filter(Boolean));
+
+      const byProd = {};
+      PRODUCTS.forEach(p => {
+        byProd[p.id] = {
+          takenBandha: 0,
+          takenWeight: 0,
+          givenToLadiesBandha: 0,
+          givenToLadiesWeight: 0,
+          settledBandha: 0,
+          settledWeight: 0,
+          balBandha: 0,
+          balWeight: 0,
+          retCollectedBandha: 0,
+          retCollectedWeight: 0,
+          retSettledBandha: 0,
+          retSettledWeight: 0,
+          retBalBandha: 0,
+          retBalWeight: 0
+        };
+      });
+
+      (db.transactions || []).forEach(tx => {
+        const pid = byProd[tx.product] ? tx.product : 'green';
+        const b = Number(tx.bandha) || 0;
+        const w = Number(tx.weight) || 0;
+
+        if (tx.type === 'staff_bora_in') {
+          const hit = matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone) || (tx.staffName && matchNames.has(tx.staffName));
+          if (hit) {
+            byProd[pid].takenBandha += b;
+            byProd[pid].takenWeight = Math.round((byProd[pid].takenWeight + w) * 1000) / 1000;
+          }
+        } else if (tx.type === 'give' && tx.fromStaffPocket) {
+          const hit = matchIds.has(tx.issuedByStaffId) || (stfRec && stfRec.phone && tx.issuedByStaffPhone === stfRec.phone) || (tx.issuedByStaffName && matchNames.has(tx.issuedByStaffName));
+          if (hit) {
+            byProd[pid].givenToLadiesBandha += b;
+            byProd[pid].givenToLadiesWeight = Math.round((byProd[pid].givenToLadiesWeight + w) * 1000) / 1000;
+          }
+        } else if (tx.type === 'staff_bora_settle') {
+          const hit = matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone) || (tx.staffName && matchNames.has(tx.staffName));
+          if (hit) {
+            byProd[pid].settledBandha += b;
+            byProd[pid].settledWeight = Math.round((byProd[pid].settledWeight + w) * 1000) / 1000;
+          }
+        } else if (tx.type === 'return') {
+          const hit = matchIds.has(tx.collectedByStaffId) || (stfRec && stfRec.phone && tx.collectedByStaffPhone === stfRec.phone) || (tx.collectedByStaffName && matchNames.has(tx.collectedByStaffName));
+          if (hit) {
+            // Double count (2x) in staff's return pocket list as requested
+            const dblBandha = b * 2;
+            const dblWeight = Math.round((w * 2) * 1000) / 1000;
+            byProd[pid].retCollectedBandha += dblBandha;
+            byProd[pid].retCollectedWeight = Math.round((byProd[pid].retCollectedWeight + dblWeight) * 1000) / 1000;
+          }
+        } else if (tx.type === 'staff_ret_settle') {
+          const hit = matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone) || (tx.staffName && matchNames.has(tx.staffName));
+          if (hit) {
+            byProd[pid].retSettledBandha += b;
+            byProd[pid].retSettledWeight = Math.round((byProd[pid].retSettledWeight + w) * 1000) / 1000;
+          }
+        }
+      });
+
+      let totalBalBandha = 0;
+      let totalBalWeight = 0;
+      let totalRetBalBandha = 0;
+      let totalRetBalWeight = 0;
+
+      PRODUCTS.forEach(p => {
+        const row = byProd[p.id];
+        row.balBandha = row.takenBandha - row.givenToLadiesBandha - row.settledBandha;
+        row.balWeight = Math.round((row.takenWeight - row.givenToLadiesWeight - row.settledWeight) * 1000) / 1000;
+        row.retBalBandha = row.retCollectedBandha - row.retSettledBandha;
+        row.retBalWeight = Math.round((row.retCollectedWeight - row.retSettledWeight) * 1000) / 1000;
+
+        totalBalBandha += row.balBandha;
+        totalBalWeight = Math.round((totalBalWeight + row.balWeight) * 1000) / 1000;
+        totalRetBalBandha += row.retBalBandha;
+        totalRetBalWeight = Math.round((totalRetBalWeight + row.retBalWeight) * 1000) / 1000;
+      });
+
+      if (productId && byProd[productId]) {
+        return byProd[productId];
+      }
+
+      return {
+        byProd,
+        balBandha: totalBalBandha,
+        balWeight: totalBalWeight,
+        retBalBandha: totalRetBalBandha,
+        retBalWeight: totalRetBalWeight
+      };
+    }
+
+    function openStaffBoraPocketModal(preStaffId) {
+      if (!session || session.role !== 'admin') {
+        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
+      }
+      const staffList = (db.staffUsers || []).filter(u => u.status !== 'deactivated');
+      if (staffList.length === 0) {
+        return showToast(appLang === 'en' ? 'No staff added yet' : appLang === 'hi' ? 'कोई स्टाफ नहीं है' : 'કોઈ સ્ટાફ નથી');
+      }
+      const selStaffId = preStaffId || staffList[0].id;
+      const sum = getStaffBoraPocketSummary(selStaffId);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">🧺 ${appLang === 'en' ? 'Staff Bora List Pocket' : appLang === 'hi' ? 'स्टाफ माल लिस्ट पॉकेट' : 'સ્ટાફ માલ યાદી પોકેટ'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Tracking list only (Return shown 2x in pocket)' : appLang === 'hi' ? 'सिर्फ सूची (रिटर्न पॉकेट में 2x दिखेगा)' : 'ફક્ત યાદી માટે (રિટર્ન પોકેટમાં 2x બોલશે)'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Select Staff *' : appLang === 'hi' ? 'स्टाफ चुनें *' : 'કારીગર / સ્ટાફ પસંદ કરો *'}</label>
+        <select id="sbPocketStaffSel" onchange="openStaffBoraPocketModal(this.value)"
+          class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-3">
+          ${staffList.map(u => `<option value="${u.id}" ${u.id === selStaffId ? 'selected' : ''}>👷 ${escapeHtml(dispName(u.name))} (${u.phone})</option>`).join('')}
+        </select>
+
+        <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">📤 ${appLang === 'en' ? 'Give Pocket Bal:' : appLang === 'hi' ? 'देने का पॉकेट शेष:' : 'આપેલ માલ પોકેટ બાકી:'}</span>
+            <span class="text-sm font-extrabold ${sum.balBandha >= 0 ? 'text-amber-300' : 'text-rose-300'}">${fmtNum(sum.balBandha)} ${t('bandha')} (${fmtNum(sum.balWeight)} kg)</span>
+          </div>
+          <div class="flex items-center justify-between pt-1.5 border-t border-white/15">
+            <span class="text-emerald-300 font-bold">📥 ${appLang === 'en' ? 'Return Pocket (2x List):' : appLang === 'hi' ? 'रिटर्न पॉकेट (2x सूची):' : 'રિટર્ન પોકેટ (2x યાદી):'}</span>
+            <span class="text-base font-extrabold text-emerald-300">${fmtNum(sum.retBalBandha)} ${t('bandha')} (${fmtNum(sum.retBalWeight)} kg)</span>
+          </div>
+          <div class="flex flex-wrap gap-1 pt-1 border-t border-white/10">
+            ${PRODUCTS.map(p => {
+              const pb = sum.byProd[p.id];
+              return `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb.balBandha)} | 📥 ${fmtNum(pb.retBalBandha)}</span>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-2.5 mb-3 space-y-2">
+          <div class="text-xs font-extrabold text-indigo-950">+ ${appLang === 'en' ? 'Load Bora to Staff Pocket' : appLang === 'hi' ? 'स्टाफ पॉकेट में बोरा डालें' : 'સ્ટાફના માલ પોકેટમાં બોરા નાખો'}</div>
+          <select id="sbProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+            ${PRODUCTS.map(p => `<option value="${p.id}" ${p.id === (db.activeProduct || 'green') ? 'selected' : ''}>${getProdFullName(p)}</option>`).join('')}
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('bandhaCountOpt')} *</label>
+              <input id="sbBandhaInp" type="number" inputmode="numeric" placeholder="100"
+                class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('weightKgReq')}</label>
+              <input id="sbWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0"
+                class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+            </div>
+          </div>
+          <input id="sbNoteInp" type="text" placeholder="${escapeHtml(t('notePh'))}"
+            class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold" />
+          <button type="button" onclick="submitStaffBoraIn('${selStaffId}')"
+            class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow">
+            ✅ ${appLang === 'en' ? 'Add to Staff Pocket' : appLang === 'hi' ? 'पॉकेट में जमा करें' : 'પોકેટમાં બોરા જમા કરો'}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="openStaffReturnSettleModal('${selStaffId}')"
+            class="py-2.5 px-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+            📥 ${appLang === 'en' ? 'Settle Return' : appLang === 'hi' ? 'रिटर्न सेटल' : 'રિટર્ન સેટલ કરો'}
+          </button>
+          <button type="button" onclick="openStaffBoraSettleModal('${selStaffId}')"
+            class="py-2.5 px-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow">
+            ⚖️ ${appLang === 'en' ? 'Settle Give' : appLang === 'hi' ? 'दिया सेटल' : 'આપેલ સેટલ'}
+          </button>
+        </div>
+      `);
+    }
+
+    async function submitStaffBoraIn(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const pid = document.getElementById('sbProdSel')?.value || 'green';
+      const bandha = Number(document.getElementById('sbBandhaInp')?.value) || 0;
+      const weight = Math.max(0, Math.round((Number(document.getElementById('sbWeightInp')?.value) || 0) * 1000) / 1000);
+      const note = (document.getElementById('sbNoteInp')?.value || '').trim();
+      if (bandha <= 0 && weight <= 0) return showToast('!');
+
+      const nowTs = Date.now();
+      db.transactions.push({
+        id: 'tx_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
+        workerId: null,
+        staffId: stf.id,
+        staffName: stf.name,
+        staffPhone: stf.phone || '',
+        type: 'staff_bora_in',
+        product: pid,
+        bandha: bandha,
+        weight: weight,
+        rate: 0,
+        wageAmount: 0,
+        paidAmount: 0,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: note || 'સ્ટાફ માલ પોકેટમાં જમા',
+        createdAt: nowTs,
+        createdBy: session.name || '👑 એડમિન'
+      });
+
+      await cloudAutoPush();
+      openStaffBoraPocketModal(staffId);
+      renderCurrentView();
+      showToast(`✅ +${fmtNum(bandha)} ${t('bandha')}`);
+    }
+
+    function openStaffReturnSettleModal(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const sum = getStaffBoraPocketSummary(staffId);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-emerald-900">📥 ${appLang === 'en' ? 'Settle Returned Bora From Staff' : appLang === 'hi' ? 'स्टाफ से रिटर्न बोरा सेटल करें' : 'સ્ટાફ પાસેથી રિટર્ન બાંધા સેટલ કરો'}</h3>
+            <p class="text-xs font-bold text-slate-600">👷 ${escapeHtml(dispName(stf.name))} • ${appLang === 'en' ? 'In Return Pocket:' : appLang === 'hi' ? 'रिटर्न पॉकेट में:' : 'રિટર્ન પોકેટમાં:'} <b>${fmtNum(sum.retBalBandha)} ${t('bandha')}</b></p>
+          </div>
+          <button type="button" onclick="openStaffBoraPocketModal('${staffId}')" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('selectProductLbl')}</label>
+        <select id="sbRetSettleProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          ${PRODUCTS.map(p => {
+            const pb = sum.byProd[p.id];
+            return `<option value="${p.id}">${getProdFullName(p)} (${appLang === 'en' ? 'Pocket:' : appLang === 'hi' ? 'पॉकेट:' : 'પોકેટ:'} ${fmtNum(pb.retBalBandha)} ${t('bandha')})</option>`;
+          }).join('')}
+        </select>
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('bandhaCountOpt')} *</label>
+            <input id="sbRetSettleBandhaInp" type="number" inputmode="numeric" value="${sum.retBalBandha > 0 ? sum.retBalBandha : ''}" placeholder="0"
+              class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('weightKgReq')}</label>
+            <input id="sbRetSettleWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0"
+              class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
+          </div>
+        </div>
+
+        <input id="sbRetSettleNoteInp" type="text" placeholder="${escapeHtml(t('notePh'))}"
+          class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitStaffReturnSettle('${staffId}')"
+          class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+          ✅ ${appLang === 'en' ? 'Settle Return Bora Now' : appLang === 'hi' ? 'रिटर्न बोरा सेटल करें' : 'રિટર્ન બાંધા સેટલ કરો'}
+        </button>
+      `);
+    }
+
+    async function submitStaffReturnSettle(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const pid = document.getElementById('sbRetSettleProdSel')?.value || 'green';
+      const bandha = Number(document.getElementById('sbRetSettleBandhaInp')?.value) || 0;
+      const weight = Math.max(0, Math.round((Number(document.getElementById('sbRetSettleWeightInp')?.value) || 0) * 1000) / 1000);
+      const note = (document.getElementById('sbRetSettleNoteInp')?.value || '').trim();
+      if (bandha <= 0 && weight <= 0) return showToast('!');
+
+      const nowTs = Date.now();
+      db.transactions.push({
+        id: 'tx_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
+        workerId: null,
+        staffId: stf.id,
+        staffName: stf.name,
+        staffPhone: stf.phone || '',
+        type: 'staff_ret_settle',
+        product: pid,
+        bandha: bandha,
+        weight: weight,
+        rate: 0,
+        wageAmount: 0,
+        paidAmount: 0,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: note || 'રિટર્ન બાંધા પોકેટ સેટલમેન્ટ',
+        createdAt: nowTs,
+        createdBy: session.name || '👑 એડમિન'
+      });
+
+      await cloudAutoPush();
+      openStaffBoraPocketModal(staffId);
+      renderCurrentView();
+      showToast('✅');
+    }
+
+    function openStaffBoraSettleModal(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const sum = getStaffBoraPocketSummary(staffId);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-amber-950">⚖️ ${appLang === 'en' ? 'Settle Staff Bora Pocket' : appLang === 'hi' ? 'स्टाफ बोरा पॉकेट सेटलमेंट' : 'સ્ટાફ માલ પોકેટ સેટલમેન્ટ'}</h3>
+            <p class="text-xs font-bold text-slate-600">👷 ${escapeHtml(dispName(stf.name))} • ${t('pending')}: <b>${fmtNum(sum.balBandha)} ${t('bandha')}</b></p>
+          </div>
+          <button type="button" onclick="openStaffBoraPocketModal('${staffId}')" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${t('selectProductLbl')}</label>
+        <select id="sbSettleProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          ${PRODUCTS.map(p => {
+            const pb = sum.byProd[p.id];
+            return `<option value="${p.id}">${getProdFullName(p)} (${t('pending')}: ${fmtNum(pb.balBandha)} ${t('bandha')})</option>`;
+          }).join('')}
+        </select>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Settlement Type *' : appLang === 'hi' ? 'सेटलमेंट प्रकार *' : 'સેટલમેન્ટ પ્રકાર *'}</label>
+        <select id="sbSettleModeSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          <option value="return_to_factory" selected>${appLang === 'en' ? 'Remaining Bora Returned to Factory (Close Pocket)' : appLang === 'hi' ? 'बचे हुए बोरे फैक्ट्री में वापस जमा' : 'બાકી રહેલ બોરા કંપનીમાં પાછા જમા (પોકેટ ક્લિયર)'}</option>
+          <option value="extra_given_by_staff">${appLang === 'en' ? 'Extra Bora Given Beyond Pocket' : appLang === 'hi' ? 'पॉकेट से अधिक दिए गए बोरे का हिसाब' : 'પોકેટ કરતા વધારે અપાયેલ બોરાનો હિસાબ'}</option>
+        </select>
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('bandhaCountOpt')} *</label>
+            <input id="sbSettleBandhaInp" type="number" inputmode="numeric" value="${sum.balBandha > 0 ? sum.balBandha : ''}" placeholder="20"
+              class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('weightKgReq')}</label>
+            <input id="sbSettleWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0"
+              class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
+          </div>
+        </div>
+
+        <input id="sbSettleNoteInp" type="text" placeholder="${escapeHtml(t('notePh'))}"
+          class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitStaffBoraSettle('${staffId}')"
+          class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow">
+          ✅ ${appLang === 'en' ? 'Save Settlement' : appLang === 'hi' ? 'सेटलमेंट सेव करें' : 'સેટલમેન્ટ સેવ કરો'}
+        </button>
+      `);
+    }
+
+    async function submitStaffBoraSettle(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const pid = document.getElementById('sbSettleProdSel')?.value || 'green';
+      const settleMode = document.getElementById('sbSettleModeSel')?.value || 'return_to_factory';
+      const bandha = Number(document.getElementById('sbSettleBandhaInp')?.value) || 0;
+      const weight = Math.max(0, Math.round((Number(document.getElementById('sbSettleWeightInp')?.value) || 0) * 1000) / 1000);
+      const note = (document.getElementById('sbSettleNoteInp')?.value || '').trim();
+      if (bandha <= 0 && weight <= 0) return showToast('!');
+
+      const nowTs = Date.now();
+      db.transactions.push({
+        id: 'tx_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
+        workerId: null,
+        staffId: stf.id,
+        staffName: stf.name,
+        staffPhone: stf.phone || '',
+        type: 'staff_bora_settle',
+        settleMode,
+        product: pid,
+        bandha: bandha,
+        weight: weight,
+        rate: 0,
+        wageAmount: 0,
+        paidAmount: 0,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: note || (settleMode === 'extra_given_by_staff' ? 'વધારાના બોરા સેટલમેન્ટ' : 'બાકી બોરા કંપનીમાં પરત સેટલમેન્ટ'),
+        createdAt: nowTs,
+        createdBy: session.name || '👑 એડમિન'
+      });
+
+      await cloudAutoPush();
+      openStaffBoraPocketModal(staffId);
+      renderCurrentView();
+      showToast('✅');
+    }
+
     function getWorkerSummary(workerId) {
       const byProd = {
         green: { bandha: 0, weight: 0, shortageWeight: 0, earned: 0, paid: 0 },
@@ -4986,10 +5375,16 @@ function openReadyStockRatesModal() {
               <h3 class="text-xs font-extrabold text-indigo-950">${t('staffPocketBoxTitle')}</h3>
               <p class="text-[10px] font-semibold text-slate-500">${t('staffPocketBoxSub')}</p>
             </div>
-            <button type="button" onclick="openGiveStaffPocketModal()"
-              class="text-[11px] font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl shadow-sm shrink-0">
-              ${t('addToPocketBtn')}
-            </button>
+            <div class="flex gap-1.5 shrink-0">
+              <button type="button" onclick="openStaffBoraPocketModal()"
+                class="text-[11px] font-extrabold bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1.5 rounded-xl shadow-sm">
+                🧺 ${appLang === 'en' ? 'Bora Pocket' : appLang === 'hi' ? 'बोरा पॉकेट' : 'બોરા પોકેટ'}
+              </button>
+              <button type="button" onclick="openGiveStaffPocketModal()"
+                class="text-[11px] font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl shadow-sm">
+                ${t('addToPocketBtn')}
+              </button>
+            </div>
           </div>
           <div class="space-y-1.5">
             ${(() => {
@@ -5605,7 +6000,11 @@ function openReadyStockRatesModal() {
         workerId: workerId, type: 'give', product: pid, bandha: bandha, weight: weight, rate: rate, wageAmount: wageAmount, paidAmount: 0,
         date: date, time: time, note: bandha === 0 && !note ? 'એક્સ્ટ્રા વજન' : note,
         createdAt: mfgNowTs, createdBy: (session && session.name) || '👑 એડમિન',
-        mfgBomConsumed: Object.keys(bomConsumedMap).length > 0 ? bomConsumedMap : null
+        mfgBomConsumed: Object.keys(bomConsumedMap).length > 0 ? bomConsumedMap : null,
+        fromStaffPocket: !!(session && session.role === 'staff' && getStaffBoraPocketSummary(session.staffId, pid).balBandha > 0),
+        issuedByStaffId: (session && session.role === 'staff') ? session.staffId : '',
+        issuedByStaffName: (session && session.role === 'staff') ? (session.name || '') : '',
+        issuedByStaffPhone: (session && session.role === 'staff') ? (session.phone || '') : ''
       });
 
       closeModal();
@@ -5866,6 +6265,7 @@ function openReadyStockRatesModal() {
 
       const rate = getRate(pid);
       const wageAmount = addWage ? Math.round(bandha * rate * 100) / 100 : 0;
+      const isStaffCollector = !!(session && session.role === 'staff');
 
       db.transactions.push({
         id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -5874,6 +6274,9 @@ function openReadyStockRatesModal() {
         paidByStaffId: payerObj ? payerObj.id : '',
         paidByStaffName: payerObj ? payerObj.name : '',
         paidByStaffPhone: payerObj ? (payerObj.phone || '') : '',
+        collectedByStaffId: isStaffCollector ? session.staffId : '',
+        collectedByStaffName: isStaffCollector ? (session.name || '') : '',
+        collectedByStaffPhone: isStaffCollector ? (session.phone || '') : '',
         date: date, time: time, note: note, createdAt: Date.now(), createdBy: (session && session.name) || '👑 એડમિન'
       });
 
