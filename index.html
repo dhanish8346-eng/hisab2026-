@@ -2041,51 +2041,66 @@
 
     const ADMIN_POCKET_ID = 'admin_self';
 
-    function getStaffPocketSummary(staffId) {
+        function getStaffPocketStatement(staffId) {
+      const items = [];
       if (staffId === ADMIN_POCKET_ID) {
-        let givenToAdmin = 0;
-        let spentByAdmin = 0;
-        db.transactions.forEach(tx => {
+        (db.transactions || []).forEach(tx => {
           if (tx.type === 'staff_fund' && tx.staffId === ADMIN_POCKET_ID) {
-            givenToAdmin += Number(tx.paidAmount) || 0;
+            items.push({
+              id: tx.id,
+              kind: 'in',
+              amount: Number(tx.paidAmount) || 0,
+              date: tx.date || '',
+              time: tx.time || '',
+              note: tx.note || 'પોકેટ જમા',
+              by: tx.createdBy || ''
+            });
           } else if ((tx.type === 'return' || tx.type === 'pay') && (tx.paidByStaffId === ADMIN_POCKET_ID || (!tx.paidByStaffId && tx.createdBy && tx.createdBy.includes('એડમિન')))) {
-            spentByAdmin += Number(tx.paidAmount) || 0;
+            const w = (db.workers || []).find(x => x.id === tx.workerId);
+            items.push({
+              id: tx.id,
+              kind: 'out',
+              amount: Number(tx.paidAmount) || 0,
+              date: tx.date || '',
+              time: tx.time || '',
+              note: (w ? dispName(w.name) + (tx.note ? ' • ' + dispName(tx.note) : '') : (tx.note || 'મજૂરી ચૂકવી')),
+              by: tx.createdBy || ''
+            });
           }
         });
-        givenToAdmin = Math.round(givenToAdmin * 100) / 100;
-        spentByAdmin = Math.round(spentByAdmin * 100) / 100;
-        return {
-          givenToStaff: givenToAdmin,
-          spentByStaff: spentByAdmin,
-          balance: Math.round((givenToAdmin - spentByAdmin) * 100) / 100
-        };
+      } else {
+        const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
+        const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
+        (db.transactions || []).forEach(tx => {
+          if (tx.type === 'staff_fund' && (matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone))) {
+            items.push({
+              id: tx.id,
+              kind: 'in',
+              amount: Number(tx.paidAmount) || 0,
+              date: tx.date || '',
+              time: tx.time || '',
+              note: tx.note || 'પોકેટ જમા',
+              by: tx.createdBy || ''
+            });
+          } else if ((tx.type === 'return' || tx.type === 'pay') && (matchIds.has(tx.paidByStaffId) || (stfRec && stfRec.phone && tx.paidByStaffPhone === stfRec.phone))) {
+            const w = (db.workers || []).find(x => x.id === tx.workerId);
+            items.push({
+              id: tx.id,
+              kind: 'out',
+              amount: Number(tx.paidAmount) || 0,
+              date: tx.date || '',
+              time: tx.time || '',
+              note: (w ? dispName(w.name) + (tx.note ? ' • ' + dispName(tx.note) : '') : (tx.note || 'મજૂરી ચૂકવી')),
+              by: tx.createdBy || ''
+            });
+          }
+        });
       }
-
-      const stfRec = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
-      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
-      let givenToStaff = 0;
-      let spentByStaff = 0;
-
-      db.transactions.forEach(tx => {
-        if (tx.type === 'staff_fund' && (matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone))) {
-          givenToStaff += Number(tx.paidAmount) || 0;
-        } else if ((tx.type === 'return' || tx.type === 'pay') && (matchIds.has(tx.paidByStaffId) || (stfRec && stfRec.phone && tx.paidByStaffPhone === stfRec.phone))) {
-          spentByStaff += Number(tx.paidAmount) || 0;
-        }
-      });
-
-      givenToStaff = Math.round(givenToStaff * 100) / 100;
-      spentByStaff = Math.round(spentByStaff * 100) / 100;
-      const balance = Math.round((givenToStaff - spentByStaff) * 100) / 100;
-
-      return {
-        givenToStaff: givenToStaff,
-        spentByStaff: spentByStaff,
-        balance: balance
-      };
+      items.sort((a, b) => (Number(a.id.replace(/[^0-9]/g, '').slice(0, 13)) || 0) - (Number(b.id.replace(/[^0-9]/g, '').slice(0, 13)) || 0));
+      return items;
     }
 
-    function toggleStaffPocketSourceUi() {
+function toggleStaffPocketSourceUi() {
       const mode = document.getElementById('staffPocketSourceModeSel')?.value || 'cash';
       const cashWrap = document.getElementById('staffPocketCashWrap');
       const bankWrap = document.getElementById('staffPocketBankWrap');
@@ -2159,6 +2174,25 @@
       const amtInp = document.getElementById('staffPocketAmtInp');
       if (amtInp && chks.length > 0) {
         amtInp.value = Math.round(sumDue * 100) / 100;
+      }
+      const stmtEl = document.getElementById('pocketStatementListBox');
+      if (stmtEl) {
+        const stItems = getStaffPocketStatement(targetId);
+        if (stItems.length === 0) {
+          stmtEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-1">${appLang === 'en' ? 'No pocket entries yet' : appLang === 'hi' ? 'कोई पॉकेट एंट्री नहीं' : 'પોકેટમાં કોઈ જમા/ખર્ચ એન્ટ્રી નથી'}</div>`;
+        } else {
+          stmtEl.innerHTML = `<div class="text-[10px] font-extrabold text-slate-700 mb-1">📜 ${appLang === 'en' ? 'Pocket Statement (Credit / Paid Out):' : appLang === 'hi' ? 'पॉकेट स्टेटमेंट (जमा / चुकाया):' : 'પોકેટ સ્ટેટમેન્ટ (જમા / ચૂકવેલ વિગત):'}</div>` + stItems.map(it => `
+            <div class="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-slate-200/80 text-[11px]">
+              <div class="min-w-0">
+                <div class="font-extrabold ${it.kind === 'in' ? 'text-emerald-800' : 'text-rose-800'} truncate">
+                  ${it.kind === 'in' ? '📥 +' : '📤 -'}${escapeHtml(dispName(it.note))}
+                </div>
+                <div class="text-[10px] text-slate-500 font-semibold">📅 ${formatDisplayDate(it.date)}${it.time ? ' • ' + formatDisplayTime(it.time) : ''}</div>
+              </div>
+              <span class="font-extrabold ${it.kind === 'in' ? 'text-emerald-700' : 'text-rose-700'} shrink-0">${it.kind === 'in' ? '+' : '-'}${fmtRs(it.amount)}</span>
+            </div>
+          `).join('');
+        }
       }
       updatePocketLinkedPreview();
     }
@@ -2235,7 +2269,8 @@
           }).join('')}
         </select>
 
-        <div id="staffPocketPreviewBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-3 text-xs"></div>
+        <div id="staffPocketPreviewBox" class="bg-slate-900 text-white rounded-2xl p-3 mb-2 text-xs"></div>
+        <div id="pocketStatementListBox" class="bg-slate-50 border border-slate-200 rounded-2xl p-2.5 mb-3 text-xs space-y-1.5 max-h-36 overflow-y-auto"></div>
 
         <div class="bg-indigo-50/80 border-2 border-indigo-200 rounded-2xl p-2.5 mb-3 space-y-2">
           <div class="text-[11px] font-extrabold text-indigo-950">
@@ -2295,10 +2330,25 @@
       refreshStaffPocketPreview();
     }
 
+            async function deletePocketStatementItem(txId) {
+      if (!session || session.role !== 'admin' || !txId) return;
+      db.transactions = (db.transactions || []).filter(tx => tx.id !== txId);
+      if (db.accounts && Array.isArray(db.accounts.entries)) {
+        db.accounts.entries = db.accounts.entries.filter(e => e.refStaffFundId !== txId);
+      }
+      recordDeletedTxIds([txId]);
+      pruneDeletedRecords();
+      await cloudAutoPush();
+      refreshStaffPocketPreview();
+      renderCurrentView();
+      showToast('🗑️');
+    }
+
     function refreshStaffPocketPreview() {
       const selEl = document.getElementById('staffPocketSel');
       const box = document.getElementById('staffPocketPreviewBox');
       const chkListEl = document.getElementById('pocketPendingDatesChecklist');
+      const amtInp = document.getElementById('staffPocketAmtInp');
       if (!selEl || !box) return;
       const targetId = selEl.value;
       const ps = getStaffPocketSummary(targetId);
@@ -2313,11 +2363,13 @@
         </div>
       `;
 
+      let firstDue = 0;
       if (chkListEl) {
         const pendingDates = getPendingWageDatesForStaff(targetId);
         if (pendingDates.length === 0) {
           chkListEl.innerHTML = `<div class="text-[11px] text-slate-500 text-center py-2">${appLang === 'en' ? 'No pending wage dates for this selection' : appLang === 'hi' ? 'इस चयन के लिए कोई बाकी तारीख नहीं' : 'આ પસંદગી માટે કોઈ બાકી મજૂરી તારીખ નથી'}</div>`;
         } else {
+          firstDue = Math.round((Number(pendingDates[0].dueWage) || 0) * 100) / 100;
           chkListEl.innerHTML = pendingDates.map((pd, i) => `
             <label class="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-indigo-200 cursor-pointer text-xs">
               <span class="flex items-center gap-2 font-extrabold text-slate-900">
@@ -2331,10 +2383,38 @@
           `).join('');
         }
       }
+      if (amtInp && firstDue > 0) {
+        amtInp.value = firstDue;
+      }
+
+      const stmtEl = document.getElementById('pocketStatementListBox');
+      if (stmtEl) {
+        const stItems = getStaffPocketStatement(targetId);
+        if (stItems.length === 0) {
+          stmtEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-1">${appLang === 'en' ? 'No pocket entries yet' : appLang === 'hi' ? 'कोई पॉकेट एंट्री नहीं' : 'પોકેટમાં કોઈ જમા/ખર્ચ એન્ટ્રી નથી'}</div>`;
+        } else {
+          stmtEl.innerHTML = `<div class="text-[10px] font-extrabold text-slate-700 mb-1">📜 ${appLang === 'en' ? 'Pocket Statement (Credit / Paid Out):' : appLang === 'hi' ? 'पॉकेट स्टेटमेंट (जमा / चुकाया):' : 'પોકેટ સ્ટેટમેન્ટ (જમા / ચૂકવેલ વિગત):'}</div>` + stItems.map(it => `
+            <div class="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-slate-200/80 text-[11px]">
+              <div class="min-w-0">
+                <div class="font-extrabold ${it.kind === 'in' ? 'text-emerald-800' : 'text-rose-800'} truncate">
+                  ${it.kind === 'in' ? '📥 +' : '📤 -'}${escapeHtml(dispName(it.note))}
+                </div>
+                <div class="text-[10px] text-slate-500 font-semibold">📅 ${formatDisplayDate(it.date)}${it.time ? ' • ' + formatDisplayTime(it.time) : ''}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="font-extrabold ${it.kind === 'in' ? 'text-emerald-700' : 'text-rose-700'}">${it.kind === 'in' ? '+' : '-'}${fmtRs(it.amount)}</span>
+                ${(session && session.role === 'admin' && it.kind === 'in' && it.id) ? `
+                  <button type="button" onclick="deletePocketStatementItem('${it.id}')" class="text-[10px] bg-red-50 text-red-700 border border-red-200 px-1.5 py-0.5 rounded-lg font-bold">🗑️</button>
+                ` : ''}
+              </div>
+            </div>
+          `).join('');
+        }
+      }
       updatePocketLinkedPreview();
     }
 
-    async function submitStaffPocketFund() {
+async function submitStaffPocketFund() {
       if (!session || session.role !== 'admin') return;
       const targetId = document.getElementById('staffPocketSel').value;
       const sourceMode = document.getElementById('staffPocketSourceModeSel')?.value || 'cash';
