@@ -5574,12 +5574,22 @@ function openReadyStockRatesModal() {
           const pItem = getPurchaseItemsList().find(x => x.id === itemId);
           let deductInItemUnit = 0;
           if (unitMode === 'gram') {
-            // 1000 grams = 1 kg; if item unit is kg/કેજી, convert grams -> kg; if item unit is gram/gm, keep grams
             const uLow = String((pItem && pItem.unit) || '').trim().toLowerCase();
             if (/gram|gm|ગ્રામ|ग्राम/.test(uLow)) {
               deductInItemUnit = Math.round(perB * bandha * 1000) / 1000;
             } else {
               deductInItemUnit = Math.round(((perB * bandha) / 1000) * 1000) / 1000;
+            }
+          } else if (unitMode === 'pcs') {
+            const uLow = String((pItem && pItem.unit) || '').trim().toLowerCase();
+            const altU = String((pItem && pItem.altUnit) || '').trim().toLowerCase();
+            const factor = Math.max(0, Number(pItem && pItem.altFactor) || 0);
+            if (/pcs|piece|પીસ|पीस/.test(uLow)) {
+              deductInItemUnit = Math.round(perB * bandha * 1000) / 1000;
+            } else if (/pcs|piece|પીસ|पीस/.test(altU) && factor > 0) {
+              deductInItemUnit = Math.round(((perB * bandha) / factor) * 1000) / 1000;
+            } else {
+              deductInItemUnit = Math.round(((perB * bandha) / 13200) * 1000) / 1000;
             }
           } else {
             deductInItemUnit = Math.round(perB * bandha * 1000) / 1000;
@@ -7998,43 +8008,39 @@ function openReadyStockRatesModal() {
           }
         };
       }
-      if (!db.manufacturing.bomByProduct || typeof db.manufacturing.bomByProduct !== 'object') {
-        db.manufacturing.bomByProduct = { green: [], red: [], redeagle: [], blue: [] };
-      }
-      PRODUCTS.forEach(p => {
-        if (!Array.isArray(db.manufacturing.bomByProduct[p.id])) {
-          db.manufacturing.bomByProduct[p.id] = [];
-        }
-      });
-      return db.manufacturing;
-    }
-
-    function getManufacturingBomForProduct(pid) {
-      const mfg = ensureManufacturingConfig();
-      const key = mfg.bomByProduct[pid] ? pid : 'green';
-      return mfg.bomByProduct[key] || [];
-    }
-
-    let mfgSelectedProd = 'green';
-
-    function computeBomCostPerBandha(pid, purItems, rawRateById) {
+      if (!db.manufacturing.bomByProduct || typeof db.manufac    function computeBomCostPerBandha(pid, purItems, rawRateById) {
       const curBom = getManufacturingBomForProduct(pid);
       let totalBomCost = 0;
       const rows = curBom.map((row, idx) => {
         const it = purItems.find(x => x.id === row.itemId);
         const uRaw = String((it && it.unit) || '').trim();
-        const uStr = row.unitMode === 'gram' ? 'g' : (uRaw || 'kg');
+        const altU = String((it && it.altUnit) || '').trim();
+        const factor = Math.max(0, Number(it && it.altFactor) || 0);
+        const itemRate = Math.max(0, Number((it && (it.rate ?? it.lastRate)) ?? rawRateById[row.itemId] ?? 0) || 0);
         const qtyPerB = Math.max(0, Number(row.qtyPerBandha) || 0);
 
+        let uStr = uRaw || 'kg';
         let qtyInItemUnit = qtyPerB;
+
         if (row.unitMode === 'gram') {
+          uStr = 'g';
           const uLow = uRaw.toLowerCase();
           if (!/gram|gm|ગ્રામ|ग्राम/.test(uLow)) {
             qtyInItemUnit = qtyPerB / 1000;
           }
+        } else if (row.unitMode === 'pcs') {
+          uStr = appLang === 'en' ? 'pcs' : appLang === 'hi' ? 'पीस' : 'પીસ';
+          const uLow = uRaw.toLowerCase();
+          const altLow = altU.toLowerCase();
+          if (/pcs|piece|પીસ|पीस/.test(uLow)) {
+            qtyInItemUnit = qtyPerB;
+          } else if (/pcs|piece|પીસ|पीस/.test(altLow) && factor > 0) {
+            qtyInItemUnit = qtyPerB / factor;
+          } else {
+            qtyInItemUnit = qtyPerB / 13200;
+          }
         }
 
-        const itemRate = Math.max(0, Number((it && (it.rate ?? it.lastRate)) ?? rawRateById[row.itemId] ?? 0) || 0);
         const lineCost = Math.round((qtyInItemUnit * itemRate) * 100) / 100;
         totalBomCost = Math.round((totalBomCost + lineCost) * 100) / 100;
 
@@ -8157,6 +8163,7 @@ function openReadyStockRatesModal() {
                 <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Unit Type' : appLang === 'hi' ? 'यूनिट प्रकार' : 'યુનિટ પ્રકાર'}</label>
                 <select id="mfgUnitModeSel" class="w-full py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
                   <option value="item_unit">${appLang === 'en' ? 'Item Unit (e.g. Kg)' : appLang === 'hi' ? 'आइटम यूनिट (जैसे Kg)' : 'આઈટમ યુનિટ (દા.ત. Kg)'}</option>
+                  <option value="pcs">${appLang === 'en' ? 'Pieces (pcs)' : appLang === 'hi' ? 'पीस (pcs)' : 'પીસ (pcs)'}</option>
                   <option value="gram">${appLang === 'en' ? 'Grams (g -> auto kg)' : appLang === 'hi' ? 'ग्राम (g -> अपने आप kg)' : 'ગ્રામ (g -> ઓટો kg)'}</option>
                 </select>
               </div>
@@ -8231,6 +8238,27 @@ function openReadyStockRatesModal() {
         arr[existingIdx] = { itemId, qtyPerBandha, unitMode };
       } else {
         arr.push({ itemId, qtyPerBandha, unitMode });
+      }
+      if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
+        mfg.enabledFromTs = Date.now();
+      }
+      saveLocalDbOnly();
+      openManufacturingModal(pid);
+      showToast('✅');
+      try { await cloudAutoPush(); } catch (e) {}
+    }
+
+    async function removeMfgBomRow(pid, idx) {
+      if (!session || session.role !== 'admin') return;
+      const arr = getManufacturingBomForProduct(pid);
+      arr.splice(idx, 1);
+      saveLocalDbOnly();
+      openManufacturingModal(pid);
+      showToast('🗑️');
+      try { await cloudAutoPush(); } catch (e) {}
+    }
+
+;
       }
       if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
         mfg.enabledFromTs = Date.now();
