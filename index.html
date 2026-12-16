@@ -7958,6 +7958,8 @@ function openReadyStockRatesModal() {
       return Array.isArray(db.purchaseItems) ? db.purchaseItems : [];
     }
 
+    let mfgSelectedProd = 'green';
+
     function ensureManufacturingConfig() {
       if (!db.manufacturing || typeof db.manufacturing !== 'object') {
         db.manufacturing = {
