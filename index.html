@@ -1679,9 +1679,15 @@
         deletedEntryIds: Array.from(new Set([...(Array.isArray(db.deletedEntryIds) ? db.deletedEntryIds : []), ...(Array.isArray(remote.deletedEntryIds) ? remote.deletedEntryIds : [])])).slice(-2000),
         deletedTxIds: Array.from(new Set([...(Array.isArray(db.deletedTxIds) ? db.deletedTxIds : []), ...(Array.isArray(remote.deletedTxIds) ? remote.deletedTxIds : [])])).slice(-2000),
         expenseHeads: (Array.isArray(remote.expenseHeads) && remote.expenseHeads.length > 0) ? remote.expenseHeads : ((Array.isArray(db.expenseHeads) && db.expenseHeads.length > 0) ? db.expenseHeads : []),
-        incomeHeads: (Array.isArray(remote.incomeHeads) && remote.incomeHeads.length > 0) ? remote.incomeHeads : ((Array.isArray(db.incomeHeads) && db.incomeHeads.length > 0) ? db.incomeHeads : [])
+        incomeHeads: (Array.isArray(remote.incomeHeads) && remote.incomeHeads.length > 0) ? remote.incomeHeads : ((Array.isArray(db.incomeHeads) && db.incomeHeads.length > 0) ? db.incomeHeads : []),
+        manufacturing: (remote.manufacturing && typeof remote.manufacturing === 'object')
+          ? remote.manufacturing
+          : ((db.manufacturing && typeof db.manufacturing === 'object') ? db.manufacturing : undefined)
       };
       pruneDeletedRecords();
+      if (typeof ensureManufacturingConfig === 'function') {
+        ensureManufacturingConfig();
+      }
 
       if (selectedWorkerId && !db.workers.some(w => w.id === selectedWorkerId)) {
         selectedWorkerId = null;
@@ -8620,6 +8626,7 @@ function openReadyStockRatesModal() {
       if (!db.manufacturing || typeof db.manufacturing !== 'object') {
         db.manufacturing = {
           enabledFromTs: 0,
+          deductFromDate: getTodayISO(),
           bomByProduct: {
             green: [],
             red: [],
@@ -8893,9 +8900,55 @@ function openReadyStockRatesModal() {
       try { await cloudAutoPush(); } catch (e) {}
     }
 
-    function getRawMaterialStockSummary() {
+        function calcBomConsumedForBandha(pid, bandha) {
+      const b = Math.max(0, Number(bandha) || 0);
+      const consumedMap = {};
+      if (b <= 0) return consumedMap;
+      const bomListForProd = getManufacturingBomForProduct(pid);
+      if (!Array.isArray(bomListForProd) || bomListForProd.length === 0) return consumedMap;
+
+      const purItems = getPurchaseItemsList();
+      bomListForProd.forEach(row => {
+        const perB = Math.max(0, Number(row.qtyPerBandha) || 0);
+        const itemId = row.itemId;
+        if (!itemId || perB <= 0) return;
+        const unitMode = row.unitMode || 'item_unit';
+        const pItem = purItems.find(x => x.id === itemId);
+        let deductInItemUnit = 0;
+
+        if (unitMode === 'gram') {
+          const uLow = String((pItem && pItem.unit) || '').trim().toLowerCase();
+          if (/gram|gm|ગ્રામ|ग्राम/.test(uLow)) {
+            deductInItemUnit = Math.round(perB * b * 1000) / 1000;
+          } else {
+            deductInItemUnit = Math.round(((perB * b) / 1000) * 1000) / 1000;
+          }
+        } else if (unitMode === 'pcs') {
+          const uLow = String((pItem && pItem.unit) || '').trim().toLowerCase();
+          const altU = String((pItem && pItem.altUnit) || '').trim().toLowerCase();
+          const factor = Math.max(0, Number(pItem && pItem.altFactor) || 0);
+          if (/pcs|piece|પીસ|पीस/.test(uLow)) {
+            deductInItemUnit = Math.round(perB * b * 1000) / 1000;
+          } else if (/pcs|piece|પીસ|पीस/.test(altU) && factor > 0) {
+            deductInItemUnit = Math.round(((perB * b) / factor) * 1000) / 1000;
+          } else {
+            deductInItemUnit = Math.round(((perB * b) / 13200) * 1000) / 1000;
+          }
+        } else {
+          deductInItemUnit = Math.round(perB * b * 1000) / 1000;
+        }
+
+        if (deductInItemUnit > 0) {
+          consumedMap[itemId] = Math.round(((consumedMap[itemId] || 0) + deductInItemUnit) * 1000) / 1000;
+        }
+      });
+
+      return consumedMap;
+    }
+
+function getRawMaterialStockSummary() {
       const mfg = ensureManufacturingConfig();
-      const enabledFromTs = Number(mfg.enabledFromTs) || 0;
+      const targetDeductDate = mfg.deductFromDate || getTodayISO();
       const items = getPurchaseItemsList();
       const map = {};
       items.forEach(it => {
@@ -8952,14 +9005,16 @@ function openReadyStockRatesModal() {
         }
       });
 
-      // Only deduct manufacturing BOM on NEW entries given to ladies (after BOM setup timestamp)
+      // Deduct manufacturing BOM on NEW entries OR on all give entries from targetDeductDate (default today)
       const txList = Array.isArray(db.transactions) ? db.transactions : [];
       txList.forEach(tx => {
         if (!tx || tx.type !== 'give') return;
-        const txTs = Number(tx.createdAt) || 0;
-        if (enabledFromTs > 0 && txTs < enabledFromTs) return;
-        if (tx.mfgBomConsumed && typeof tx.mfgBomConsumed === 'object') {
-          Object.entries(tx.mfgBomConsumed).forEach(([itemId, usedQ]) => {
+        let consumedObj = (tx.mfgBomConsumed && typeof tx.mfgBomConsumed === 'object') ? tx.mfgBomConsumed : null;
+        if (!consumedObj && targetDeductDate && (tx.date || '') >= targetDeductDate) {
+          consumedObj = calcBomConsumedForBandha(tx.product || 'green', tx.bandha);
+        }
+        if (consumedObj) {
+          Object.entries(consumedObj).forEach(([itemId, usedQ]) => {
             if (!map[itemId]) return;
             const q = Number(usedQ) || 0;
             if (q > 0) {
