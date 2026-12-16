@@ -2450,12 +2450,12 @@
         </select>
 
         <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-slate-300 font-bold">📤 ${appLang === 'en' ? 'Give Pocket Bal:' : appLang === 'hi' ? 'देने का पॉकेट शेष:' : 'આપેલ માલ પોકેટ બાકી:'}</span>
+          <div onclick="openStaffBoraDetailModal('${selStaffId}', 'given')" class="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition">
+            <span class="text-slate-200 font-bold">📤 ${appLang === 'en' ? 'Give Pocket Bal (Tap for Ladies):' : appLang === 'hi' ? 'देने का पॉकेट शेष (लिस्ट देखें):' : 'આપેલ માલ પોકેટ બાકી (કોને દીધા →):'}</span>
             <span class="text-sm font-extrabold ${sum.balBandha >= 0 ? 'text-amber-300' : 'text-rose-300'}">${fmtNum(sum.balBandha)} ${t('bandha')} (${fmtNum(sum.balWeight)} kg)</span>
           </div>
-          <div class="flex items-center justify-between pt-1.5 border-t border-white/15">
-            <span class="text-emerald-300 font-bold">📥 ${appLang === 'en' ? 'Return Pocket (2x List):' : appLang === 'hi' ? 'रिटर्न पॉकेट (2x सूची):' : 'રિટર્ન પોકેટ (2x યાદી):'}</span>
+          <div onclick="openStaffBoraDetailModal('${selStaffId}', 'returned')" class="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition border-t border-white/15">
+            <span class="text-emerald-300 font-bold">📥 ${appLang === 'en' ? 'Return Pocket 2x (Tap for Ladies):' : appLang === 'hi' ? 'रिटर्न पॉकेट 2x (लिस्ट देखें):' : 'રિટર્ન પોકેટ 2x (કોના લીધા →):'}</span>
             <span class="text-base font-extrabold text-emerald-300">${fmtNum(sum.retBalBandha)} ${t('bandha')} (${fmtNum(sum.retBalWeight)} kg)</span>
           </div>
           <div class="flex flex-wrap gap-1 pt-1 border-t border-white/10">
@@ -2713,6 +2713,140 @@
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
       showToast('✅');
+    }
+
+    function openStaffBoraDetailModal(staffId, mode) {
+      const targetMode = mode === 'returned' ? 'returned' : 'given';
+      const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
+      const staffName = dispName((stfRec && stfRec.name) || (session && session.name) || 'સ્ટાફ');
+      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
+      const matchNames = new Set([stfRec && stfRec.name, session && session.name].filter(Boolean));
+
+      const matchedTxs = (db.transactions || []).filter(tx => {
+        if (targetMode === 'given') {
+          if (tx.type !== 'give') return false;
+          const byHit = matchIds.has(tx.issuedByStaffId) || (stfRec && stfRec.phone && tx.issuedByStaffPhone === stfRec.phone) || (tx.issuedByStaffName && matchNames.has(tx.issuedByStaffName));
+          const createdHit = (tx.createdBy && matchNames.has(tx.createdBy));
+          return !!(byHit || createdHit);
+        } else {
+          if (tx.type !== 'return') return false;
+          const colHit = matchIds.has(tx.collectedByStaffId) || (stfRec && stfRec.phone && tx.collectedByStaffPhone === stfRec.phone) || (tx.collectedByStaffName && matchNames.has(tx.collectedByStaffName));
+          const createdHit = (tx.createdBy && matchNames.has(tx.createdBy));
+          return !!(colHit || createdHit);
+        }
+      }).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+      let totalBandha = 0;
+      let totalPocket2x = 0;
+      let totalWeight = 0;
+
+      const byLadyMap = {};
+      matchedTxs.forEach(tx => {
+        const b = Number(tx.bandha) || 0;
+        const w = Number(tx.weight) || 0;
+        const dblB = b * 2;
+        totalBandha += b;
+        totalPocket2x += dblB;
+        totalWeight = Math.round((totalWeight + w) * 1000) / 1000;
+
+        const wObj = (db.workers || []).find(x => x.id === tx.workerId);
+        const wKey = tx.workerId || ('unknown_' + (tx.note || tx.id));
+        const wName = wObj ? dispName(wObj.name) : (appLang === 'en' ? 'Worker' : appLang === 'hi' ? 'कारीगर' : 'કારીગર બહેન');
+        const socObj = wObj ? (db.societies || []).find(s => s.id === wObj.societyId) : null;
+
+        if (!byLadyMap[wKey]) {
+          byLadyMap[wKey] = {
+            workerId: tx.workerId || '',
+            name: wName,
+            societyName: socObj ? dispName(socObj.name) : '',
+            bandha: 0,
+            pocket2x: 0,
+            weight: 0,
+            entries: []
+          };
+        }
+        byLadyMap[wKey].bandha += b;
+        byLadyMap[wKey].pocket2x += dblB;
+        byLadyMap[wKey].weight = Math.round((byLadyMap[wKey].weight + w) * 1000) / 1000;
+        byLadyMap[wKey].entries.push({
+          product: getProduct(tx.product),
+          bandha: b,
+          pocket2x: dblB,
+          weight: w,
+          date: tx.date,
+          time: tx.time
+        });
+      });
+
+      const ladiesList = Object.values(byLadyMap).sort((a, b) => b.bandha - a.bandha);
+      const isGiven = targetMode === 'given';
+      const titleTxt = isGiven
+        ? (appLang === 'en' ? '📤 Ladies Who Received Bandha' : appLang === 'hi' ? '📤 किन-किन बहनों को माल दिया' : '📤 કોને-કોને બાંધા આપ્યા (લેડીઝ લિસ્ટ)')
+        : (appLang === 'en' ? '📥 Ladies Returned Bandha List' : appLang === 'hi' ? '📥 किन-किन बहनों से रिटर्न लिया' : '📥 કોના-કોના પરત બાંધા લીધા (લેડીઝ લિસ્ટ)');
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-sm font-extrabold ${isGiven ? 'text-blue-900' : 'text-emerald-900'}">${titleTxt}</h3>
+            <p class="text-[11px] font-bold text-slate-500">👷 ${escapeHtml(staffName)}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-3 text-center text-xs">
+          <div class="${isGiven ? 'bg-blue-50 border-blue-300 text-blue-950' : 'bg-emerald-50 border-emerald-300 text-emerald-950'} border rounded-2xl p-2.5">
+            <div class="text-[10px] font-bold opacity-80">${isGiven
+              ? (appLang === 'en' ? 'Total Given Bandha' : appLang === 'hi' ? 'कुल दिए बांधा' : 'કુલ આપેલ બાંધા')
+              : (appLang === 'en' ? 'Returned (Pocket 2x)' : appLang === 'hi' ? 'रिटर्न (पॉकेट 2x)' : 'પરત (પોકેટમાં 2x)')
+            }</div>
+            <div class="text-base font-extrabold mt-0.5">${fmtNum(isGiven ? totalBandha : totalPocket2x)} ${t('bandha')}</div>
+            ${!isGiven ? `<div class="text-[10px] font-bold text-slate-600">${appLang === 'en' ? 'Entry:' : appLang === 'hi' ? 'एंट्री:' : 'એન્ટ્રી:'} ${fmtNum(totalBandha)} ${t('bandha')}</div>` : ''}
+          </div>
+          <div class="bg-slate-100 border border-slate-200 rounded-2xl p-2.5 text-slate-900">
+            <div class="text-[10px] font-bold text-slate-600">${t('totalWeightBox')}</div>
+            <div class="text-base font-extrabold mt-0.5">${fmtNum(totalWeight)} kg</div>
+            <div class="text-[10px] font-bold text-slate-500">${ladiesList.length} ${t('workersWord')}</div>
+          </div>
+        </div>
+
+        <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+          ${ladiesList.length === 0 ? `
+            <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
+              ${appLang === 'en' ? 'No entries found in this list' : appLang === 'hi' ? 'इस सूची में कोई एंट्री नहीं है' : 'આ લિસ્ટમાં હાલ કોઈ એન્ટ્રી નથી'}
+            </div>
+          ` : ladiesList.map((ld, idx) => `
+            <div class="rounded-2xl border border-slate-200 bg-slate-50/90 p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 ${ld.workerId ? 'cursor-pointer' : ''}" ${ld.workerId ? `onclick="closeModal(); openWorkerProfile('${ld.workerId}');"` : ''}>
+                <div class="min-w-0">
+                  <div class="font-extrabold text-slate-900 truncate">${idx + 1}. 👩 ${escapeHtml(ld.name)}</div>
+                  ${ld.societyName ? `<div class="text-[10px] font-semibold text-slate-500 truncate">🏘️ ${escapeHtml(ld.societyName)}</div>` : ''}
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-sm font-extrabold ${isGiven ? 'text-blue-700' : 'text-emerald-700'}">
+                    ${fmtNum(isGiven ? ld.bandha : ld.pocket2x)} ${t('bandha')}
+                  </div>
+                  <div class="text-[10px] font-bold text-slate-600">${fmtNum(ld.weight)} kg</div>
+                </div>
+              </div>
+              <div class="pt-1 border-t border-slate-200/80 space-y-1">
+                ${ld.entries.map(en => `
+                  <div class="flex items-center justify-between text-[10px] bg-white rounded-xl px-2 py-1 border border-slate-200/70 font-bold text-slate-700">
+                    <span>
+                      <span class="px-1.5 py-0.5 rounded ${en.product.badgeBg} text-white mr-1">${en.product.short}</span>
+                      ${isGiven ? `${fmtNum(en.bandha)} ${t('bandha')}` : `${fmtNum(en.pocket2x)} ${t('bandha')} (2x)`} (${fmtNum(en.weight)} kg)
+                    </span>
+                    <span class="text-slate-500">📅 ${formatDisplayDate(en.date)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
     }
 
     function getWorkerSummary(workerId) {
@@ -3270,6 +3404,7 @@
 
       const staffPocketHtml = (!isAdmin && session && session.staffId) ? (() => {
         const ps = getStaffPocketSummary(session.staffId);
+        const bs = getStaffBoraPocketSummary(session.staffId);
         return `
           <div class="bg-gradient-to-r from-indigo-900 via-indigo-800 to-blue-900 text-white rounded-3xl p-3.5 shadow-lg border-2 border-indigo-400/50">
             <div class="flex items-center justify-between gap-2">
@@ -3283,6 +3418,74 @@
                 <div class="text-[10px] text-emerald-200">${t('collectGoodsLbl')} <b>${fmtNum(g.totalBandha)} ${t('bandha')} (${fmtNum(g.totalWeight)} kg)</b></div>
               </div>
             </div>
+          </div>
+
+          <div class="bg-gradient-to-r from-slate-900 via-purple-950 to-indigo-950 text-white rounded-3xl p-3.5 shadow-md border-2 border-purple-400/50 space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <div onclick="openStaffBoraDetailModal('${session.staffId}', 'given')" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-amber-300/30 cursor-pointer transition">
+                <div class="text-[10px] font-extrabold text-amber-200">📤 ${appLang === 'en' ? 'Left to Give (Tap)' : appLang === 'hi' ? 'देने बाकी (टच)' : 'આપવાના બાકી (કોને દીધા →)'}</div>
+                <div class="text-lg font-extrabold text-amber-300 mt-0.5">${fmtNum(bs.balBandha)} ${t('bandha')}</div>
+              </div>
+              <div onclick="openStaffBoraDetailModal('${session.staffId}', 'returned')" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-emerald-300/30 cursor-pointer transition text-right">
+                <div class="text-[10px] font-extrabold text-emerald-200">📥 ${appLang === 'en' ? 'Returned 2x (Tap)' : appLang === 'hi' ? 'रिटर्न 2x (टच)' : 'પરત લીધેલ 2x (કોના લીધા →)'}</div>
+                <div class="text-lg font-extrabold text-emerald-300 mt-0.5">${fmtNum(bs.retBalBandha)} ${t('bandha')}</div>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1 pt-1 border-t border-white/15">
+              ${PRODUCTS.map(p => {
+                const pb = bs.byProd[p.id];
+                if (pb.balBandha === 0 && pb.retBalBandha === 0 && pb.takenBandha === 0) return '';
+                return `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb.balBandha)} | 📥 ${fmtNum(pb.retBalBandha)}</span>`;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      })() : '';
+
+      const adminBoraPocketBoxHtml = isAdmin ? (() => {
+        const activeStf = (Array.isArray(db.staffUsers) ? db.staffUsers : []).filter(u => u.status !== 'deactivated');
+        const rows = activeStf.map(u => {
+          const bs = getStaffBoraPocketSummary(u.id);
+          return { user: u, bs };
+        }).filter(x => x.bs.balBandha !== 0 || x.bs.retBalBandha !== 0 || x.bs.byProd.green.takenBandha > 0 || x.bs.byProd.red.takenBandha > 0 || x.bs.byProd.redeagle.takenBandha > 0 || x.bs.byProd.blue.takenBandha > 0);
+
+        return `
+          <div class="bg-white rounded-2xl p-3 shadow-sm border-2 border-purple-200 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-extrabold text-purple-950">🧺 ${appLang === 'en' ? 'Staff Bora Pocket (Remaining & Return)' : appLang === 'hi' ? 'स्टाफ बोरा पॉकेट (बाकी और रिटर्न)' : 'સ્ટાફ માલ પોકેટ (બાકી આપવાના & પરત બાંધા)'}</div>
+                <div class="text-[10px] font-semibold text-slate-500">${appLang === 'en' ? 'Tap a staff row to load or settle bandha' : appLang === 'hi' ? 'बोरा लोड या सेटल करने के लिए टच करें' : 'બોરા નાખવા અથવા સેટલ કરવા ટચ કરો'}</div>
+              </div>
+              <button type="button" onclick="openStaffBoraPocketModal()" class="text-[10px] font-extrabold bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1 rounded-xl shadow-sm">
+                + ${appLang === 'en' ? 'Bora Pocket' : appLang === 'hi' ? 'बोरा पॉकेट' : 'બોરા પોકેટ'}
+              </button>
+            </div>
+            ${rows.length === 0 ? `
+              <div class="text-[11px] text-slate-400 text-center py-2 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                ${appLang === 'en' ? 'No active bora in staff pocket' : appLang === 'hi' ? 'स्टाफ पॉकेट में कोई बोरा नहीं' : 'હાલ કોઈ સ્ટાફના પોકેટમાં બોરા બાકી નથી'}
+              </div>
+            ` : `
+              <div class="space-y-1.5">
+                ${rows.map(({ user, bs }) => `
+                  <div class="p-2.5 rounded-xl bg-purple-50/60 border border-purple-200 text-xs space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <div onclick="openStaffBoraPocketModal('${user.id}')" class="font-extrabold text-slate-900 truncate cursor-pointer">👷 ${escapeHtml(dispName(user.name))}</div>
+                      <button type="button" onclick="openStaffBoraPocketModal('${user.id}')" class="text-[10px] font-extrabold bg-purple-600 text-white px-2 py-0.5 rounded-lg">⚙️ ${appLang === 'en' ? 'Pocket' : appLang === 'hi' ? 'पॉकेट' : 'પોકેટ'}</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <div onclick="openStaffBoraDetailModal('${user.id}', 'given')" class="bg-white hover:bg-blue-50 rounded-xl px-2 py-1.5 border border-blue-200 cursor-pointer transition">
+                        <div class="text-[10px] font-bold text-blue-800">📤 ${appLang === 'en' ? 'Left to give:' : appLang === 'hi' ? 'देने बाकी:' : 'આપવાના બાકી:'} <b>${fmtNum(bs.balBandha)}</b></div>
+                        <div class="text-[9px] font-extrabold text-blue-600">${appLang === 'en' ? 'Who got it →' : appLang === 'hi' ? 'किसको दिया →' : 'કોને-કોને દીધા →'}</div>
+                      </div>
+                      <div onclick="openStaffBoraDetailModal('${user.id}', 'returned')" class="bg-white hover:bg-emerald-50 rounded-xl px-2 py-1.5 border border-emerald-200 cursor-pointer transition text-right">
+                        <div class="text-[10px] font-bold text-emerald-800">📥 ${appLang === 'en' ? 'Return (2x):' : appLang === 'hi' ? 'रिटर्न (2x):' : 'પરત (2x):'} <b>${fmtNum(bs.retBalBandha)}</b></div>
+                        <div class="text-[9px] font-extrabold text-emerald-600">${appLang === 'en' ? 'From whom →' : appLang === 'hi' ? 'किससे लिया →' : 'કોના-કોના લીધા →'}</div>
+                      </div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
           </div>
         `;
       })() : '';
@@ -3418,7 +3621,9 @@
           ` : ''}
         </div>
 
-        <div class="bg-white rounded-2xl p-3 shadow-sm border border-blue-200">
+${adminBoraPocketBoxHtml}
+
+                <div class="bg-white rounded-2xl p-3 shadow-sm border border-blue-200">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-extrabold text-slate-800">${t('todayActiveProd')}</span>
             <div class="flex items-center gap-1.5">
