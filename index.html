@@ -6141,44 +6141,6 @@ function openReadyStockRatesModal() {
       recalcPurchaseItemAmount();
     }
 
-    function recalcPurchaseItemAmount() {
-      const selId = document.getElementById('accPurchaseItemSel')?.value || '';
-      const it = getPurchaseItemsList().find(x => x.id === selId);
-      const unitRaw = String((it && it.unit) || '').trim();
-      const unitDisp = unitRaw ? dispName(unitRaw) : (appLang === 'en' ? 'kg' : appLang === 'hi' ? 'kg' : 'કેજી');
-      const qty = Math.max(0, Number(document.getElementById('accPurItemQtyInp')?.value) || 0);
-      const rate = Math.max(0, Number(document.getElementById('accPurItemRateInp')?.value) || 0);
-      const total = Math.round(qty * rate * 100) / 100;
-
-      const altUnit = String((it && it.altUnit) || '').trim();
-      const factor = Math.max(0, Number(document.getElementById('accPurAltFactorInp')?.value) || (it && Number(it.altFactor)) || 0);
-      const altQty = Math.round((qty * factor) * 1000) / 1000;
-
-      const fTxt = document.getElementById('accPurItemFormulaTxt');
-      const tTxt = document.getElementById('accPurItemTotalTxt');
-      const amtInp = document.getElementById('accAmtInp');
-      const wInp = document.getElementById('accWeightInp');
-      const altLbl = document.getElementById('accPurAltLabel');
-      const altVal = document.getElementById('accPurAltVal');
-      const altHint = document.getElementById('accPurAltRateHint');
-
-      if (fTxt) {
-        fTxt.textContent = `${fmtNum(qty)} ${unitDisp} × ${fmtRs(rate)}${(altUnit && altQty > 0) ? ` (${fmtNum(altQty)} ${altUnit})` : ''}`;
-      }
-      if (tTxt) tTxt.textContent = `= ${fmtRs(total)}`;
-      if (wInp && /kg|કેજી|किलो/i.test(unitDisp || 'kg')) {
-        wInp.value = qty > 0 ? String(qty) : '0';
-      }
-      if (amtInp && total > 0) {
-        amtInp.value = String(total);
-      }
-      if (altUnit) {
-        if (altLbl) altLbl.textContent = `🔁 ${altUnit} (${appLang === 'en' ? 'Alternate' : appLang === 'hi' ? 'अल्टरनेट' : 'અલ્ટરનેટ'}):`;
-        if (altVal) altVal.textContent = `${fmtNum(altQty)} ${altUnit}`;
-        if (altHint) altHint.textContent = `1 ${unitRaw || unitDisp} = ${fmtNum(factor)} ${altUnit}`;
-      }
-      refreshPurchasePartyPreview();
-    }
 
     function recalcPurchaseItemAmount() {
       const selId = document.getElementById('accPurchaseItemSel')?.value || '';
@@ -8008,7 +7970,24 @@ function openReadyStockRatesModal() {
           }
         };
       }
-      if (!db.manufacturing.bomByProduct || typeof db.manufac    function computeBomCostPerBandha(pid, purItems, rawRateById) {
+      if (!db.manufacturing.bomByProduct || typeof db.manufacturing.bomByProduct !== 'object') {
+        db.manufacturing.bomByProduct = { green: [], red: [], redeagle: [], blue: [] };
+      }
+      PRODUCTS.forEach(p => {
+        if (!Array.isArray(db.manufacturing.bomByProduct[p.id])) {
+          db.manufacturing.bomByProduct[p.id] = [];
+        }
+      });
+      return db.manufacturing;
+    }
+
+    function getManufacturingBomForProduct(pid) {
+      const mfg = ensureManufacturingConfig();
+      const key = mfg.bomByProduct[pid] ? pid : 'green';
+      return mfg.bomByProduct[key] || [];
+    }
+
+    function computeBomCostPerBandha(pid, purItems, rawRateById) {
       const curBom = getManufacturingBomForProduct(pid);
       let totalBomCost = 0;
       const rows = curBom.map((row, idx) => {
@@ -8073,11 +8052,9 @@ function openReadyStockRatesModal() {
         rawRateById[it.id] = Math.max(0, Number(it.rate ?? it.lastRate) || 0);
       });
 
-      // Raw material entered is for 1 given bandha/bora; return produces 2 bandhas (2x)
       const { totalBomCost: rawCostPerGivenBandha, rows: bomRowsWithCost } = computeBomCostPerBandha(mfgSelectedProd, purItems, rawRateById);
       const rawCostPerOutputBandha = Math.round((rawCostPerGivenBandha / 2) * 100) / 100;
 
-      // Wage rate in db.rates is for 2 returned bandhas (1 double pair), so per 1 output bandha wage is half
       const pairWageRate = getRate(mfgSelectedProd);
       const ladyWagePerOutputBandha = Math.round((pairWageRate / 2) * 100) / 100;
 
@@ -8238,27 +8215,6 @@ function openReadyStockRatesModal() {
         arr[existingIdx] = { itemId, qtyPerBandha, unitMode };
       } else {
         arr.push({ itemId, qtyPerBandha, unitMode });
-      }
-      if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
-        mfg.enabledFromTs = Date.now();
-      }
-      saveLocalDbOnly();
-      openManufacturingModal(pid);
-      showToast('✅');
-      try { await cloudAutoPush(); } catch (e) {}
-    }
-
-    async function removeMfgBomRow(pid, idx) {
-      if (!session || session.role !== 'admin') return;
-      const arr = getManufacturingBomForProduct(pid);
-      arr.splice(idx, 1);
-      saveLocalDbOnly();
-      openManufacturingModal(pid);
-      showToast('🗑️');
-      try { await cloudAutoPush(); } catch (e) {}
-    }
-
-;
       }
       if (!mfg.enabledFromTs || mfg.enabledFromTs <= 0) {
         mfg.enabledFromTs = Date.now();
