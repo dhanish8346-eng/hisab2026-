@@ -8411,7 +8411,7 @@ function getWorkerBlockReason(workerId) {
 
     function getPartySalesSummary(partyId, partyNameFallback) {
       const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
-        (partyId && p.id === partyId) ||
+        (partyId && (p.id === partyId || String(p.name || '').trim().toLowerCase() === String(partyId).trim().toLowerCase())) ||
         (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
       );
       const opBal = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
@@ -8422,22 +8422,62 @@ function getWorkerBlockReason(workerId) {
       let totalSettledOnParty = opType === 'payable' ? opBal : 0;
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+
+      const normStr = (s) => String(s || '').trim().toLowerCase();
+      const splitTokens = (raw) => normStr(raw)
+        .split(/[\/,&+]+|\s+અને\s+|\s+and\s+/i)
+        .map(t => t.trim())
+        .filter(Boolean);
+
+      const matchesThisParty = (e) => {
+        if (!e) return false;
+        const ePid = normStr(e.partyId);
+        const ePname = normStr(e.partyName);
+        const ePnameDisp = normStr(dispName(e.partyName || ''));
+        const targetId = normStr((prtObj && prtObj.id) || partyId);
+        const targetName = normStr((prtObj && prtObj.name) || partyNameFallback);
+        const targetDisp = normStr(dispName(targetName));
+
+        if (targetId && ePid && ePid === targetId) return true;
+        if (targetName && ePname && (ePname === targetName || ePnameDisp === targetDisp)) return true;
+        if (targetName && ePid && ePid === targetName) return true;
+
+        if (targetName && ePname) {
+          const tokens = splitTokens(e.partyName);
+          const dispTokens = splitTokens(dispName(e.partyName || ''));
+          if (tokens.includes(targetName) || (targetDisp && dispTokens.includes(targetDisp))) {
+            return true;
+          }
+        }
+        return false;
+      };
+
       accEntries.forEach(e => {
-        const matchParty = (partyId && e.partyId === partyId) ||
-          (prtObj && e.partyId === prtObj.id) ||
-          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
-        if (!matchParty) return;
+        if (!matchesThisParty(e)) return;
         const amt = Number(e.amount) || 0;
         const b = Number(e.bandha) || 0;
         if (e.kind === 'sales') {
           soldBandha += b;
           soldAmount = Math.round((soldAmount + amt) * 100) / 100;
-          const sCash = Number(e.cashPart) || 0;
-          const sBank = Number(e.bankPart) || 0;
-          if (sCash > 0 || sBank > 0) {
-            totalSettledOnParty = Math.round((totalSettledOnParty + sCash + sBank) * 100) / 100;
+          const sCash = Math.max(0, Number(e.cashPart) || 0);
+          const sBank = Math.max(0, Number(e.bankPart) || 0);
+          const explicitRec = Math.max(0, Number(e.receivedAmount ?? e.paidNow) || 0);
+          if (sCash > 0 || sBank > 0 || explicitRec > 0) {
+            const paidOnBill = (sCash + sBank) > 0 ? (sCash + sBank) : explicitRec;
+            const hasLinkedCash = sCash > 0 && accEntries.some(x => x.linkedSaleId === e.id && x.kind === 'cash');
+            const hasLinkedBank = sBank > 0 && accEntries.some(x => x.linkedSaleId === e.id && x.kind === 'bank');
+            if (!hasLinkedCash && !hasLinkedBank) {
+              totalSettledOnParty = Math.round((totalSettledOnParty + paidOnBill) * 100) / 100;
+            } else if (hasLinkedCash && !hasLinkedBank && sBank > 0) {
+              totalSettledOnParty = Math.round((totalSettledOnParty + sBank) * 100) / 100;
+            } else if (!hasLinkedCash && hasLinkedBank && sCash > 0) {
+              totalSettledOnParty = Math.round((totalSettledOnParty + sCash) * 100) / 100;
+            }
           } else if (e.paymentMode === 'cash' || e.paymentMode === 'bank') {
-            totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
+            const hasLinked = accEntries.some(x => x.linkedSaleId === e.id && (x.kind === 'cash' || x.kind === 'bank'));
+            if (!hasLinked) {
+              totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
+            }
           }
         } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || e.kind === 'sales_pocket_in') {
           totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
@@ -9308,6 +9348,14 @@ function getRawMaterialStockSummary() {
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
       accEntries.forEach(e => {
+        if (e.kind === 'sales' && Array.isArray(e.saleRawItems)) {
+          e.saleRawItems.forEach(sr => {
+            const it = itemMap[sr.itemId];
+            if (!it) return;
+            const q = Math.max(0, Number(sr.qty) || 0);
+            it.soldQty = Math.round((it.soldQty + q) * 1000) / 1000;
+          });
+        }
         if (e.kind === 'purchase') {
           const pid = e.purchaseItemId;
           if (!pid || !map[pid]) return;
@@ -12656,13 +12704,13 @@ function splitBandhaPackets(rawPackets) {
       const b = Number(e.bandha) || 0;
       const r = Number(e.saleRate) || 0;
       const fp = Number(e.freePackets) || 0;
-      const amt = Number(e.amount) || 0;
       const partyLabel = dispName(e.partyName || '');
+      const payInfo = getVoucherPaymentAndDueDetails(e);
 
       openModal(`
         <div class="space-y-3">
           <div class="flex items-center justify-between border-b border-slate-200 pb-2 no-print-quot">
-            <h3 class="text-base font-extrabold text-slate-900">📋 સેમ્પલ કોટેશન</h3>
+            <h3 class="text-base font-extrabold text-slate-900">📋 સેમ્પલ કોટેશન / બિલ સ્લિપ</h3>
             <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
           </div>
 
@@ -12698,9 +12746,23 @@ function splitBandhaPackets(rawPackets) {
                 </div>
               ` : ''}
               <div class="pt-2 mt-1 border-t border-slate-300 flex justify-between items-center text-sm">
-                <span class="font-extrabold">કુલ રકમ:</span>
-                <span class="text-lg font-extrabold text-slate-950">${fmtRs(amt)}</span>
+                <span class="font-extrabold">કુલ બિલ રકમ:</span>
+                <span class="text-base font-extrabold text-slate-950">${fmtRs(payInfo.billAmt)}</span>
               </div>
+              <div class="flex justify-between items-center bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs">
+                <span class="font-extrabold text-emerald-900">મળેલ / રિસીવ રકમ:</span>
+                <span class="text-sm font-extrabold text-emerald-700">${fmtRs(payInfo.receivedAmt)}</span>
+              </div>
+              <div class="flex justify-between items-center ${payInfo.voucherDueAmt > 0 ? 'bg-rose-50 border-rose-300 text-rose-900' : 'bg-slate-100 border-slate-200 text-slate-800'} border rounded-lg px-2.5 py-1.5 text-xs">
+                <span class="font-extrabold">બાકી આઉટસ્ટેન્ડિંગ (Due):</span>
+                <span class="text-base font-extrabold ${payInfo.voucherDueAmt > 0 ? 'text-rose-700' : 'text-slate-900'}">${fmtRs(payInfo.voucherDueAmt)}</span>
+              </div>
+              ${payInfo.partyTotalDue > payInfo.voucherDueAmt ? `
+                <div class="flex justify-between items-center text-[11px] font-extrabold text-amber-800 pt-0.5">
+                  <span>પાર્ટીનું કુલ બાકી ખાતું:</span>
+                  <span>${fmtRs(payInfo.partyTotalDue)}</span>
+                </div>
+              ` : ''}
             </div>
 
             ${e.note ? `<div class="text-xs font-semibold text-slate-700">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
@@ -12726,19 +12788,76 @@ function splitBandhaPackets(rawPackets) {
       `);
     }
 
+    function getVoucherPaymentAndDueDetails(e) {
+      const billAmt = Math.round((Number(e && e.amount) || 0) * 100) / 100;
+      const cAmt = Math.max(0, Number(e && e.cashPart) || 0);
+      const bAmt = Math.max(0, Number(e && e.bankPart) || 0);
+      const explicitRec = Math.max(0, Number((e && (e.receivedAmount ?? e.paidNow)) || 0));
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const linkedRec = e && e.id
+        ? accEntries
+            .filter(x => x.linkedSaleId === e.id && ((x.kind === 'cash' && x.dir === 'in') || (x.kind === 'bank' && x.dir === 'in')))
+            .reduce((acc, x) => acc + (Number(x.amount) || 0), 0)
+        : 0;
+
+      let receivedAmt = 0;
+      if ((cAmt + bAmt) > 0) {
+        receivedAmt = Math.round((cAmt + bAmt) * 100) / 100;
+      } else if (linkedRec > 0) {
+        receivedAmt = Math.round(linkedRec * 100) / 100;
+      } else if (explicitRec > 0) {
+        receivedAmt = Math.round(explicitRec * 100) / 100;
+      } else if (e && (e.paymentMode === 'cash' || e.paymentMode === 'bank')) {
+        receivedAmt = billAmt;
+      }
+
+      const voucherDueAmt = Math.max(0, Math.round((billAmt - receivedAmt) * 100) / 100);
+      const partySum = getPartySalesSummary(e && e.partyId, e && e.partyName);
+      const partyTotalDue = partySum ? Math.max(0, Number(partySum.dueAmount) || 0) : voucherDueAmt;
+
+      return {
+        billAmt,
+        cashAmt: cAmt,
+        bankAmt: bAmt,
+        receivedAmt,
+        voucherDueAmt,
+        partyTotalDue
+      };
+    }
+
     function buildSingleQuotationSlipHtml(e) {
       const prod = getProduct(e.product);
       const b = Number(e.bandha) || 0;
       const r = Number(e.saleRate) || 0;
       const fp = Number(e.freePackets) || 0;
-      const amt = Number(e.amount) || 0;
       const partyLabel = dispName(e.partyName || '');
+      const payInfo = getVoucherPaymentAndDueDetails(e);
+
+      const multiProdLines = (Array.isArray(e.saleProdItems) && e.saleProdItems.length > 0)
+        ? e.saleProdItems.map(sp => {
+            const pObj = getProduct(sp.productId);
+            return `<div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;font-weight:700;color:#334155;">
+              <span>• ${escapeHtml(pObj.short)} (${fmtNum(sp.bandha)} × ${fmtRs(sp.rate)})</span>
+              <span style="font-weight:800;">${fmtRs(sp.amount)}</span>
+            </div>`;
+          }).join('')
+        : '';
+
+      const multiRawLines = (Array.isArray(e.saleRawItems) && e.saleRawItems.length > 0)
+        ? e.saleRawItems.map(sr => {
+            return `<div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;font-weight:700;color:#1e3a8a;">
+              <span>• ${escapeHtml(dispName(sr.itemName))} (${fmtNum(sr.qty)}${sr.unit ? ' ' + escapeHtml(sr.unit) : ''} × ${fmtRs(sr.rate)})</span>
+              <span style="font-weight:800;">${fmtRs(sr.amount)}</span>
+            </div>`;
+          }).join('')
+        : '';
 
       return `
         <div style="max-width:420px;margin:0 auto;border:2px solid #0f172a;border-radius:16px;padding:18px;background:#ffffff;color:#0f172a;font-family:'Noto Sans Gujarati','Noto Sans Devanagari',sans-serif;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid #cbd5e1;padding-bottom:10px;margin-bottom:12px;">
             <div>
-              <div style="font-size:17px;font-weight:900;letter-spacing:0.3px;">સેમ્પલ કોટેશન</div>
+              <div style="font-size:17px;font-weight:900;letter-spacing:0.3px;">સેમ્પલ કોટેશન / હિસાબ સ્લિપ</div>
               <div style="font-size:12px;font-weight:700;color:#475569;margin-top:2px;">તારીખ: ${formatDisplayDate(e.date)}</div>
             </div>
             <div style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;">${escapeHtml(prod.short)}</div>
@@ -12766,10 +12885,28 @@ function splitBandhaPackets(rawPackets) {
                 <span style="font-weight:900;">${fmtNum(fp)}</span>
               </div>
             ` : ''}
+            ${(multiProdLines || multiRawLines) ? `<div style="border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:6px;margin-bottom:6px;">${multiProdLines}${multiRawLines}</div>` : ''}
+
             <div style="display:flex;justify-content:space-between;align-items:center;border-top:1.5px solid #cbd5e1;padding-top:8px;margin-top:6px;">
-              <span style="font-size:14px;font-weight:900;">કુલ રકમ:</span>
-              <span style="font-size:18px;font-weight:900;">${fmtRs(amt)}</span>
+              <span style="font-size:13px;font-weight:800;">કુલ બિલ રકમ:</span>
+              <span style="font-size:17px;font-weight:900;color:#0f172a;">${fmtRs(payInfo.billAmt)}</span>
             </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding:6px 8px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;">
+              <span style="font-size:12px;font-weight:800;color:#065f46;">મળેલ / રિસીવ રકમ:</span>
+              <span style="font-size:15px;font-weight:900;color:#047857;">${fmtRs(payInfo.receivedAmt)}</span>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding:8px 10px;border-radius:10px;background:${payInfo.voucherDueAmt > 0 ? '#fff1f2' : '#f1f5f9'};border:1.5px solid ${payInfo.voucherDueAmt > 0 ? '#fda4af' : '#cbd5e1'};">
+              <span style="font-size:13px;font-weight:900;color:${payInfo.voucherDueAmt > 0 ? '#9f1239' : '#334155'};">બાકી આઉટસ્ટેન્ડિંગ (Due):</span>
+              <span style="font-size:17px;font-weight:900;color:${payInfo.voucherDueAmt > 0 ? '#be123c' : '#0f172a'};">${fmtRs(payInfo.voucherDueAmt)}</span>
+            </div>
+            ${payInfo.partyTotalDue > payInfo.voucherDueAmt ? `
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-size:11px;font-weight:800;color:#92400e;">
+                <span>પાર્ટીનું કુલ બાકી ખાતું:</span>
+                <span>${fmtRs(payInfo.partyTotalDue)}</span>
+              </div>
+            ` : ''}
           </div>
 
           ${e.note ? `<div style="margin-top:10px;font-size:12px;font-weight:700;color:#334155;">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
@@ -12841,7 +12978,7 @@ function splitBandhaPackets(rawPackets) {
       const b = Number(e.bandha) || 0;
       const r = Number(e.saleRate) || 0;
       const fp = Number(e.freePackets) || 0;
-      const amt = Number(e.amount) || 0;
+      const payInfo = getVoucherPaymentAndDueDetails(e);
       const partyObj = (db.salesParties || []).find(p => (e.partyId && p.id === e.partyId) || (e.partyName && p.name === e.partyName));
       const routeObj = (db.salesRoutes || []).find(rt => rt.id === (e.routeId || (partyObj && partyObj.routeId)));
       const partyLabel = dispName(e.partyName || (partyObj && partyObj.name) || '');
@@ -12849,8 +12986,8 @@ function splitBandhaPackets(rawPackets) {
       const phoneLabel = (partyObj && partyObj.phone) ? String(partyObj.phone) : '';
       const dateStr = formatDisplayDate(e.date);
       const noteStr = e.note ? dispName(e.note) : '';
-
       const pAddr = (partyObj && partyObj.address) ? dispName(partyObj.address) : '';
+
       const rows = [
         ['તારીખ', dateStr],
         ...(routeLabel ? [['રૂટ', routeLabel]] : []),
@@ -12861,9 +12998,10 @@ function splitBandhaPackets(rawPackets) {
         ...(fp > 0 ? [['ફ્રી પેકેટ', fmtNum(fp)]] : [])
       ];
 
+      const extraPayRows = 3 + (payInfo.partyTotalDue > payInfo.voucherDueAmt ? 1 : 0);
       const width = 760;
-      const baseHeight = 460 + rows.length * 46 + (noteStr ? 44 : 0);
-      const height = Math.max(540, baseHeight);
+      const baseHeight = 470 + rows.length * 44 + extraPayRows * 46 + (noteStr ? 44 : 0);
+      const height = Math.max(620, baseHeight);
 
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -12873,11 +13011,9 @@ function splitBandhaPackets(rawPackets) {
 
       const fontStack = "'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif";
 
-      // Outer white background
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(0, 0, width, height);
 
-      // Slip card container
       const pad = 28;
       const cardX = pad;
       const cardY = pad;
@@ -12893,14 +13029,12 @@ function splitBandhaPackets(rawPackets) {
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
       ctx.stroke();
 
-      // Header bar
       let y = cardY + 38;
       ctx.fillStyle = '#0f172a';
       ctx.font = `900 26px ${fontStack}`;
       ctx.textAlign = 'left';
       ctx.fillText('સેમ્પલ કોટેશન સ્લિપ', cardX + 26, y);
 
-      // Product badge on right
       ctx.font = `800 18px ${fontStack}`;
       const badgeW = Math.max(120, ctx.measureText(prod.short).width + 28);
       const badgeX = cardX + cardW - 26 - badgeW;
@@ -12915,7 +13049,6 @@ function splitBandhaPackets(rawPackets) {
       ctx.textAlign = 'center';
       ctx.fillText(prod.short, badgeX + badgeW / 2, y);
 
-      // Divider
       y += 20;
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 2;
@@ -12924,7 +13057,6 @@ function splitBandhaPackets(rawPackets) {
       ctx.lineTo(cardX + cardW - 26, y);
       ctx.stroke();
 
-      // Party name block
       y += 32;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#64748b';
@@ -12936,11 +13068,10 @@ function splitBandhaPackets(rawPackets) {
       ctx.font = `900 26px ${fontStack}`;
       ctx.fillText(partyLabel, cardX + 26, y);
 
-      // Details box
       y += 22;
       const boxX = cardX + 26;
       const boxW = cardW - 52;
-      const boxH = rows.length * 44 + 78;
+      const boxH = rows.length * 42 + extraPayRows * 46 + 44;
       ctx.fillStyle = '#f8fafc';
       roundRectPath(ctx, boxX, y, boxW, boxH, 16);
       ctx.fill();
@@ -12963,7 +13094,6 @@ function splitBandhaPackets(rawPackets) {
         ry += 42;
       });
 
-      // Total divider & total amount
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -12971,16 +13101,54 @@ function splitBandhaPackets(rawPackets) {
       ctx.lineTo(boxX + boxW - 16, ry - 14);
       ctx.stroke();
 
-      ry += 18;
-      ctx.font = `900 22px ${fontStack}`;
+      // 1. કુલ બિલ રકમ
+      ry += 16;
+      ctx.font = `900 21px ${fontStack}`;
       ctx.fillStyle = '#0f172a';
       ctx.textAlign = 'left';
-      ctx.fillText('કુલ રકમ:', boxX + 18, ry);
+      ctx.fillText('કુલ બિલ રકમ:', boxX + 18, ry);
 
-      ctx.font = `900 28px ${fontStack}`;
+      ctx.font = `900 24px ${fontStack}`;
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtRs(payInfo.billAmt), boxX + boxW - 18, ry);
+
+      // 2. મળેલ / રિસીવ રકમ
+      ry += 44;
+      ctx.font = `800 20px ${fontStack}`;
+      ctx.fillStyle = '#065f46';
+      ctx.textAlign = 'left';
+      ctx.fillText('મળેલ / રિસીવ રકમ:', boxX + 18, ry);
+
+      ctx.font = `900 23px ${fontStack}`;
       ctx.fillStyle = '#047857';
       ctx.textAlign = 'right';
-      ctx.fillText(fmtRs(amt), boxX + boxW - 18, ry);
+      ctx.fillText(fmtRs(payInfo.receivedAmt), boxX + boxW - 18, ry);
+
+      // 3. બાકી આઉટસ્ટેન્ડિંગ (Due)
+      ry += 46;
+      ctx.font = `900 22px ${fontStack}`;
+      ctx.fillStyle = payInfo.voucherDueAmt > 0 ? '#9f1239' : '#334155';
+      ctx.textAlign = 'left';
+      ctx.fillText('બાકી આઉટસ્ટેન્ડિંગ (Due):', boxX + 18, ry);
+
+      ctx.font = `900 26px ${fontStack}`;
+      ctx.fillStyle = payInfo.voucherDueAmt > 0 ? '#be123c' : '#0f172a';
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtRs(payInfo.voucherDueAmt), boxX + boxW - 18, ry);
+
+      if (payInfo.partyTotalDue > payInfo.voucherDueAmt) {
+        ry += 38;
+        ctx.font = `800 18px ${fontStack}`;
+        ctx.fillStyle = '#92400e';
+        ctx.textAlign = 'left';
+        ctx.fillText('પાર્ટીનું કુલ બાકી ખાતું:', boxX + 18, ry);
+
+        ctx.font = `900 20px ${fontStack}`;
+        ctx.fillStyle = '#92400e';
+        ctx.textAlign = 'right';
+        ctx.fillText(fmtRs(payInfo.partyTotalDue), boxX + boxW - 18, ry);
+      }
 
       y = y + boxH + 26;
       if (noteStr) {
@@ -12991,7 +13159,6 @@ function splitBandhaPackets(rawPackets) {
         y += 34;
       }
 
-      // Disclaimer footer
       ctx.font = `700 15px ${fontStack}`;
       ctx.fillStyle = '#64748b';
       ctx.textAlign = 'center';
@@ -13008,13 +13175,11 @@ function splitBandhaPackets(rawPackets) {
             await navigator.share({
               files: [fileObj],
               title: 'સેમ્પલ કોટેશન સ્લિપ',
-              text: `${partyLabel} - ${fmtRs(amt)}`
+              text: `${partyLabel} • બિલ: ${fmtRs(payInfo.billAmt)} • બાકી: ${fmtRs(payInfo.voucherDueAmt)}`
             });
             return;
           }
-        } catch (shareErr) {
-          // If user cancels share or share is unavailable, fall back to direct PNG download
-        }
+        } catch (shareErr) {}
 
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -13068,7 +13233,7 @@ function splitBandhaPackets(rawPackets) {
       const b = Number(e.bandha) || 0;
       const r = Number(e.saleRate) || 0;
       const fp = Number(e.freePackets) || 0;
-      const amt = Number(e.amount) || 0;
+      const payInfo = getVoucherPaymentAndDueDetails(e);
       const lines = [
         `*સેમ્પલ કોટેશન*`,
         `તારીખ: ${formatDisplayDate(e.date)}`,
@@ -13077,12 +13242,15 @@ function splitBandhaPackets(rawPackets) {
         `બાંધા: ${fmtNum(b)} ${t('bandha')}`,
         ...(r > 0 ? [`રેટ: ${fmtRs(r)}`] : []),
         ...(fp > 0 ? [`ફ્રી પેકેટ: ${fmtNum(fp)}`] : []),
-        `કુલ રકમ: *${fmtRs(amt)}*`,
+        `કુલ બિલ રકમ: *${fmtRs(payInfo.billAmt)}*`,
+        `મળેલ / રિસીવ રકમ: *${fmtRs(payInfo.receivedAmt)}*`,
+        `બાકી આઉટસ્ટેન્ડિંગ (Due): *${fmtRs(payInfo.voucherDueAmt)}*`,
+        ...(payInfo.partyTotalDue > payInfo.voucherDueAmt ? [`પાર્ટીનું કુલ બાકી ખાતું: *${fmtRs(payInfo.partyTotalDue)}*`] : []),
         ...(e.note ? [`નોંધ: ${dispName(e.note)}`] : [])
       ];
-      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('
+'))}`, '_blank');
     }
-
     function openAdminPowerAdjModal(dirMode, targetMode) {
       if (!session || session.role !== 'admin') return;
       const adjDir = dirMode === 'less' ? 'less' : 'add';
@@ -13660,25 +13828,37 @@ function splitBandhaPackets(rawPackets) {
         `)}
 
         ${kind === 'sales' ? `
-          <label class="block text-xs font-bold text-slate-700 mb-1">${t('productLbl')}</label>
-          <select id="accProdSel" onchange="recalcAccSalesTotal(true)" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
-            ${PRODUCTS.map(p => `<option value="${p.id}">${getProdFullName(p)}</option>`).join('')}
-          </select>
-          <div class="grid grid-cols-2 gap-2 mb-2">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Bundle / Bandha Count *' : appLang === 'hi' ? 'बंडल / बांधा संख्या *' : 'બંડલ / બાંધા સંખ્યા *'}</label>
-              <input id="accBandhaInp" type="number" inputmode="numeric" oninput="recalcAccSalesTotal(false)" placeholder="10" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-sm font-extrabold" />
+          <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-extrabold text-emerald-950">
+                🎨 ${appLang === 'en' ? '1-4 Running Goods' : appLang === 'hi' ? '1-4 रनिंग माल' : '૧-૪ રનિંગ માલ (૧, ૨, ૩, ૪)'}
+              </label>
+              <button type="button" onclick="addSaleProductRow()"
+                class="text-[10px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg shadow-sm">
+                + ${appLang === 'en' ? 'Add More Goods' : appLang === 'hi' ? 'अन्य माल जोड़ें' : 'બીજો માલ ઉમેરો'}
+              </button>
             </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Rate per Bundle (₹) *' : appLang === 'hi' ? '1 बंडल का रेट (₹) *' : '૧ બંડલનો રેટ (₹) *'}</label>
-              <input id="accSaleRateInp" type="number" step="0.01" inputmode="decimal" value="${getSalesRate(PRODUCTS[0].id)}" oninput="recalcAccSalesTotal(false)" class="w-full py-2 px-3 rounded-xl border border-blue-400 bg-blue-50/40 text-sm font-extrabold" />
-            </div>
+            <div id="saleProductsContainer" class="space-y-2"></div>
           </div>
+
+          <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-extrabold text-indigo-950">
+                🧶 ${appLang === 'en' ? 'Raw Material (Optional, Below 1-4)' : appLang === 'hi' ? 'रॉ मटेरियल (वैकल्पिक, 1-4 के नीचे)' : 'રો-મટીરીયલ (વૈકલ્પિક — ૧-૪ પછી નીચે)'}
+              </label>
+              <button type="button" onclick="addSaleRawRow()"
+                class="text-[10px] font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded-lg shadow-sm">
+                + ${appLang === 'en' ? 'Add Raw Material' : appLang === 'hi' ? 'रॉ मटेरियल जोड़ें' : 'રો-મટીરીયલ ઉમેરો'}
+              </button>
+            </div>
+            <div id="saleRawItemsContainer" class="space-y-2"></div>
+          </div>
+
           ${(session && session.role === 'admin') ? `
             <div class="bg-amber-50/80 border border-amber-300 rounded-xl p-2 mb-2 grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[10px] font-extrabold text-amber-950 mb-0.5">🎁 ${appLang === 'en' ? 'Free Pkts / Bandha' : appLang === 'hi' ? 'फ्री पैकेट / बांधा' : 'ફ્રી પેકેટ / બાંધા'}</label>
-                <input id="accSaleFreePerBInp" type="number" step="1" min="0" inputmode="numeric" value="0" oninput="recalcAccSalesTotal(false)"
+                <input id="accSaleFreePerBInp" type="number" step="1" min="0" inputmode="numeric" value="0" oninput="recalcAccSalesTotal()"
                   class="w-full py-1.5 px-2.5 rounded-lg border border-amber-400 bg-white text-xs font-extrabold" />
               </div>
               <div>
@@ -13691,20 +13871,22 @@ function splitBandhaPackets(rawPackets) {
             <input id="accSaleFreePerBInp" type="hidden" value="0" />
             <input id="accSaleFreeTotInp" type="hidden" value="0" />
           `}
+
           <div id="accSaleCalcBox" class="bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 mb-2.5 text-xs flex items-center justify-between">
             <div>
-              <div class="font-bold text-emerald-950">0 ${t('bandha')} × ${fmtRs(getSalesRate(PRODUCTS[0].id))}</div>
-              <div class="text-[10px] font-extrabold text-amber-800 mt-0.5">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} 0</div>
+              <div id="accSaleFormulaTxt" class="font-bold text-emerald-950">0 ${t('bandha')} • ₹0</div>
+              <div id="accSaleFreeTxt" class="text-[10px] font-extrabold text-amber-800 mt-0.5">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} 0</div>
             </div>
-            <span class="text-base font-extrabold text-emerald-700">= ₹0</span>
+            <span id="accSaleTotalTxt" class="text-base font-extrabold text-emerald-700">= ₹0</span>
           </div>
+
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Mode' : appLang === 'hi' ? 'माध्यम' : 'માધ્યમ'}</label>
           <select id="accPayModeSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
             <option value="cash" selected>${appLang === 'en' ? 'Cash (Default)' : appLang === 'hi' ? 'कैश (डिफ़ॉल्ट)' : 'કેશ (સામાન્ય / ડિફોલ્ટ)'}</option>
             <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
             <option value="credit">${appLang === 'en' ? 'Credit (Udhar)' : appLang === 'hi' ? 'उधार (Credit)' : 'ઉધાર (ક્યારેક / ખાસ)'}</option>
           </select>
-                ` : (kind === 'purchase' ? `
+        ` : (kind === 'purchase' ? `
           <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
             <div class="flex items-center justify-between">
               <label class="text-xs font-extrabold text-blue-950">🛒 ${appLang === 'en' ? 'Purchase Party *' : appLang === 'hi' ? 'परचेज़ पार्टी चुनें *' : 'પરચેઝ પાર્ટી પસંદ કરો *'}</label>
@@ -13895,6 +14077,9 @@ function splitBandhaPackets(rawPackets) {
           ${t('saveBtn')}
         </button>
       `);
+      if (kind === 'sales') {
+        addSaleProductRow(db.activeProduct || PRODUCTS[0].id);
+      }
     }
 
         async function submitAccountEntry(kind) {
@@ -13988,21 +14173,80 @@ function splitBandhaPackets(rawPackets) {
         return;
       }
 
-      const product = document.getElementById('accProdSel')?.value || 'green';
-      const bandha = Number(document.getElementById('accBandhaInp')?.value) || 0;
-      const saleRate = kind === 'sales' ? (Number(document.getElementById('accSaleRateInp')?.value) || 0) : 0;
+      const saleProdRows = kind === 'sales' ? Array.from(document.querySelectorAll('.sale-prod-row')) : [];
+      const saleRawRows = kind === 'sales' ? Array.from(document.querySelectorAll('.sale-raw-row')) : [];
+
+      const saleProdItems = [];
+      let totalSaleBandha = 0;
+      let totalSaleGoodsAmt = 0;
+
+      if (kind === 'sales') {
+        saleProdRows.forEach(row => {
+          const pid = row.querySelector('.sale-prod-sel')?.value || 'green';
+          const b = Math.max(0, Number(row.querySelector('.sale-prod-bandha')?.value) || 0);
+          const r = Math.max(0, Number(row.querySelector('.sale-prod-rate')?.value) || 0);
+          const lineAmt = Math.round(b * r * 100) / 100;
+          if (b > 0 || lineAmt > 0) {
+            saleProdItems.push({ productId: pid, bandha: b, rate: r, amount: lineAmt });
+            totalSaleBandha = Math.round((totalSaleBandha + b) * 1000) / 1000;
+            totalSaleGoodsAmt = Math.round((totalSaleGoodsAmt + lineAmt) * 100) / 100;
+          }
+          if (r > 0) {
+            if (!db.salesRates || typeof db.salesRates !== 'object') db.salesRates = {};
+            db.salesRates[pid] = r;
+          }
+        });
+      }
+
+      const saleRawItems = [];
+      let totalSaleRawAmt = 0;
+      if (kind === 'sales') {
+        saleRawRows.forEach(row => {
+          const itemId = row.querySelector('.sale-raw-sel')?.value || '';
+          const qty = Math.max(0, Number(row.querySelector('.sale-raw-qty')?.value) || 0);
+          const rate = Math.max(0, Number(row.querySelector('.sale-raw-rate')?.value) || 0);
+          const lineAmt = Math.round(qty * rate * 100) / 100;
+          const pItem = getPurchaseItemsList().find(x => x.id === itemId);
+          if (itemId && (qty > 0 || lineAmt > 0)) {
+            saleRawItems.push({
+              itemId,
+              itemName: pItem ? pItem.name : '',
+              unit: pItem ? (pItem.unit || '') : '',
+              qty,
+              rate,
+              amount: lineAmt
+            });
+            totalSaleRawAmt = Math.round((totalSaleRawAmt + lineAmt) * 100) / 100;
+          }
+        });
+      }
+
+      const product = kind === 'sales'
+        ? (saleProdItems[0]?.productId || db.activeProduct || 'green')
+        : (document.getElementById('accProdSel')?.value || 'green');
+      const bandha = kind === 'sales'
+        ? totalSaleBandha
+        : (Number(document.getElementById('accBandhaInp')?.value) || 0);
+      const saleRate = kind === 'sales'
+        ? (saleProdItems[0]?.rate || getSalesRate(product))
+        : 0;
       const freePerBandha = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreePerBInp')?.value) || 0)) : 0;
       const freePackets = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreeTotInp')?.value) || (bandha * freePerBandha))) : 0;
+
+      const selPurItemId = kind === 'purchase' ? (document.getElementById('accPurchaseItemSel')?.value || '') : '';
+      const matchedPurItem = kind === 'purchase' ? getPurchaseItemsList().find(it => it.id === selPurItemId) : null;
       const purQty = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurItemQtyInp')?.value) || 0)) : 0;
       const purAltFactor = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurAltFactorInp')?.value) || (matchedPurItem && Number(matchedPurItem.altFactor)) || 0)) : 0;
       const purAltQty = kind === 'purchase' ? (Math.round((purQty * purAltFactor) * 1000) / 1000) : 0;
       const purRate = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurItemRateInp')?.value) || 0)) : 0;
+
       let amount = Number(document.getElementById('accAmtInp')?.value) || 0;
       if (kind === 'purchase' && amount <= 0 && purQty > 0 && purRate > 0) {
         amount = Math.round(purQty * purRate * 100) / 100;
       }
-      if (kind === 'sales' && amount <= 0 && bandha > 0 && saleRate > 0) {
-        amount = Math.round(bandha * saleRate * 100) / 100;
+      if (kind === 'sales') {
+        const calcSum = Math.round((totalSaleGoodsAmt + totalSaleRawAmt) * 100) / 100;
+        if (calcSum > 0) amount = calcSum;
       }
       if (amount <= 0) return showToast('!');
 
@@ -14010,17 +14254,9 @@ function splitBandhaPackets(rawPackets) {
         if (purRate > 0) matchedPurItem.lastRate = purRate;
         if (purAltFactor > 0) matchedPurItem.altFactor = purAltFactor;
       }
-      if (kind === 'sales' && saleRate > 0) {
-        if (!db.salesRates || typeof db.salesRates !== 'object') db.salesRates = {};
-        db.salesRates[product] = saleRate;
-      }
 
       if (!db.accounts) db.accounts = { entries: [] };
       const selPurPartyId = kind === 'purchase' ? (document.getElementById('accPurchasePartySel')?.value || '') : '';
-      const selPurItemId = kind === 'purchase' ? (document.getElementById('accPurchaseItemSel')?.value || '') : '';
-      const matchedPurItem = kind === 'purchase'
-        ? getPurchaseItemsList().find(it => it.id === selPurItemId)
-        : null;
       const matchedPurParty = kind === 'purchase'
         ? (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(pp => pp.id === selPurPartyId)
         : null;
@@ -14060,9 +14296,22 @@ function splitBandhaPackets(rawPackets) {
       const date = document.getElementById('accDateInp')?.value || getTodayISO();
       const time = document.getElementById('accTimeInp')?.value || getNowTime24();
       const rawNote = (document.getElementById('accNoteInp')?.value || '').trim();
-      const note = (kind === 'purchase' && matchedPurItem && !rawNote.includes(matchedPurItem.name))
-        ? (rawNote ? `${matchedPurItem.name} • ${rawNote}` : matchedPurItem.name)
-        : rawNote;
+
+      const rawSummaryText = saleRawItems.length > 0
+        ? 'Raw: ' + saleRawItems.map(r => `${dispName(r.itemName)} ${fmtNum(r.qty)}${r.unit ? ' ' + r.unit : ''} (${fmtRs(r.amount)})`).join(', ')
+        : '';
+      const prodSummaryText = saleProdItems.length > 1
+        ? saleProdItems.map(sp => `${getProduct(sp.productId).short}: ${fmtNum(sp.bandha)} (${fmtRs(sp.amount)})`).join(' + ')
+        : '';
+
+      let note = rawNote;
+      if (kind === 'purchase' && matchedPurItem && !rawNote.includes(matchedPurItem.name)) {
+        note = rawNote ? `${matchedPurItem.name} • ${rawNote}` : matchedPurItem.name;
+      } else if (kind === 'sales') {
+        const extraParts = [prodSummaryText, rawSummaryText, rawNote].filter(Boolean);
+        note = extraParts.join(' • ');
+      }
+
       const nowTs = Date.now();
       const byName = (session && session.name) || '👑 એડમિન';
 
@@ -14115,6 +14364,8 @@ function splitBandhaPackets(rawPackets) {
         purchaseAltUnit: kind === 'purchase' && matchedPurItem ? (matchedPurItem.altUnit || '') : '',
         purchaseAltFactor: kind === 'purchase' ? purAltFactor : 0,
         purchaseAltQty: kind === 'purchase' ? purAltQty : 0,
+        saleProdItems: kind === 'sales' ? saleProdItems : [],
+        saleRawItems: kind === 'sales' ? saleRawItems : [],
         partyType: kind === 'purchase' ? 'purchase' : (kind === 'sales' ? 'sales' : ''),
         routeId: (!isExpOrInc && matchedParty && matchedParty.routeId) ? matchedParty.routeId : '',
         partyName: isExpOrInc ? headLabel : (computedParty || (kind === 'journal' ? `${debitHead} / ${creditHead}` : '')),
@@ -14185,6 +14436,141 @@ function splitBandhaPackets(rawPackets) {
       showToast('✅');
     }
 
+    function addSaleProductRow(preProdId, preBandha, preRate) {
+      const container = document.getElementById('saleProductsContainer');
+      if (!container) return;
+      const pid = preProdId || db.activeProduct || PRODUCTS[0].id;
+      const bVal = preBandha != null ? preBandha : '';
+      const rVal = preRate != null ? preRate : getSalesRate(pid);
+      const rowCount = container.querySelectorAll('.sale-prod-row').length;
+
+      const div = document.createElement('div');
+      div.className = 'sale-prod-row bg-white border border-emerald-200 rounded-xl p-2 space-y-1.5';
+      div.innerHTML = `
+        <div class="flex items-center justify-between gap-1.5">
+          <select onchange="onSaleProdRowChange(this)" class="sale-prod-sel flex-1 py-1.5 px-2 rounded-lg border border-slate-300 text-xs font-extrabold bg-slate-50">
+            ${PRODUCTS.map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${getProdFullName(p)}</option>`).join('')}
+          </select>
+          ${rowCount > 0 ? `<button type="button" onclick="this.closest('.sale-prod-row').remove(); recalcAccSalesTotal();" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-extrabold">✕</button>` : ''}
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${appLang === 'en' ? 'Bundle / Bandha *' : appLang === 'hi' ? 'बंडल / बांधा *' : 'બંડલ / બાંધા *'}</label>
+            <input type="number" step="0.001" min="0" inputmode="decimal" value="${bVal}" oninput="recalcAccSalesTotal()" placeholder="10"
+              class="sale-prod-bandha w-full py-1.5 px-2.5 rounded-lg border border-slate-300 text-xs font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${appLang === 'en' ? 'Rate / Bundle (₹) *' : appLang === 'hi' ? 'रेट / बंडल (₹) *' : 'રેટ / બંડલ (₹) *'}</label>
+            <input type="number" step="0.01" min="0" inputmode="decimal" value="${rVal}" oninput="recalcAccSalesTotal()"
+              class="sale-prod-rate w-full py-1.5 px-2.5 rounded-lg border border-emerald-400 bg-emerald-50/40 text-xs font-extrabold" />
+          </div>
+        </div>
+      `;
+      container.appendChild(div);
+      recalcAccSalesTotal();
+    }
+
+    function onSaleProdRowChange(selEl) {
+      const row = selEl && selEl.closest('.sale-prod-row');
+      if (!row) return;
+      const rateInp = row.querySelector('.sale-prod-rate');
+      if (rateInp) {
+        rateInp.value = getSalesRate(selEl.value);
+      }
+      recalcAccSalesTotal();
+    }
+
+    function addSaleRawRow(preItemId, preQty, preRate) {
+      const container = document.getElementById('saleRawItemsContainer');
+      if (!container) return;
+      const rawItems = getPurchaseItemsList();
+      const chosenItem = rawItems.find(x => x.id === preItemId) || rawItems[0] || null;
+      const itemId = chosenItem ? chosenItem.id : '';
+      const qVal = preQty != null ? preQty : '';
+      const rVal = preRate != null ? preRate : (chosenItem ? (Number(chosenItem.rate ?? chosenItem.lastRate) || 0) : 0);
+
+      const div = document.createElement('div');
+      div.className = 'sale-raw-row bg-white border border-indigo-200 rounded-xl p-2 space-y-1.5';
+      div.innerHTML = `
+        <div class="flex items-center justify-between gap-1.5">
+          <select onchange="onSaleRawRowChange(this)" class="sale-raw-sel flex-1 py-1.5 px-2 rounded-lg border border-indigo-300 text-xs font-extrabold bg-indigo-50/40">
+            <option value="">${appLang === 'en' ? '-- Select Raw Material --' : appLang === 'hi' ? '-- रॉ मटेरियल चुनें --' : '-- રો-મટીરીયલ પસંદ કરો --'}</option>
+            ${rawItems.map(it => `<option value="${it.id}" ${it.id === itemId ? 'selected' : ''}>${escapeHtml(dispName(it.name))}${it.unit ? ' (' + escapeHtml(it.unit) + ')' : ''}</option>`).join('')}
+          </select>
+          <button type="button" onclick="this.closest('.sale-raw-row').remove(); recalcAccSalesTotal();" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-extrabold">✕</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${appLang === 'en' ? 'Qty' : appLang === 'hi' ? 'मात्रा' : 'જથ્થો'}</label>
+            <input type="number" step="0.001" min="0" inputmode="decimal" value="${qVal}" oninput="recalcAccSalesTotal()" placeholder="0"
+              class="sale-raw-qty w-full py-1.5 px-2.5 rounded-lg border border-slate-300 text-xs font-extrabold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-600 mb-0.5">${appLang === 'en' ? 'Rate (₹)' : appLang === 'hi' ? 'रेट (₹)' : 'રેટ (₹)'}</label>
+            <input type="number" step="0.01" min="0" inputmode="decimal" value="${rVal}" oninput="recalcAccSalesTotal()" placeholder="0"
+              class="sale-raw-rate w-full py-1.5 px-2.5 rounded-lg border border-indigo-300 bg-indigo-50/40 text-xs font-extrabold" />
+          </div>
+        </div>
+      `;
+      container.appendChild(div);
+      recalcAccSalesTotal();
+    }
+
+    function onSaleRawRowChange(selEl) {
+      const row = selEl && selEl.closest('.sale-raw-row');
+      if (!row) return;
+      const it = getPurchaseItemsList().find(x => x.id === selEl.value);
+      const rateInp = row.querySelector('.sale-raw-rate');
+      if (it && rateInp) {
+        const defR = Number(it.rate ?? it.lastRate) || 0;
+        if (defR > 0) rateInp.value = defR;
+      }
+      recalcAccSalesTotal();
+    }
+
+    function recalcAccSalesTotal() {
+      const prodRows = Array.from(document.querySelectorAll('.sale-prod-row'));
+      const rawRows = Array.from(document.querySelectorAll('.sale-raw-row'));
+      let totB = 0;
+      let goodsAmt = 0;
+      prodRows.forEach(row => {
+        const b = Math.max(0, Number(row.querySelector('.sale-prod-bandha')?.value) || 0);
+        const r = Math.max(0, Number(row.querySelector('.sale-prod-rate')?.value) || 0);
+        totB = Math.round((totB + b) * 1000) / 1000;
+        goodsAmt = Math.round((goodsAmt + (b * r)) * 100) / 100;
+      });
+
+      let rawAmt = 0;
+      rawRows.forEach(row => {
+        const q = Math.max(0, Number(row.querySelector('.sale-raw-qty')?.value) || 0);
+        const r = Math.max(0, Number(row.querySelector('.sale-raw-rate')?.value) || 0);
+        rawAmt = Math.round((rawAmt + (q * r)) * 100) / 100;
+      });
+
+      const freePerB = Math.max(0, Number(document.getElementById('accSaleFreePerBInp')?.value) || 0);
+      const freeTotEl = document.getElementById('accSaleFreeTotInp');
+      const freeTot = freePerB > 0 ? Math.round(totB * freePerB * 100) / 100 : (Math.max(0, Number(freeTotEl?.value) || 0));
+      if (freeTotEl && freePerB > 0) freeTotEl.value = freeTot;
+
+      const grandTotal = Math.round((goodsAmt + rawAmt) * 100) / 100;
+      const amtInp = document.getElementById('accAmtInp');
+      if (amtInp) amtInp.value = grandTotal;
+
+      const fTxt = document.getElementById('accSaleFormulaTxt');
+      const freeTxt = document.getElementById('accSaleFreeTxt');
+      const tTxt = document.getElementById('accSaleTotalTxt');
+      if (fTxt) {
+        fTxt.textContent = rawAmt > 0
+          ? `${appLang === 'en' ? 'Goods:' : appLang === 'hi' ? 'माल:' : 'માલ:'} ${fmtRs(goodsAmt)} + ${appLang === 'en' ? 'Raw:' : appLang === 'hi' ? 'रॉ:' : 'રો:'} ${fmtRs(rawAmt)}`
+          : `${fmtNum(totB)} ${t('bandha')} • ${fmtRs(goodsAmt)}`;
+      }
+      if (freeTxt) {
+        freeTxt.textContent = `🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} ${fmtNum(freeTot)}`;
+      }
+      if (tTxt) {
+        tTxt.textContent = `= ${fmtRs(grandTotal)}`;
+      }
+    }
 
     function buildSaleSampleQuotationText(e) {
       const party = (db.salesParties || []).find(p => p.id === e.partyId);
@@ -14194,6 +14580,7 @@ function splitBandhaPackets(rawPackets) {
       const pPhone = (party && party.phone) ? party.phone : '';
       const pAddr = (party && party.address) ? dispName(party.address) : '';
       const rName = rt ? dispName(rt.name) : '';
+      const payInfo = getVoucherPaymentAndDueDetails(e);
 
       const lines = [
         `📋 *સેમ્પલ કોટેશન / અંદાજપત્ર (SAMPLE QUOTATION / ESTIMATE)*`,
@@ -14206,7 +14593,10 @@ function splitBandhaPackets(rawPackets) {
         pAddr ? `📍 એડ્રેસ: ${pAddr}` : '',
         `🎨 પ્રોડક્ટ: ${prodObj.short}`,
         (Number(e.bandha) > 0) ? `📦 બંડલ / બાંધા: ${fmtNum(e.bandha)}${Number(e.saleRate) > 0 ? ' × ' + fmtRs(e.saleRate) : ''}` : '',
-        `💰 અંદાજિત રકમ: *${fmtRs(e.amount)}*`,
+        `💰 *કુલ બિલ રકમ:* *${fmtRs(payInfo.billAmt)}*`,
+        `💵 *મળેલ / રિસીવ રકમ:* *${fmtRs(payInfo.receivedAmt)}*`,
+        `📌 *બાકી આઉટસ્ટેન્ડિંગ (Due):* *${fmtRs(payInfo.voucherDueAmt)}*`,
+        (payInfo.partyTotalDue > payInfo.voucherDueAmt) ? `📒 *પાર્ટીનું કુલ બાકી ખાતું:* *${fmtRs(payInfo.partyTotalDue)}*` : '',
         e.note ? `📝 નોંધ: ${dispName(e.note)}` : '',
         `----------------------------------------`,
         `📌 *મહત્વની નોંધ (એકાઉન્ટિંગ & લીગલ):*`,
