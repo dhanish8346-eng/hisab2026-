@@ -13988,11 +13988,20 @@ function splitBandhaPackets(rawPackets) {
         return;
       }
 
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
       const product = document.getElementById('accProdSel')?.value || 'green';
       const bandha = Number(document.getElementById('accBandhaInp')?.value) || 0;
       const saleRate = kind === 'sales' ? (Number(document.getElementById('accSaleRateInp')?.value) || 0) : 0;
       const freePerBandha = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreePerBInp')?.value) || 0)) : 0;
       const freePackets = kind === 'sales' ? (Math.max(0, Number(document.getElementById('accSaleFreeTotInp')?.value) || (bandha * freePerBandha))) : 0;
+      const selPurPartyId = kind === 'purchase' ? (document.getElementById('accPurchasePartySel')?.value || '') : '';
+      const selPurItemId = kind === 'purchase' ? (document.getElementById('accPurchaseItemSel')?.value || '') : '';
+      const matchedPurItem = kind === 'purchase'
+        ? getPurchaseItemsList().find(it => it.id === selPurItemId)
+        : null;
+      const matchedPurParty = kind === 'purchase'
+        ? (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(pp => pp.id === selPurPartyId)
+        : null;
       const purQty = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurItemQtyInp')?.value) || 0)) : 0;
       const purAltFactor = kind === 'purchase' ? (Math.max(0, Number(document.getElementById('accPurAltFactorInp')?.value) || (matchedPurItem && Number(matchedPurItem.altFactor)) || 0)) : 0;
       const purAltQty = kind === 'purchase' ? (Math.round((purQty * purAltFactor) * 1000) / 1000) : 0;
@@ -14004,7 +14013,9 @@ function splitBandhaPackets(rawPackets) {
       if (kind === 'sales' && amount <= 0 && bandha > 0 && saleRate > 0) {
         amount = Math.round(bandha * saleRate * 100) / 100;
       }
-      if (amount <= 0) return showToast('!');
+      if (amount <= 0) {
+        return showToast(appLang === 'en' ? 'Enter valid amount or rate & qty' : appLang === 'hi' ? 'रकम या रेट और मात्रा डालें' : 'રકમ અથવા રેટ અને જથ્થો લખો');
+      }
 
       if (kind === 'purchase' && matchedPurItem) {
         if (purRate > 0) matchedPurItem.lastRate = purRate;
@@ -14014,16 +14025,6 @@ function splitBandhaPackets(rawPackets) {
         if (!db.salesRates || typeof db.salesRates !== 'object') db.salesRates = {};
         db.salesRates[product] = saleRate;
       }
-
-      if (!db.accounts) db.accounts = { entries: [] };
-      const selPurPartyId = kind === 'purchase' ? (document.getElementById('accPurchasePartySel')?.value || '') : '';
-      const selPurItemId = kind === 'purchase' ? (document.getElementById('accPurchaseItemSel')?.value || '') : '';
-      const matchedPurItem = kind === 'purchase'
-        ? getPurchaseItemsList().find(it => it.id === selPurItemId)
-        : null;
-      const matchedPurParty = kind === 'purchase'
-        ? (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(pp => pp.id === selPurPartyId)
-        : null;
       const rawPartyInp = (document.getElementById('accPartyInp')?.value || '').trim();
       const partyName = matchedPurParty ? matchedPurParty.name : rawPartyInp;
       const matchedParty = kind === 'purchase'
@@ -14180,9 +14181,12 @@ function splitBandhaPackets(rawPackets) {
       }
 
       closeModal();
-      await cloudAutoPush();
+      saveLocalDbOnly();
       renderCurrentView();
-      showToast('✅');
+      showToast(kind === 'purchase'
+        ? (appLang === 'en' ? '✅ Purchase Saved' : appLang === 'hi' ? '✅ परचेज़ सेव हुई' : '✅ પરચેઝ એન્ટ્રી સેવ થઈ')
+        : '✅');
+      await cloudAutoPush();
     }
 
 
