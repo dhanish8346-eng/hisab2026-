@@ -13701,7 +13701,9 @@ function splitBandhaPackets(rawPackets) {
             <option value="bank">${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
             <option value="credit">${appLang === 'en' ? 'Credit (Udhar)' : appLang === 'hi' ? 'उधार (Credit)' : 'ઉધાર (ક્યારેક / ખાસ)'}</option>
           </select>
-        ` : (kind === 'purchase' ? `${isCashOrBank ? `
+        ` : '')}
+
+        ${isCashOrBank ? `
           <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Type' : appLang === 'hi' ? 'प्रकार' : 'પ્રકાર'}</label>
           <select id="accDirSel" class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
             <option value="in">${appLang === 'en' ? 'Receipt (+ In)' : appLang === 'hi' ? 'जमा (+ In)' : 'જમા (+ In)'}</option>
