@@ -8410,9 +8410,12 @@ function getWorkerBlockReason(workerId) {
     }
 
     function getPartySalesSummary(partyId, partyNameFallback) {
+      const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const targetName = normName(partyNameFallback);
+
       const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
         (partyId && p.id === partyId) ||
-        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+        (targetName && p.name && normName(p.name) === targetName)
       );
       const opBal = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
       const opType = (prtObj && prtObj.openingType === 'payable') ? 'payable' : 'receivable';
@@ -8422,27 +8425,46 @@ function getWorkerBlockReason(workerId) {
       let totalSettledOnParty = opType === 'payable' ? opBal : 0;
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const seenEntryIds = new Set();
+
       accEntries.forEach(e => {
+        if (!e) return;
+        if (e.id) {
+          if (seenEntryIds.has(e.id)) return;
+          seenEntryIds.add(e.id);
+        }
+
+        const eName = normName(e.partyName);
         const matchParty = (partyId && e.partyId === partyId) ||
-          (prtObj && e.partyId === prtObj.id) ||
-          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
+          (prtObj && e.partyId && e.partyId === prtObj.id) ||
+          (targetName && eName && eName === targetName) ||
+          (prtObj && prtObj.name && eName && eName === normName(prtObj.name));
         if (!matchParty) return;
+
         const amt = Number(e.amount) || 0;
         const b = Number(e.bandha) || 0;
+
         if (e.kind === 'sales') {
           soldBandha += b;
           soldAmount = Math.round((soldAmount + amt) * 100) / 100;
-          const sCash = Number(e.cashPart) || 0;
-          const sBank = Number(e.bankPart) || 0;
-          const sExplicitRec = Number(e.receivedAmount ?? e.paidAmount) || 0;
+          const sCash = Math.max(0, Number(e.cashPart) || 0);
+          const sBank = Math.max(0, Number(e.bankPart) || 0);
+          const sExplicitRec = Math.max(0, Number(e.receivedAmount ?? e.paidAmount) || 0);
           if (sCash > 0 || sBank > 0) {
             totalSettledOnParty = Math.round((totalSettledOnParty + sCash + sBank) * 100) / 100;
           } else if (sExplicitRec > 0) {
             totalSettledOnParty = Math.round((totalSettledOnParty + Math.min(amt, sExplicitRec)) * 100) / 100;
-          } else if (e.paymentMode === 'cash' || e.paymentMode === 'bank') {
+          } else if (e.paymentMode === 'cash' || e.paymentMode === 'bank' || e.paymentMode === 'pocket') {
             totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
           }
-        } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || (e.kind === 'pocket' && e.dir === 'in') || e.kind === 'sales_pocket_in' || e.kind === 'payment_in') {
+        } else if (
+          (e.kind === 'cash' && (e.dir === 'in' || !e.dir)) ||
+          (e.kind === 'bank' && (e.dir === 'in' || !e.dir)) ||
+          (e.kind === 'pocket' && (e.dir === 'in' || !e.dir)) ||
+          e.kind === 'sales_pocket_in' ||
+          e.kind === 'payment_in'
+        ) {
+          if (e.dir === 'out') return;
           totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
         }
       });
