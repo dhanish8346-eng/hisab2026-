@@ -8494,7 +8494,6 @@ function getWorkerBlockReason(workerId) {
         dueAmount
       };
     }
-
     function getPurchasePartySummary(partyId, partyNameFallback) {
       const pObj = (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(p =>
         (partyId && (p.id === partyId || p.purchasePartyId === partyId)) ||
@@ -14608,7 +14607,6 @@ function splitBandhaPackets(rawPackets) {
 
       return lines.join('\n');
     }
-
     function openEditAccountEntryModal(entryId) {
       if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const entries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
