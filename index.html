@@ -8597,6 +8597,407 @@ function getWorkerBlockReason(workerId) {
       return results.sort((a, b) => b.dueAmount - a.dueAmount);
     }
 
+    function getPurchasePartySummary(partyId, partyNameFallback) {
+      const pObj = (Array.isArray(db.purchaseParties) ? db.purchaseParties : []).find(p =>
+        (partyId && (p.id === partyId || p.purchasePartyId === partyId)) ||
+        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+      );
+      const opBal = Math.max(0, Number(pObj && pObj.openingBalance) || 0);
+      const opType = (pObj && pObj.openingType === 'receivable') ? 'receivable' : 'payable';
+
+      let purchasedBandha = 0;
+      let purchasedAmount = opType === 'payable' ? opBal : 0;
+      let paidAmount = opType === 'receivable' ? opBal : 0;
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      accEntries.forEach(e => {
+        const matchParty = (partyId && (e.purchasePartyId === partyId || e.partyId === partyId)) ||
+          (pObj && (e.purchasePartyId === pObj.id || e.partyId === pObj.id)) ||
+          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
+        if (!matchParty) return;
+        const amt = Number(e.amount) || 0;
+        const b = Number(e.bandha) || 0;
+        if (e.kind === 'purchase') {
+          purchasedBandha += b;
+          purchasedAmount = Math.round((purchasedAmount + amt) * 100) / 100;
+          if (e.paymentMode === 'cash' || e.paymentMode === 'bank') {
+            paidAmount = Math.round((paidAmount + amt) * 100) / 100;
+          }
+        } else if ((e.kind === 'cash' && e.dir === 'out') || (e.kind === 'bank' && e.dir === 'out')) {
+          paidAmount = Math.round((paidAmount + amt) * 100) / 100;
+        }
+      });
+
+      const netDiff = Math.round((purchasedAmount - paidAmount) * 100) / 100;
+      const payableDue = netDiff > 0 ? netDiff : 0;
+      const receivableDue = netDiff < 0 ? Math.abs(netDiff) : 0;
+
+      return {
+        openingBalance: opBal,
+        openingType: opType,
+        purchasedBandha,
+        purchasedAmount,
+        paidAmount,
+        payableDue,
+        receivableDue,
+        dueAmount: payableDue
+      };
+    }
+
+    function openPurchasePartyStatementModal(partyId) {
+      if (!canUserAccessAccounts()) return;
+      const pp = (db.purchaseParties || []).find(x => x.id === partyId);
+      if (!pp) return;
+      const ps = getPurchasePartySummary(pp.id, pp.name);
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+
+      const rows = [];
+      const opAmt = Math.max(0, Number(pp.openingBalance) || 0);
+      if (opAmt > 0) {
+        const isPayOp = pp.openingType !== 'receivable';
+        rows.push({
+          date: '',
+          time: '',
+          createdAt: 0,
+          label: isPayOp
+            ? (appLang === 'en' ? 'Opening Balance (To Pay)' : appLang === 'hi' ? 'ओपनिंग बैलेंस (देने बाकी)' : 'ઓપનિંગ બેલેન્સ (ચૂકવવાના બાકી)')
+            : (appLang === 'en' ? 'Opening Balance (To Receive)' : appLang === 'hi' ? 'ओपनिंग बैलेंस (लेने बाकी)' : 'ઓપનિંગ બેલેન્સ (લેવાના બાકી)'),
+          addPayable: isPayOp ? opAmt : 0,
+          lessPayable: !isPayOp ? opAmt : 0,
+          note: ''
+        });
+      }
+
+      accEntries.forEach(e => {
+        const matchParty = (e.purchasePartyId && e.purchasePartyId === pp.id) ||
+          (e.partyId && e.partyId === pp.id) ||
+          (!e.purchasePartyId && !e.partyId && e.partyName && String(e.partyName).trim().toLowerCase() === String(pp.name || '').trim().toLowerCase());
+        if (!matchParty) return;
+        const amt = Number(e.amount) || 0;
+        if (amt <= 0) return;
+
+        if (e.kind === 'purchase') {
+          const isCreditPur = e.paymentMode === 'credit';
+          rows.push({
+            date: e.date || '',
+            time: e.time || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: `🛒 ${appLang === 'en' ? 'Purchase' : appLang === 'hi' ? 'परचेज़' : 'પરચેઝ'}${e.purchaseItemName ? ' (' + dispName(e.purchaseItemName) + ')' : ''}${Number(e.purchaseQty) > 0 ? ' • ' + fmtNum(e.purchaseQty) + (e.purchaseItemUnit ? ' ' + e.purchaseItemUnit : ' kg') : ''}`,
+            addPayable: isCreditPur ? amt : 0,
+            lessPayable: !isCreditPur ? 0 : 0,
+            note: e.note || ''
+          });
+        } else if ((e.kind === 'cash' && e.dir === 'out') || (e.kind === 'bank' && e.dir === 'out')) {
+          rows.push({
+            date: e.date || '',
+            time: e.time || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: `${e.kind === 'bank' ? '🏦' : '💵'} ${appLang === 'en' ? 'Paid' : appLang === 'hi' ? 'चुकाया' : 'ચૂકવેલ'}${e.bankId ? ' (' + getBankAccountName(e.bankId) + ')' : ''}`,
+            addPayable: 0,
+            lessPayable: amt,
+            note: e.note || ''
+          });
+        }
+      });
+
+      rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+      let runningBal = 0;
+      const computedRows = rows.map(r => {
+        runningBal = Math.round((runningBal + (Number(r.addPayable) || 0) - (Number(r.lessPayable) || 0)) * 100) / 100;
+        return { ...r, bal: runningBal };
+      });
+
+      openModal(`
+        <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-blue-950">📜 🛒 ${escapeHtml(dispName(pp.name))}</h3>
+            <p class="text-[11px] font-bold text-slate-500">
+              ${appLang === 'en' ? 'Purchase Party Statement' : appLang === 'hi' ? 'परचेज़ पार्टी स्टेटमेंट' : 'પરચેઝ પાર્ટી સ્ટેટમેન્ટ (લેતી-દેતી)'}
+              ${pp.phone ? ' • 📞 ' + escapeHtml(pp.phone) : ''}
+            </p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 mb-3 text-center text-xs">
+          <div class="bg-blue-50 border border-blue-200 rounded-2xl p-2">
+            <div class="text-[10px] font-bold text-blue-900">${appLang === 'en' ? 'Total Due / Pur.' : appLang === 'hi' ? 'कुल देने / परचेज़' : 'કુલ દેવા / પરચેઝ'}</div>
+            <div class="text-sm font-extrabold text-blue-800">${fmtRs(ps.purchasedAmount)}</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-2">
+            <div class="text-[10px] font-bold text-emerald-900">${appLang === 'en' ? 'Total Paid' : appLang === 'hi' ? 'कुल चुकाया' : 'કુલ ચૂકવેલ'}</div>
+            <div class="text-sm font-extrabold text-emerald-700">${fmtRs(ps.paidAmount)}</div>
+          </div>
+          <div class="bg-rose-50 border border-rose-200 rounded-2xl p-2">
+            <div class="text-[10px] font-bold text-rose-900">${appLang === 'en' ? 'Balance Due' : appLang === 'hi' ? 'बाकी राशि' : 'હાલ બાકી'}</div>
+            <div class="text-sm font-extrabold text-rose-700">${fmtRs(ps.payableDue)}</div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5 text-xs">
+          ${computedRows.length === 0 ? `
+            <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 text-center text-slate-400 font-bold">${t('noEntriesYet')}</div>
+          ` : computedRows.map(r => `
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-extrabold text-slate-900 truncate">${escapeHtml(r.label)}</div>
+                <div class="text-[10px] font-bold text-slate-500">
+                  ${r.date ? '📅 ' + formatDisplayDate(r.date) : ''}
+                  ${r.note ? (r.date ? ' • ' : '') + escapeHtml(dispName(r.note)) : ''}
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                ${r.addPayable > 0 ? `<div class="text-xs font-extrabold text-rose-700">+${fmtRs(r.addPayable)}</div>` : ''}
+                ${r.lessPayable > 0 ? `<div class="text-xs font-extrabold text-emerald-700">-${fmtRs(r.lessPayable)}</div>` : ''}
+                <div class="text-[10px] font-bold text-slate-600">${appLang === 'en' ? 'Bal:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} <b>${fmtRs(r.bal)}</b></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          ${!canUserReadOnlyAccounts() ? `
+            <button type="button" onclick="openAddPurchasePartyModal(false)" class="py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold">+ ${appLang === 'en' ? 'Add / Edit Party' : appLang === 'hi' ? 'पार्टी जोड़ें / देखें' : 'પાર્ટી ઉમેરો / જુઓ'}</button>
+          ` : `<div></div>`}
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">${t('closeBtn')}</button>
+        </div>
+      `);
+    }
+
+    function openSalesPartyStatementModal(partyId, partyNameFallback) {
+      if (!canUserAccessAccounts()) return;
+      const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
+        (partyId && p.id === partyId) ||
+        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+      );
+      const pName = prtObj ? prtObj.name : (partyNameFallback || '');
+      const pId = prtObj ? prtObj.id : (partyId || '');
+      const ps = getPartySalesSummary(pId, pName);
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+
+      const rows = [];
+      const opAmt = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
+      if (opAmt > 0 && prtObj && prtObj.openingType !== 'payable') {
+        rows.push({
+          date: '',
+          createdAt: 0,
+          label: appLang === 'en' ? 'Opening Balance (To Receive)' : appLang === 'hi' ? 'ओपनिंग बैलेंस (लेने बाकी)' : 'ઓપનિંગ બેલેન્સ (લેવાના બાકી)',
+          addDue: opAmt,
+          lessDue: 0,
+          note: ''
+        });
+      }
+
+      accEntries.forEach(e => {
+        const matchParty = (pId && e.partyId === pId) ||
+          (pName && e.partyName && String(e.partyName).trim().toLowerCase() === String(pName).trim().toLowerCase());
+        if (!matchParty) return;
+        const amt = Number(e.amount) || 0;
+        if (amt <= 0) return;
+
+        if (e.kind === 'sales') {
+          const prodObj = getProduct(e.product);
+          rows.push({
+            date: e.date || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: `📈 ${appLang === 'en' ? 'Sale' : appLang === 'hi' ? 'सेल्स' : 'સેલ્સ'} (${prodObj.short})${Number(e.bandha) > 0 ? ' • ' + fmtNum(e.bandha) + ' ' + t('bandha') : ''}`,
+            addDue: amt,
+            lessDue: 0,
+            note: e.note || ''
+          });
+          const sCash = Number(e.cashPart) || 0;
+          const sBank = Number(e.bankPart) || 0;
+          const paidNow = (sCash > 0 || sBank > 0)
+            ? (sCash + sBank)
+            : ((e.paymentMode === 'cash' || e.paymentMode === 'bank') ? amt : 0);
+          if (paidNow > 0) {
+            rows.push({
+              date: e.date || '',
+              createdAt: (Number(e.createdAt) || 0) + 1,
+              label: `💵 ${appLang === 'en' ? 'Received on Bill' : appLang === 'hi' ? 'बिल पर जमा' : 'બિલ સામે જમા'}`,
+              addDue: 0,
+              lessDue: paidNow,
+              note: ''
+            });
+          }
+        } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || e.kind === 'sales_pocket_in') {
+          rows.push({
+            date: e.date || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: `${e.kind === 'bank' ? '🏦' : '💵'} ${appLang === 'en' ? 'Received' : appLang === 'hi' ? 'जमा' : 'જમા લીધેલ'}`,
+            addDue: 0,
+            lessDue: amt,
+            note: e.note || ''
+          });
+        }
+      });
+
+      rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      let runningDue = 0;
+      const computedRows = rows.map(r => {
+        runningDue = Math.max(0, Math.round((runningDue + (Number(r.addDue) || 0) - (Number(r.lessDue) || 0)) * 100) / 100);
+        return { ...r, due: runningDue };
+      });
+
+      openModal(`
+        <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-emerald-950">📜 🏢 ${escapeHtml(dispName(pName))}</h3>
+            <p class="text-[11px] font-bold text-slate-500">${appLang === 'en' ? 'Sales Receivable Statement' : appLang === 'hi' ? 'सेल्स लेने-बाकी स्टेटमेंट' : 'સેલ્સ લેવાના બાકી સ્ટેટમેન્ટ'}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 mb-3 text-center text-xs">
+          <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-2">
+            <div class="text-[10px] font-bold text-emerald-900">${appLang === 'en' ? 'Total Sale' : appLang === 'hi' ? 'कुल सेल्स' : 'કુલ સેલ્સ'}</div>
+            <div class="text-sm font-extrabold text-emerald-800">${fmtRs(ps.soldAmount)}</div>
+          </div>
+          <div class="bg-blue-50 border border-blue-200 rounded-2xl p-2">
+            <div class="text-[10px] font-bold text-blue-900">${appLang === 'en' ? 'Received' : appLang === 'hi' ? 'जमा' : 'કુલ જમા'}</div>
+            <div class="text-sm font-extrabold text-blue-700">${fmtRs(ps.totalReceived)}</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-2">
+            <div class="text-[10px] font-bold text-amber-950">${appLang === 'en' ? 'To Receive' : appLang === 'hi' ? 'लेने बाकी' : 'લેવાના બાકી'}</div>
+            <div class="text-sm font-extrabold text-amber-800">${fmtRs(ps.dueAmount)}</div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5 text-xs">
+          ${computedRows.length === 0 ? `
+            <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 text-center text-slate-400 font-bold">${t('noEntriesYet')}</div>
+          ` : computedRows.map(r => `
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-extrabold text-slate-900 truncate">${escapeHtml(r.label)}</div>
+                <div class="text-[10px] font-bold text-slate-500">
+                  ${r.date ? '📅 ' + formatDisplayDate(r.date) : ''}
+                  ${r.note ? (r.date ? ' • ' : '') + escapeHtml(dispName(r.note)) : ''}
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                ${r.addDue > 0 ? `<div class="text-xs font-extrabold text-amber-800">+${fmtRs(r.addDue)}</div>` : ''}
+                ${r.lessDue > 0 ? `<div class="text-xs font-extrabold text-emerald-700">-${fmtRs(r.lessDue)}</div>` : ''}
+                <div class="text-[10px] font-bold text-slate-600">${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} <b>${fmtRs(r.due)}</b></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button type="button" onclick="printSalesPartyStatement('${escapeHtml(pId)}', '${escapeHtml(pName)}')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+            🖨️ ${appLang === 'en' ? 'Print Due Slip' : appLang === 'hi' ? 'बाकी पर्ची प्रिंट' : 'બાકી સ્લિપ પ્રિન્ટ'}
+          </button>
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        </div>
+      `);
+    }
+
+    function printSalesPartyStatement(partyId, partyNameFallback) {
+      const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
+        (partyId && p.id === partyId) ||
+        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+      );
+      const pName = dispName(prtObj ? prtObj.name : (partyNameFallback || ''));
+      const pId = prtObj ? prtObj.id : (partyId || '');
+      const ps = getPartySalesSummary(pId, prtObj ? prtObj.name : partyNameFallback);
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+
+      const rows = [];
+      const opAmt = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
+      if (opAmt > 0 && prtObj && prtObj.openingType !== 'payable') {
+        rows.push({ date: '', createdAt: 0, label: 'ઓપનિંગ બેલેન્સ (લેવાના બાકી)', addDue: opAmt, lessDue: 0 });
+      }
+      accEntries.forEach(e => {
+        const matchParty = (pId && e.partyId === pId) ||
+          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
+        if (!matchParty) return;
+        const amt = Number(e.amount) || 0;
+        if (amt <= 0) return;
+        if (e.kind === 'sales') {
+          const prodObj = getProduct(e.product);
+          rows.push({
+            date: e.date || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: `સેલ્સ (${prodObj.short})${Number(e.bandha) > 0 ? ' • ' + fmtNum(e.bandha) + ' બાંધા' : ''}`,
+            addDue: amt,
+            lessDue: 0
+          });
+          const sCash = Number(e.cashPart) || 0;
+          const sBank = Number(e.bankPart) || 0;
+          const sExplicitRec = Number(e.receivedAmount ?? e.paidAmount) || 0;
+          const paidNow = (sCash > 0 || sBank > 0)
+            ? (sCash + sBank)
+            : (sExplicitRec > 0 ? Math.min(amt, sExplicitRec) : ((e.paymentMode === 'cash' || e.paymentMode === 'bank') ? amt : 0));
+          if (paidNow > 0) {
+            rows.push({
+              date: e.date || '',
+              createdAt: (Number(e.createdAt) || 0) + 1,
+              label: 'બિલ સામે જમા',
+              addDue: 0,
+              lessDue: paidNow
+            });
+          }
+        } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || (e.kind === 'pocket' && e.dir === 'in') || e.kind === 'sales_pocket_in' || e.kind === 'payment_in') {
+          rows.push({
+            date: e.date || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: 'જમા લીધેલ',
+            addDue: 0,
+            lessDue: amt
+          });
+        }
+      });
+      rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      let runningDue = 0;
+      const computed = rows.map(r => {
+        runningDue = Math.max(0, Math.round((runningDue + (Number(r.addDue) || 0) - (Number(r.lessDue) || 0)) * 100) / 100);
+        return { ...r, due: runningDue };
+      });
+
+      const slipHtml = `
+        <div style="max-width:460px;margin:0 auto;border:2px solid #0f172a;border-radius:16px;padding:18px;background:#ffffff;color:#0f172a;font-family:'Noto Sans Gujarati','Noto Sans Devanagari',sans-serif;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #cbd5e1;padding-bottom:10px;margin-bottom:12px;">
+            <div style="font-size:17px;font-weight:900;">બાકી લેણું સ્ટેટમેન્ટ (OUTSTANDING)</div>
+            <div style="font-size:12px;font-weight:700;color:#475569;">${formatDisplayDate(getTodayISO())}</div>
+          </div>
+          <div style="font-size:16px;font-weight:900;margin-bottom:10px;">${escapeHtml(pName)}</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:10px;margin-bottom:12px;font-size:12px;text-align:center;">
+            <div><div style="color:#475569;font-weight:700;">કુલ બિલ</div><div style="font-weight:900;font-size:14px;">${fmtRs(ps.soldAmount)}</div></div>
+            <div><div style="color:#475569;font-weight:700;">મળેલ રકમ</div><div style="font-weight:900;font-size:14px;color:#047857;">${fmtRs(ps.totalReceived)}</div></div>
+            <div><div style="color:#475569;font-weight:700;">બાકી લેવાના</div><div style="font-weight:900;font-size:15px;color:#b45309;">${fmtRs(ps.dueAmount)}</div></div>
+          </div>
+          <div style="font-size:12px;">
+            ${computed.map(r => `
+              <div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed #e2e8f0;">
+                <div>
+                  <div style="font-weight:800;">${escapeHtml(r.label)}</div>
+                  ${r.date ? `<div style="font-size:10px;color:#64748b;">${formatDisplayDate(r.date)}</div>` : ''}
+                </div>
+                <div style="text-align:right;white-space:nowrap;">
+                  ${r.addDue > 0 ? `<span style="font-weight:800;color:#92400e;">+${fmtRs(r.addDue)}</span> ` : ''}
+                  ${r.lessDue > 0 ? `<span style="font-weight:800;color:#047857;">-${fmtRs(r.lessDue)}</span> ` : ''}
+                  <span style="font-weight:800;color:#0f172a;">| બાકી: ${fmtRs(r.due)}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const layer = document.getElementById('quotationPrintLayer');
+      if (layer) {
+        layer.innerHTML = slipHtml;
+        layer.classList.remove('hidden');
+      }
+      document.body.classList.add('printing-quotation');
+      window.print();
+      setTimeout(cleanupQuotationPrintMode, 800);
+    }
+
     function openSalesReceivablePopup() {
       if (!canUserAccessAccounts()) return;
       const recList = getSalesReceivablePartiesList();
