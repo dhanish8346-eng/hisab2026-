@@ -8411,7 +8411,7 @@ function getWorkerBlockReason(workerId) {
 
     function getPartySalesSummary(partyId, partyNameFallback) {
       const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
-        (partyId && (p.id === partyId || String(p.name || '').trim().toLowerCase() === String(partyId).trim().toLowerCase())) ||
+        (partyId && p.id === partyId) ||
         (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
       );
       const opBal = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
@@ -8422,62 +8422,22 @@ function getWorkerBlockReason(workerId) {
       let totalSettledOnParty = opType === 'payable' ? opBal : 0;
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
-
-      const normStr = (s) => String(s || '').trim().toLowerCase();
-      const splitTokens = (raw) => normStr(raw)
-        .split(/[\/,&+]+|\s+અને\s+|\s+and\s+/i)
-        .map(t => t.trim())
-        .filter(Boolean);
-
-      const matchesThisParty = (e) => {
-        if (!e) return false;
-        const ePid = normStr(e.partyId);
-        const ePname = normStr(e.partyName);
-        const ePnameDisp = normStr(dispName(e.partyName || ''));
-        const targetId = normStr((prtObj && prtObj.id) || partyId);
-        const targetName = normStr((prtObj && prtObj.name) || partyNameFallback);
-        const targetDisp = normStr(dispName(targetName));
-
-        if (targetId && ePid && ePid === targetId) return true;
-        if (targetName && ePname && (ePname === targetName || ePnameDisp === targetDisp)) return true;
-        if (targetName && ePid && ePid === targetName) return true;
-
-        if (targetName && ePname) {
-          const tokens = splitTokens(e.partyName);
-          const dispTokens = splitTokens(dispName(e.partyName || ''));
-          if (tokens.includes(targetName) || (targetDisp && dispTokens.includes(targetDisp))) {
-            return true;
-          }
-        }
-        return false;
-      };
-
       accEntries.forEach(e => {
-        if (!matchesThisParty(e)) return;
+        const matchParty = (partyId && e.partyId === partyId) ||
+          (prtObj && e.partyId === prtObj.id) ||
+          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
+        if (!matchParty) return;
         const amt = Number(e.amount) || 0;
         const b = Number(e.bandha) || 0;
         if (e.kind === 'sales') {
           soldBandha += b;
           soldAmount = Math.round((soldAmount + amt) * 100) / 100;
-          const sCash = Math.max(0, Number(e.cashPart) || 0);
-          const sBank = Math.max(0, Number(e.bankPart) || 0);
-          const explicitRec = Math.max(0, Number(e.receivedAmount ?? e.paidNow) || 0);
-          if (sCash > 0 || sBank > 0 || explicitRec > 0) {
-            const paidOnBill = (sCash + sBank) > 0 ? (sCash + sBank) : explicitRec;
-            const hasLinkedCash = sCash > 0 && accEntries.some(x => x.linkedSaleId === e.id && x.kind === 'cash');
-            const hasLinkedBank = sBank > 0 && accEntries.some(x => x.linkedSaleId === e.id && x.kind === 'bank');
-            if (!hasLinkedCash && !hasLinkedBank) {
-              totalSettledOnParty = Math.round((totalSettledOnParty + paidOnBill) * 100) / 100;
-            } else if (hasLinkedCash && !hasLinkedBank && sBank > 0) {
-              totalSettledOnParty = Math.round((totalSettledOnParty + sBank) * 100) / 100;
-            } else if (!hasLinkedCash && hasLinkedBank && sCash > 0) {
-              totalSettledOnParty = Math.round((totalSettledOnParty + sCash) * 100) / 100;
-            }
+          const sCash = Number(e.cashPart) || 0;
+          const sBank = Number(e.bankPart) || 0;
+          if (sCash > 0 || sBank > 0) {
+            totalSettledOnParty = Math.round((totalSettledOnParty + sCash + sBank) * 100) / 100;
           } else if (e.paymentMode === 'cash' || e.paymentMode === 'bank') {
-            const hasLinked = accEntries.some(x => x.linkedSaleId === e.id && (x.kind === 'cash' || x.kind === 'bank'));
-            if (!hasLinked) {
-              totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
-            }
+            totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
           }
         } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || e.kind === 'sales_pocket_in') {
           totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
