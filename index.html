@@ -2998,14 +2998,15 @@ function resolvePayerForCurrentSession(selectId) {
       showToast('✅');
     }
 
-    function openStaffBoraDetailModal(staffId, mode) {
+    function openStaffBoraDetailModal(staffId, mode, selectedDateFilter) {
       const targetMode = mode === 'returned' ? 'returned' : 'given';
+      const activeDate = selectedDateFilter || 'ALL';
       const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
       const staffName = dispName((stfRec && stfRec.name) || (session && session.name) || 'સ્ટાફ');
       const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
       const matchNames = new Set([stfRec && stfRec.name, session && session.name].filter(Boolean));
 
-      const matchedTxs = (db.transactions || []).filter(tx => {
+      const allMatchedTxs = (db.transactions || []).filter(tx => {
         if (targetMode === 'given') {
           if (tx.type !== 'give') return false;
           const byHit = matchIds.has(tx.issuedByStaffId) || (stfRec && stfRec.phone && tx.issuedByStaffPhone === stfRec.phone) || (tx.issuedByStaffName && matchNames.has(tx.issuedByStaffName));
@@ -3018,6 +3019,13 @@ function resolvePayerForCurrentSession(selectId) {
           return !!(colHit || createdHit);
         }
       }).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+      const availableDates = [...new Set(allMatchedTxs.map(tx => tx.date).filter(Boolean))]
+        .sort((a, b) => String(b).localeCompare(String(a)));
+
+      const matchedTxs = activeDate === 'ALL'
+        ? allMatchedTxs
+        : allMatchedTxs.filter(tx => tx.date === activeDate);
 
       let totalBandha = 0;
       let totalPocket2x = 0;
@@ -3068,12 +3076,26 @@ function resolvePayerForCurrentSession(selectId) {
         : (appLang === 'en' ? '📥 Ladies Returned Bandha List' : appLang === 'hi' ? '📥 किन-किन बहनों से रिटर्न लिया' : '📥 કોના-કોના પરત બાંધા લીધા (લેડીઝ લિસ્ટ)');
 
       openModal(`
-        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
           <div>
             <h3 class="text-sm font-extrabold ${isGiven ? 'text-blue-900' : 'text-emerald-900'}">${titleTxt}</h3>
             <p class="text-[11px] font-bold text-slate-500">👷 ${escapeHtml(staffName)}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="flex items-center gap-1.5 mb-2.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" onclick="openStaffBoraDetailModal('${staffId}', '${targetMode}', 'ALL')"
+            class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${activeDate === 'ALL' ? (isGiven ? 'bg-blue-600 text-white border-blue-700 shadow-sm' : 'bg-emerald-600 text-white border-emerald-700 shadow-sm') : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            🌐 ${appLang === 'en' ? 'All Dates' : appLang === 'hi' ? 'सभी तारीख' : 'બધી તારીખ'}
+          </button>
+          <select onchange="openStaffBoraDetailModal('${staffId}', '${targetMode}', this.value)"
+            class="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
+            <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Select Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
+            ${availableDates.map(dt => `
+              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)}</option>
+            `).join('')}
+          </select>
         </div>
 
         <div class="grid grid-cols-2 gap-2 mb-3 text-center text-xs">
@@ -3092,10 +3114,10 @@ function resolvePayerForCurrentSession(selectId) {
           </div>
         </div>
 
-        <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
+        <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5 text-xs">
           ${ladiesList.length === 0 ? `
             <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
-              ${appLang === 'en' ? 'No entries found in this list' : appLang === 'hi' ? 'इस सूची में कोई एंट्री नहीं है' : 'આ લિસ્ટમાં હાલ કોઈ એન્ટ્રી નથી'}
+              ${appLang === 'en' ? 'No entries found for this date' : appLang === 'hi' ? 'इस तारीख में कोई एंट्री नहीं है' : 'આ તારીખમાં કોઈ એન્ટ્રી નથી'}
             </div>
           ` : ladiesList.map((ld, idx) => `
             <div class="rounded-2xl border border-slate-200 bg-slate-50/90 p-2.5 space-y-1.5">
@@ -3131,6 +3153,7 @@ function resolvePayerForCurrentSession(selectId) {
         </button>
       `);
     }
+
 
     function getWorkerSummary(workerId) {
       const byProd = {
