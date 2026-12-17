@@ -8434,12 +8434,15 @@ function getWorkerBlockReason(workerId) {
           soldAmount = Math.round((soldAmount + amt) * 100) / 100;
           const sCash = Number(e.cashPart) || 0;
           const sBank = Number(e.bankPart) || 0;
+          const sExplicitRec = Number(e.receivedAmount ?? e.paidAmount) || 0;
           if (sCash > 0 || sBank > 0) {
             totalSettledOnParty = Math.round((totalSettledOnParty + sCash + sBank) * 100) / 100;
+          } else if (sExplicitRec > 0) {
+            totalSettledOnParty = Math.round((totalSettledOnParty + Math.min(amt, sExplicitRec)) * 100) / 100;
           } else if (e.paymentMode === 'cash' || e.paymentMode === 'bank') {
             totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
           }
-        } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || e.kind === 'sales_pocket_in') {
+        } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || (e.kind === 'pocket' && e.dir === 'in') || e.kind === 'sales_pocket_in' || e.kind === 'payment_in') {
           totalSettledOnParty = Math.round((totalSettledOnParty + amt) * 100) / 100;
         }
       });
@@ -8743,8 +8746,117 @@ function getWorkerBlockReason(workerId) {
           `).join('')}
         </div>
 
-        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">${t('closeBtn')}</button>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button type="button" onclick="printSalesPartyStatement('${escapeHtml(pId)}', '${escapeHtml(pName)}')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
+            🖨️ ${appLang === 'en' ? 'Print Due Slip' : appLang === 'hi' ? 'बाकी पर्ची प्रिंट' : 'બાકી સ્લિપ પ્રિન્ટ'}
+          </button>
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        </div>
       `);
+    }
+
+    function printSalesPartyStatement(partyId, partyNameFallback) {
+      const prtObj = (Array.isArray(db.salesParties) ? db.salesParties : []).find(p =>
+        (partyId && p.id === partyId) ||
+        (partyNameFallback && p.name && String(p.name).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase())
+      );
+      const pName = dispName(prtObj ? prtObj.name : (partyNameFallback || ''));
+      const pId = prtObj ? prtObj.id : (partyId || '');
+      const ps = getPartySalesSummary(pId, prtObj ? prtObj.name : partyNameFallback);
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+
+      const rows = [];
+      const opAmt = Math.max(0, Number(prtObj && prtObj.openingBalance) || 0);
+      if (opAmt > 0 && prtObj && prtObj.openingType !== 'payable') {
+        rows.push({ date: '', createdAt: 0, label: 'ઓપનિંગ બેલેન્સ (લેવાના બાકી)', addDue: opAmt, lessDue: 0 });
+      }
+      accEntries.forEach(e => {
+        const matchParty = (pId && e.partyId === pId) ||
+          (partyNameFallback && e.partyName && String(e.partyName).trim().toLowerCase() === String(partyNameFallback).trim().toLowerCase());
+        if (!matchParty) return;
+        const amt = Number(e.amount) || 0;
+        if (amt <= 0) return;
+        if (e.kind === 'sales') {
+          const prodObj = getProduct(e.product);
+          rows.push({
+            date: e.date || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: `સેલ્સ (${prodObj.short})${Number(e.bandha) > 0 ? ' • ' + fmtNum(e.bandha) + ' બાંધા' : ''}`,
+            addDue: amt,
+            lessDue: 0
+          });
+          const sCash = Number(e.cashPart) || 0;
+          const sBank = Number(e.bankPart) || 0;
+          const sExplicitRec = Number(e.receivedAmount ?? e.paidAmount) || 0;
+          const paidNow = (sCash > 0 || sBank > 0)
+            ? (sCash + sBank)
+            : (sExplicitRec > 0 ? Math.min(amt, sExplicitRec) : ((e.paymentMode === 'cash' || e.paymentMode === 'bank') ? amt : 0));
+          if (paidNow > 0) {
+            rows.push({
+              date: e.date || '',
+              createdAt: (Number(e.createdAt) || 0) + 1,
+              label: 'બિલ સામે જમા',
+              addDue: 0,
+              lessDue: paidNow
+            });
+          }
+        } else if ((e.kind === 'cash' && e.dir === 'in') || (e.kind === 'bank' && e.dir === 'in') || (e.kind === 'pocket' && e.dir === 'in') || e.kind === 'sales_pocket_in' || e.kind === 'payment_in') {
+          rows.push({
+            date: e.date || '',
+            createdAt: Number(e.createdAt) || 0,
+            label: 'જમા લીધેલ',
+            addDue: 0,
+            lessDue: amt
+          });
+        }
+      });
+      rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      let runningDue = 0;
+      const computed = rows.map(r => {
+        runningDue = Math.max(0, Math.round((runningDue + (Number(r.addDue) || 0) - (Number(r.lessDue) || 0)) * 100) / 100);
+        return { ...r, due: runningDue };
+      });
+
+      const slipHtml = `
+        <div style="max-width:460px;margin:0 auto;border:2px solid #0f172a;border-radius:16px;padding:18px;background:#ffffff;color:#0f172a;font-family:'Noto Sans Gujarati','Noto Sans Devanagari',sans-serif;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #cbd5e1;padding-bottom:10px;margin-bottom:12px;">
+            <div style="font-size:17px;font-weight:900;">બાકી લેણું સ્ટેટમેન્ટ (OUTSTANDING)</div>
+            <div style="font-size:12px;font-weight:700;color:#475569;">${formatDisplayDate(getTodayISO())}</div>
+          </div>
+          <div style="font-size:16px;font-weight:900;margin-bottom:10px;">${escapeHtml(pName)}</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:10px;margin-bottom:12px;font-size:12px;text-align:center;">
+            <div><div style="color:#475569;font-weight:700;">કુલ બિલ</div><div style="font-weight:900;font-size:14px;">${fmtRs(ps.soldAmount)}</div></div>
+            <div><div style="color:#475569;font-weight:700;">મળેલ રકમ</div><div style="font-weight:900;font-size:14px;color:#047857;">${fmtRs(ps.totalReceived)}</div></div>
+            <div><div style="color:#475569;font-weight:700;">બાકી લેવાના</div><div style="font-weight:900;font-size:15px;color:#b45309;">${fmtRs(ps.dueAmount)}</div></div>
+          </div>
+          <div style="font-size:12px;">
+            ${computed.map(r => `
+              <div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed #e2e8f0;">
+                <div>
+                  <div style="font-weight:800;">${escapeHtml(r.label)}</div>
+                  ${r.date ? `<div style="font-size:10px;color:#64748b;">${formatDisplayDate(r.date)}</div>` : ''}
+                </div>
+                <div style="text-align:right;white-space:nowrap;">
+                  ${r.addDue > 0 ? `<span style="font-weight:800;color:#92400e;">+${fmtRs(r.addDue)}</span> ` : ''}
+                  ${r.lessDue > 0 ? `<span style="font-weight:800;color:#047857;">-${fmtRs(r.lessDue)}</span> ` : ''}
+                  <span style="font-weight:800;color:#0f172a;">| બાકી: ${fmtRs(r.due)}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const layer = document.getElementById('quotationPrintLayer');
+      if (layer) {
+        layer.innerHTML = slipHtml;
+        layer.classList.remove('hidden');
+      }
+      document.body.classList.add('printing-quotation');
+      window.print();
+      setTimeout(cleanupQuotationPrintMode, 800);
     }
 
     function getSalesReceivablePartiesList() {
@@ -12770,6 +12882,20 @@ function splitBandhaPackets(rawPackets) {
               <span style="font-size:14px;font-weight:900;">કુલ રકમ:</span>
               <span style="font-size:18px;font-weight:900;">${fmtRs(amt)}</span>
             </div>
+            ${(() => {
+              const pSum = (e.partyId || e.partyName) ? getPartySalesSummary(e.partyId || '', e.partyName || '') : null;
+              if (!pSum || pSum.dueAmount <= 0) return '';
+              return `
+                <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:12px;font-weight:700;color:#047857;">
+                  <span>મળેલ રકમ:</span>
+                  <span style="font-weight:900;">${fmtRs(pSum.totalReceived)}</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;margin-top:4px;font-size:13px;font-weight:900;color:#b45309;">
+                  <span>બાકી લેવાના (Due):</span>
+                  <span>${fmtRs(pSum.dueAmount)}</span>
+                </div>
+              `;
+            })()}
           </div>
 
           ${e.note ? `<div style="margin-top:10px;font-size:12px;font-weight:700;color:#334155;">નોંધ: ${escapeHtml(dispName(e.note))}</div>` : ''}
