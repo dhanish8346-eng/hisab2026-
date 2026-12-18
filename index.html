@@ -5953,12 +5953,12 @@ function openReadyStockRatesModal() {
         </div>
 
         <div class="bg-white rounded-2xl p-3.5 shadow-sm border-2 border-indigo-200 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-col gap-1">
             <div>
               <h3 class="text-xs font-extrabold text-indigo-950">${t('staffPocketBoxTitle')}</h3>
               <p class="text-[10px] font-semibold text-slate-500">${t('staffPocketBoxSub')}</p>
             </div>
-            <div class="flex gap-1.5 shrink-0">
+            <div class="grid grid-cols-2 gap-1.5 w-full mt-2">
               <button type="button" onclick="openStaffBoraPocketModal()"
                 class="text-[11px] font-extrabold bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1.5 rounded-xl shadow-sm">
                 🧺 ${appLang === 'en' ? 'Bora Pocket' : appLang === 'hi' ? 'बोरा पॉकेट' : 'બોરા પોકેટ'}
@@ -15027,8 +15027,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       });
     }, 500);
   
-    // =========================================================================
-    // ૧. સેલરી કારીગર પોકેટ (તારીખ-વાઈઝ અને મહિના-વાઈઝ હિસાબ + કેશ/બેંક કપાત)
+    // ૧. સેલરી કારીગર પોકેટ (કેશ હોલ્ડર / બેંક એકાઉન્ટ પસંદગી + મહિના/તારીખ વાઈઝ)
     // =========================================================================
     function ensureSalaryWorkersStore() {
       if (!Array.isArray(db.salaryWorkers)) db.salaryWorkers = [];
@@ -15055,6 +15054,14 @@ window.addEventListener('DOMContentLoaded', async () => {
       return { totalAdvance, totalSalaryCredited, totalSettled, balance };
     }
 
+    function toggleSalPayModeUi() {
+      const mode = document.getElementById('salPayModeSel')?.value || 'cash';
+      const cWrap = document.getElementById('salCashHolderWrap');
+      const bWrap = document.getElementById('salBankWrap');
+      if (cWrap) cWrap.classList.toggle('hidden', mode !== 'cash');
+      if (bWrap) bWrap.classList.toggle('hidden', mode !== 'bank');
+    }
+
     function openSalaryWorkerPocketModal(preWorkerId, monthFilter) {
       if (!session || session.role !== 'admin') {
         return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
@@ -15066,6 +15073,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       const activeSum = activeId
         ? getSalaryWorkerPocketSummary(activeId, activeMonth)
         : { totalAdvance: 0, totalSalaryCredited: 0, totalSettled: 0, balance: 0 };
+
+      const cashHolders = typeof getCashHoldersList === 'function' ? getCashHoldersList() : [{ id: 'admin', name: 'એડમિન (મારી પાસે)' }];
+      const banks = (Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0)
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
 
       const entries = activeId
         ? db.salaryPocketEntries
@@ -15135,12 +15147,27 @@ window.addEventListener('DOMContentLoaded', async () => {
               </select>
               <input id="salEntryAmtInp" type="number" step="1" inputmode="numeric" placeholder="₹"
                 class="py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
-              <select id="salPayModeSel" class="py-2 px-1.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+              <select id="salPayModeSel" onchange="toggleSalPayModeUi()" class="py-2 px-1.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
                 <option value="cash">💵 કેશ</option>
                 <option value="bank">🏦 બેંક</option>
                 <option value="none">નોંધ માત્ર</option>
               </select>
             </div>
+
+            <div id="salCashHolderWrap" class="bg-amber-50 border border-amber-300 rounded-xl p-2">
+              <label class="block text-[10px] font-extrabold text-amber-950 mb-1">💵 કોની કેશમાંથી ઘટાડવું?</label>
+              <select id="salCashHolderSel" class="w-full py-1.5 px-2 rounded-lg border border-amber-300 bg-white text-xs font-extrabold">
+                ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+              </select>
+            </div>
+
+            <div id="salBankWrap" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-2">
+              <label class="block text-[10px] font-extrabold text-indigo-950 mb-1">🏦 કઈ બેંકમાંથી ઘટાડવું?</label>
+              <select id="salBankSel" class="w-full py-1.5 px-2 rounded-lg border border-indigo-300 bg-white text-xs font-extrabold">
+                ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(typeof getHolderDisplayName === 'function' ? getHolderDisplayName(b.holderId) : '')})</option>`).join('')}
+              </select>
+            </div>
+
             <div class="grid grid-cols-2 gap-1.5">
               <input id="salEntryDateInp" type="date" value="${getTodayISO()}"
                 class="py-1.5 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold" />
@@ -15159,7 +15186,7 @@ window.addEventListener('DOMContentLoaded', async () => {
                 <div class="min-w-0">
                   <span class="font-extrabold">${e.kind === 'advance' ? '📤 ઉપાડ' : e.kind === 'salary' ? '💰 પગાર' : '⚖️ સેટલ'}</span>
                   <span class="text-[10px] text-slate-500 ml-1">📅 ${formatDisplayDate(e.date)}</span>
-                  ${e.payMode && e.payMode !== 'none' ? `<span class="text-[10px] font-bold text-indigo-700 ml-1">(${e.payMode === 'bank' ? 'બેંક' : 'કેશ'})</span>` : ''}
+                  ${e.payMode && e.payMode !== 'none' ? `<span class="text-[10px] font-bold text-indigo-700 ml-1">(${e.payMode === 'bank' ? escapeHtml(e.bankName || 'બેંક') : escapeHtml(e.holderName || 'કેશ')})</span>` : ''}
                   ${e.note ? `<div class="text-[10px] text-slate-600 truncate">${escapeHtml(dispName(e.note))}</div>` : ''}
                 </div>
                 <span class="font-extrabold text-slate-900 shrink-0">${fmtRs(e.amount)}</span>
@@ -15168,6 +15195,7 @@ window.addEventListener('DOMContentLoaded', async () => {
           </div>
         ` : `<div class="text-xs text-slate-500 text-center py-4">ઉપર કારીગરનું નામ ઉમેરો.</div>`}
       `);
+      toggleSalPayModeUi();
     }
 
     async function addSalaryWorkerPocket() {
@@ -15186,17 +15214,26 @@ window.addEventListener('DOMContentLoaded', async () => {
       const kind = document.getElementById('salEntryKindSel')?.value || 'advance';
       const amount = Number(document.getElementById('salEntryAmtInp')?.value) || 0;
       const payMode = document.getElementById('salPayModeSel')?.value || 'cash';
+      const holderId = document.getElementById('salCashHolderSel')?.value || 'admin';
+      const bankId = document.getElementById('salBankSel')?.value || '';
       const date = document.getElementById('salEntryDateInp')?.value || getTodayISO();
       const note = (document.getElementById('salEntryNoteInp')?.value || '').trim();
       if (!workerId || amount <= 0) return showToast('₹ > 0 લખો');
 
       const wObj = db.salaryWorkers.find(w => w.id === workerId);
       const wName = wObj ? wObj.name : 'કારીગર';
+      const holderName = typeof getHolderDisplayName === 'function' ? getHolderDisplayName(holderId) : 'એડમિન';
+      const bankName = typeof getBankAccountName === 'function' ? getBankAccountName(bankId) : 'બેંક';
       const nowTs = Date.now();
       const entryId = 'salp_' + nowTs + '_' + Math.random().toString(36).slice(2, 5);
 
       db.salaryPocketEntries.push({
-        id: entryId, workerId, kind, amount, payMode, date, note, createdAt: nowTs
+        id: entryId, workerId, kind, amount, payMode,
+        holderId: payMode === 'cash' ? holderId : '',
+        holderName: payMode === 'cash' ? holderName : '',
+        bankId: payMode === 'bank' ? bankId : '',
+        bankName: payMode === 'bank' ? bankName : '',
+        date, note, createdAt: nowTs
       });
 
       if ((kind === 'advance' || kind === 'salary') && (payMode === 'cash' || payMode === 'bank')) {
@@ -15205,7 +15242,8 @@ window.addEventListener('DOMContentLoaded', async () => {
           id: 'acc_' + nowTs + '_sal',
           kind: payMode,
           dir: 'out',
-          holderId: 'admin',
+          holderId: payMode === 'cash' ? holderId : '',
+          bankId: payMode === 'bank' ? bankId : '',
           partyName: wName,
           amount: amount,
           date: date,
@@ -15224,11 +15262,19 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
 
     // =========================================================================
-    // ૨. પાર્ટનર ઉપાડ ખાતું (Partner Drawings — એક્સપેન્સથી અલગ, સીધું કેશ/બેંક માઇનસ)
+    // ૨. પાર્ટનર ઉપાડ ખાતું (Partner Drawings — કેશ હોલ્ડર / બેંક એકાઉન્ટ પસંદગી)
     // =========================================================================
     function ensurePartnerDrawingsStore() {
       if (!Array.isArray(db.partnerDrawings)) db.partnerDrawings = [];
       if (!Array.isArray(db.partners)) db.partners = [];
+    }
+
+    function togglePdPayModeUi() {
+      const mode = document.getElementById('pdPayModeSel')?.value || 'cash';
+      const cWrap = document.getElementById('pdCashHolderWrap');
+      const bWrap = document.getElementById('pdBankWrap');
+      if (cWrap) cWrap.classList.toggle('hidden', mode !== 'cash');
+      if (bWrap) bWrap.classList.toggle('hidden', mode !== 'bank');
     }
 
     function openPartnerDrawingsModal(prePartnerId, periodMode) {
@@ -15240,6 +15286,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       const activeId = prePartnerId || (partners[0] && partners[0].id) || '';
       const today = getTodayISO();
       const mode = periodMode || today.slice(0, 7);
+
+      const cashHolders = typeof getCashHoldersList === 'function' ? getCashHoldersList() : [{ id: 'admin', name: 'એડમિન (મારી પાસે)' }];
+      const banks = (Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0)
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
 
       const filteredAll = db.partnerDrawings.filter(d => {
         if (mode === 'ALL') return true;
@@ -15307,13 +15358,28 @@ window.addEventListener('DOMContentLoaded', async () => {
                 class="py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
             </div>
             <div class="grid grid-cols-2 gap-1.5">
-              <select id="pdPayModeSel" class="py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+              <select id="pdPayModeSel" onchange="togglePdPayModeUi()" class="py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
                 <option value="cash">💵 કેશમાંથી</option>
                 <option value="bank">🏦 બેંકમાંથી</option>
               </select>
               <input id="pdDateInp" type="date" value="${today}"
                 class="py-1.5 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold" />
             </div>
+
+            <div id="pdCashHolderWrap" class="bg-amber-50 border border-amber-300 rounded-xl p-2">
+              <label class="block text-[10px] font-extrabold text-amber-950 mb-1">💵 કોની કેશમાંથી ઘટાડવું?</label>
+              <select id="pdCashHolderSel" class="w-full py-1.5 px-2 rounded-lg border border-amber-300 bg-white text-xs font-extrabold">
+                ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+              </select>
+            </div>
+
+            <div id="pdBankWrap" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-2">
+              <label class="block text-[10px] font-extrabold text-indigo-950 mb-1">🏦 કઈ બેંકમાંથી ઘટાડવું?</label>
+              <select id="pdBankSel" class="w-full py-1.5 px-2 rounded-lg border border-indigo-300 bg-white text-xs font-extrabold">
+                ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))} (${escapeHtml(typeof getHolderDisplayName === 'function' ? getHolderDisplayName(b.holderId) : '')})</option>`).join('')}
+              </select>
+            </div>
+
             <input id="pdNoteInp" type="text" placeholder="નોંધ (દા.ત. ઘર ખર્ચ ઉપાડ)"
               class="w-full py-1.5 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold" />
             <button type="button" onclick="submitPartnerDrawing('${mode}')"
@@ -15328,13 +15394,14 @@ window.addEventListener('DOMContentLoaded', async () => {
             <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
               <div class="min-w-0">
                 <div class="font-extrabold text-slate-900">🤝 ${escapeHtml(dispName(e.partnerName))}</div>
-                <div class="text-[10px] text-slate-500">📅 ${formatDisplayDate(e.date)} • ${e.payMode === 'bank' ? 'બેંક' : 'કેશ'}${e.note ? ' • ' + escapeHtml(dispName(e.note)) : ''}</div>
+                <div class="text-[10px] text-slate-500">📅 ${formatDisplayDate(e.date)} • ${e.payMode === 'bank' ? escapeHtml(e.bankName || 'બેંક') : escapeHtml(e.holderName || 'કેશ')}${e.note ? ' • ' + escapeHtml(dispName(e.note)) : ''}</div>
               </div>
               <span class="font-extrabold text-rose-700 shrink-0">-${fmtRs(e.amount)}</span>
             </div>
           `).join('')}
         </div>
       `);
+      togglePdPayModeUi();
     }
 
     async function submitPartnerDrawing(periodMode) {
@@ -15342,17 +15409,26 @@ window.addEventListener('DOMContentLoaded', async () => {
       const partnerId = document.getElementById('pdPartnerSel')?.value || '';
       const amount = Number(document.getElementById('pdAmtInp')?.value) || 0;
       const payMode = document.getElementById('pdPayModeSel')?.value || 'cash';
+      const holderId = document.getElementById('pdCashHolderSel')?.value || 'admin';
+      const bankId = document.getElementById('pdBankSel')?.value || '';
       const date = document.getElementById('pdDateInp')?.value || getTodayISO();
       const note = (document.getElementById('pdNoteInp')?.value || '').trim();
       if (!partnerId || amount <= 0) return showToast('₹ > 0 લખો');
 
       const pObj = db.partners.find(p => p.id === partnerId);
       const partnerName = pObj ? pObj.name : 'પાર્ટનર';
+      const holderName = typeof getHolderDisplayName === 'function' ? getHolderDisplayName(holderId) : 'એડમિન';
+      const bankName = typeof getBankAccountName === 'function' ? getBankAccountName(bankId) : 'બેંક';
       const nowTs = Date.now();
       const drawId = 'pdraw_' + nowTs + '_' + Math.random().toString(36).slice(2, 5);
 
       db.partnerDrawings.push({
-        id: drawId, partnerId, partnerName, amount, payMode, date, note, createdAt: nowTs
+        id: drawId, partnerId, partnerName, amount, payMode,
+        holderId: payMode === 'cash' ? holderId : '',
+        holderName: payMode === 'cash' ? holderName : '',
+        bankId: payMode === 'bank' ? bankId : '',
+        bankName: payMode === 'bank' ? bankName : '',
+        date, note, createdAt: nowTs
       });
 
       if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
@@ -15360,7 +15436,8 @@ window.addEventListener('DOMContentLoaded', async () => {
         id: 'acc_' + nowTs + '_pd',
         kind: payMode,
         dir: 'out',
-        holderId: 'admin',
+        holderId: payMode === 'cash' ? holderId : '',
+        bankId: payMode === 'bank' ? bankId : '',
         partyName: partnerName,
         amount: amount,
         date: date,
