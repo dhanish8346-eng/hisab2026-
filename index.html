@@ -13740,6 +13740,12 @@ function splitBandhaPackets(rawPackets) {
                 class="text-[10px] font-extrabold ${isExp ? 'bg-rose-600' : 'bg-teal-600'} text-white px-2.5 py-1.5 rounded-xl">
                 + ${appLang === 'en' ? 'Accounts' : appLang === 'hi' ? 'खाते' : 'ખાતા'}
               </button>
+              ${isExp ? `
+                <button type="button" onclick="openSalaryWorkersModal()"
+                  class="text-[10px] font-extrabold bg-indigo-600 text-white px-2.5 py-1.5 rounded-xl">
+                  👷 ${appLang === 'en' ? 'Salary' : appLang === 'hi' ? 'सैलरी' : 'સેલરી'}
+                </button>
+              ` : ''}
             ` : ''}
             <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
           </div>
@@ -13789,6 +13795,380 @@ function splitBandhaPackets(rawPackets) {
         </button>
       `);
     }
+
+    function ensureSalaryWorkersList() {
+      if (!Array.isArray(db.salaryWorkers)) db.salaryWorkers = [];
+      return db.salaryWorkers;
+    }
+
+    function getSalaryWorkerSummary(workerId) {
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      let totalAdvance = 0;
+      let totalSettled = 0;
+      let lastSettledDate = '';
+      const entries = [];
+
+      accEntries.forEach(e => {
+        if (!e || e.kind !== 'expense') return;
+        const isSal = e.isSalaryExpense === true ||
+          String(e.headId || '').toLowerCase() === 'exp_salary' ||
+          /salary|સેલરી|सैलरी|પગાર/i.test(String(e.partyName || ''));
+        if (!isSal) return;
+
+        const matchW = (workerId && e.salaryWorkerId === workerId);
+        if (!matchW) return;
+
+        const amt = Number(e.amount) || 0;
+        if (e.isSalarySettlement === true) {
+          totalSettled = Math.round((totalSettled + amt) * 100) / 100;
+          if (!lastSettledDate || String(e.date || '') > lastSettledDate) {
+            lastSettledDate = e.date || '';
+          }
+          entries.push({ ...e, _salType: 'settle' });
+        } else {
+          totalAdvance = Math.round((totalAdvance + amt) * 100) / 100;
+          entries.push({ ...e, _salType: 'advance' });
+        }
+      });
+
+      const currentCycleAdvance = Math.max(0, Math.round((totalAdvance - totalSettled) * 100) / 100);
+      entries.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+      return {
+        totalAdvance,
+        totalSettled,
+        currentCycleAdvance,
+        lastSettledDate,
+        entries
+      };
+    }
+
+    function openSalaryWorkersModal() {
+      if (!canUserViewSalesAccountReport()) return;
+      const list = ensureSalaryWorkersList();
+      const canEdit = !canUserReadOnlyAccounts();
+
+      const rowsHtml = list.length === 0
+        ? `<div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 text-center text-xs font-bold text-slate-500">
+             ${appLang === 'en' ? 'No salary workers added yet. Tap "+ Worker" above.' : appLang === 'hi' ? 'अभी कोई सैलरी वर्कर नहीं जोड़ा गया है।' : 'હજુ કોઈ સેલરી કારીગર ઉમેરાયા નથી. ઉપર "+ કારીગર" દબાવો.'}
+           </div>`
+        : list.map((sw, idx) => {
+            const sum = getSalaryWorkerSummary(sw.id);
+            const monthlySal = Number(sw.monthlySalary) || 0;
+            const remAfterAdv = monthlySal > 0 ? Math.max(0, Math.round((monthlySal - sum.currentCycleAdvance) * 100) / 100) : 0;
+            return `
+              <div class="rounded-2xl border-2 ${sum.currentCycleAdvance > 0 ? 'border-amber-300 bg-amber-50/50' : 'border-emerald-200 bg-emerald-50/40'} p-3 space-y-2 text-xs">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-slate-900 truncate">${idx + 1}. 👷 ${escapeHtml(dispName(sw.name))}</div>
+                    <div class="text-[10px] font-bold text-slate-500 mt-0.5">
+                      ${monthlySal > 0 ? `${appLang === 'en' ? 'Monthly:' : appLang === 'hi' ? 'मासिक:' : 'માસિક પગાર:'} <b>${fmtRs(monthlySal)}</b>` : ''}
+                      ${sum.lastSettledDate ? ` • ${appLang === 'en' ? 'Last Settle:' : appLang === 'hi' ? 'अंतिम सेटल:' : 'છેલ્લું સેટલ:'} <b>${formatDisplayDate(sum.lastSettledDate)}</b>` : ''}
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-[10px] font-bold text-amber-900">${appLang === 'en' ? 'Current Advance' : appLang === 'hi' ? 'चालू उपहार/उठाव' : 'હાલનો ઉપાડ'}</div>
+                    <div class="text-sm font-extrabold ${sum.currentCycleAdvance > 0 ? 'text-rose-700' : 'text-emerald-700'}">${fmtRs(sum.currentCycleAdvance)}</div>
+                    ${monthlySal > 0 ? `<div class="text-[10px] font-bold text-indigo-700">${appLang === 'en' ? 'Bal Pay:' : appLang === 'hi' ? 'बाकी पगार:' : 'બાકી પગાર:'} ${fmtRs(remAfterAdv)}</div>` : ''}
+                  </div>
+                </div>
+                ${canEdit ? `
+                  <div class="grid grid-cols-3 gap-1.5 pt-1">
+                    <button type="button" onclick="openSalaryAdvanceModal('${sw.id}')" class="py-2 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-[11px] shadow-sm">
+                      💸 ${appLang === 'en' ? 'Give Advance' : appLang === 'hi' ? 'उठाव दें' : 'ઉપાડ આપો'}
+                    </button>
+                    <button type="button" onclick="openSalarySettleModal('${sw.id}')" class="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] shadow-sm">
+                      ✅ ${appLang === 'en' ? 'Settle Salary' : appLang === 'hi' ? 'पगार सेटल' : 'પગાર સેટલ'}
+                    </button>
+                    <button type="button" onclick="openSalaryWorkerHistoryModal('${sw.id}')" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-[11px] shadow-sm">
+                      📜 ${appLang === 'en' ? 'Ledger' : appLang === 'hi' ? 'हिसाब' : 'હિસાબ'}
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">👷 ${appLang === 'en' ? 'Salary Workers & Advance Ledger' : appLang === 'hi' ? 'सैलरी कारीगर और उठाव हिसाब' : 'સેલરી કારીગરો & ઉપાડ / સેટલમેન્ટ'}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'All advances & settlements post to Salary Expense. Manual cycle reset only.' : appLang === 'hi' ? 'सभी उठाव और सेटलमेंट सैलरी खर्च में जाते हैं।' : 'બધા ઉપાડ અને સેટલમેન્ટ સેલરી એક્સપેન્સમાં જાય છે; નવા મહિના માટે તમે જાતે સેટલ કરો.'}</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${canEdit ? `<button type="button" onclick="openAddSalaryWorkerModal()" class="text-[10px] font-extrabold bg-indigo-600 text-white px-2.5 py-1.5 rounded-xl">+ ${appLang === 'en' ? 'Worker' : appLang === 'hi' ? 'कारीगर' : 'કારીગર'}</button>` : ''}
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+          </div>
+        </div>
+
+        <div class="space-y-2 max-h-[62vh] overflow-y-auto pr-0.5">
+          ${rowsHtml}
+        </div>
+
+        <button type="button" onclick="openExpenseIncomeSummaryModal('expense')" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ← ${appLang === 'en' ? 'Back to Expense Summary' : appLang === 'hi' ? 'खर्च विवरण पर जाएं' : 'એક્સપેન્સ વિગત પર પાછા જાઓ'}
+        </button>
+      `);
+    }
+
+    function openAddSalaryWorkerModal() {
+      if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <h3 class="text-base font-extrabold text-indigo-950">👷 ${appLang === 'en' ? 'Add Salary Worker' : appLang === 'hi' ? 'सैलरी कारीगर जोड़ें' : 'નવો સેલરી કારીગર ઉમેરો'}</h3>
+          <button type="button" onclick="openSalaryWorkersModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Worker Name *' : appLang === 'hi' ? 'कारीगर का नाम *' : 'કારીગરનું નામ *'}</label>
+        <input id="salWorkerNameInp" type="text" placeholder="${appLang === 'en' ? 'e.g. Ramesh bhai' : appLang === 'hi' ? 'जैसे रमेश भाई' : 'દા.ત. રમેશભાઈ'}"
+          class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-bold mb-2.5" />
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Monthly Salary (Optional ₹)' : appLang === 'hi' ? 'मासिक पगार (वैकल्पिक ₹)' : 'માસિક પગાર (વૈકલ્પિક ₹)'}</label>
+        <input id="salWorkerMonthlyInp" type="number" step="1" inputmode="numeric" placeholder="20000"
+          class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-sm font-extrabold mb-3" />
+        <button type="button" onclick="saveSalaryWorker()" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function saveSalaryWorker() {
+      if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
+      const name = (document.getElementById('salWorkerNameInp')?.value || '').trim();
+      const monthlySalary = Math.max(0, Number(document.getElementById('salWorkerMonthlyInp')?.value) || 0);
+      if (!name) return showToast('!');
+      const list = ensureSalaryWorkersList();
+      list.push({ id: 'sw_' + Date.now(), name, monthlySalary, createdAt: Date.now() });
+      await cloudAutoPush();
+      openSalaryWorkersModal();
+      showToast('✅');
+    }
+
+    function openSalaryAdvanceModal(workerId) {
+      if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
+      const sw = ensureSalaryWorkersList().find(x => x.id === workerId);
+      if (!sw) return;
+      const sum = getSalaryWorkerSummary(workerId);
+      const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+      const cashHolders = getCashHoldersList();
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-rose-800">💸 ${appLang === 'en' ? 'Give Salary Advance' : appLang === 'hi' ? 'सैलरी उठाव दें' : 'સેલરી ઉપાડ આપો'}</h3>
+            <p class="text-xs font-bold text-slate-600">👷 ${escapeHtml(dispName(sw.name))} • ${appLang === 'en' ? 'Current Advance:' : appLang === 'hi' ? 'चालू उठाव:' : 'હાલનો ઉપાડ:'} <b>${fmtRs(sum.currentCycleAdvance)}</b></p>
+          </div>
+          <button type="button" onclick="openSalaryWorkersModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
+        <input id="salAdvAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="2000"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-rose-400 text-base font-extrabold mb-2.5" />
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Payment Mode' : appLang === 'hi' ? 'भुगतान माध्यम' : 'ચુકવણી માધ્યમ'}</label>
+        <select id="salAdvModeSel" class="w-full py-2.5 px-3 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+          <option value="cash" selected>💵 ${appLang === 'en' ? 'Cash' : appLang === 'hi' ? 'कैश' : 'કેશ'}</option>
+          <option value="bank">🏦 ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}</option>
+        </select>
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">💵 ${appLang === 'en' ? 'Cash Holder' : appLang === 'hi' ? 'कैश होल्डर' : 'કેશ ખાતું'}</label>
+            <select id="salAdvCashHolderSel" class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold">
+              ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">🏦 ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક ખાતું'}</label>
+            <select id="salAdvBankSel" class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold">
+              ${banks.map(b => `<option value="${b.id}">${escapeHtml(dispName(b.name))}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('dateField')}</label>
+            <input id="salAdvDateInp" type="date" value="${getTodayISO()}" class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('notePh')}</label>
+            <input id="salAdvNoteInp" type="text" placeholder="${appLang === 'en' ? 'Advance' : appLang === 'hi' ? 'उठाव' : 'ઉપાડ'}" class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+        </div>
+
+        <button type="button" onclick="submitSalaryAdvance('${sw.id}')" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow">
+          ${t('saveBtn')}
+        </button>
+      `);
+    }
+
+    async function submitSalaryAdvance(workerId) {
+      if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
+      const sw = ensureSalaryWorkersList().find(x => x.id === workerId);
+      if (!sw) return;
+      const amt = Math.max(0, Number(document.getElementById('salAdvAmtInp')?.value) || 0);
+      if (amt <= 0) return showToast('₹ > 0');
+      const mode = document.getElementById('salAdvModeSel')?.value || 'cash';
+      const holderId = document.getElementById('salAdvCashHolderSel')?.value || 'admin';
+      const bankId = document.getElementById('salAdvBankSel')?.value || '';
+      const date = document.getElementById('salAdvDateInp')?.value || getTodayISO();
+      const note = (document.getElementById('salAdvNoteInp')?.value || '').trim() || 'સેલરી ઉપાડ';
+
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+      const nowTs = Date.now();
+      db.accounts.entries.push({
+        id: 'acc_' + nowTs + '_sal',
+        kind: 'expense',
+        headId: 'exp_salary',
+        isSalaryExpense: true,
+        isSalarySettlement: false,
+        salaryWorkerId: sw.id,
+        partyName: 'સેલરી એક્સપેન્સ',
+        paymentMode: mode,
+        holderId: mode === 'cash' ? holderId : '',
+        bankId: mode === 'bank' ? bankId : '',
+        amount: amt,
+        date,
+        time: getNowTime24(),
+        note: `${dispName(sw.name)} • ${note}`,
+        createdAt: nowTs,
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+
+      await cloudAutoPush();
+      openSalaryWorkersModal();
+      renderCurrentView();
+      showToast(`✅ ${dispName(sw.name)} -${fmtRs(amt)}`);
+    }
+
+    function openSalarySettleModal(workerId) {
+      if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
+      const sw = ensureSalaryWorkersList().find(x => x.id === workerId);
+      if (!sw) return;
+      const sum = getSalaryWorkerSummary(workerId);
+      const monthlySal = Number(sw.monthlySalary) || 0;
+      const defaultBalPay = monthlySal > 0 ? Math.max(0, Math.round((monthlySal - sum.currentCycleAdvance) * 100) / 100) : 0;
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-emerald-900">✅ ${appLang === 'en' ? 'Manual Salary Settlement (Reset Cycle)' : appLang === 'hi' ? 'मैन्युअल सैलरी सेटलमेंट' : 'પગાર ચૂકતે & સેટલમેન્ટ (નવા મહિના માટે ખાલી)'}</h3>
+            <p class="text-xs font-bold text-slate-600">👷 ${escapeHtml(dispName(sw.name))} • ${appLang === 'en' ? 'Advances to Clear:' : appLang === 'hi' ? 'क्लियर करने योग्य उठाव:' : 'સેટલ થતો ઉપાડ:'} <b>${fmtRs(sum.currentCycleAdvance)}</b></p>
+          </div>
+          <button type="button" onclick="openSalaryWorkersModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5 mb-3 text-xs space-y-1">
+          <div class="flex justify-between font-bold text-slate-800"><span>${appLang === 'en' ? 'Monthly Salary:' : appLang === 'hi' ? 'मासिक पगार:' : 'માસિક પગાર:'}</span><b>${fmtRs(monthlySal)}</b></div>
+          <div class="flex justify-between font-bold text-rose-800"><span>${appLang === 'en' ? 'Current Cycle Advance:' : appLang === 'hi' ? 'चालू उठाव:' : 'હાલનો ઉપાડ:'}</span><b>${fmtRs(sum.currentCycleAdvance)}</b></div>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Balance Salary Paid Now (₹, 0 if only clearing cycle)' : appLang === 'hi' ? 'बाकी पगार अभी दिया (₹)' : 'બાકીનો પગાર અત્યારે ચૂકવેલ (₹)'}</label>
+        <input id="salSettleBalPayInp" type="number" step="0.01" inputmode="decimal" value="${defaultBalPay}"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-emerald-400 text-base font-extrabold mb-2.5" />
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Settlement Date' : appLang === 'hi' ? 'सेटलमेंट तारीख' : 'સેટલમેન્ટ તારીખ'}</label>
+            <input id="salSettleDateInp" type="date" value="${getTodayISO()}" class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('notePh')}</label>
+            <input id="salSettleNoteInp" type="text" placeholder="${appLang === 'en' ? 'Month settled' : appLang === 'hi' ? 'महीना सेटल' : 'મહિનો ચૂકતે'}" class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-bold" />
+          </div>
+        </div>
+
+        <button type="button" onclick="submitSalarySettle('${sw.id}')" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow">
+          ✅ ${appLang === 'en' ? 'Settle & Reset Cycle to ₹0' : appLang === 'hi' ? 'सेटल करें और ₹0 करें' : 'સેટલ કરો & નવા મહિના માટે ₹0 કરો'}
+        </button>
+      `);
+    }
+
+    async function submitSalarySettle(workerId) {
+      if (!canUserViewSalesAccountReport() || canUserReadOnlyAccounts()) return;
+      const sw = ensureSalaryWorkersList().find(x => x.id === workerId);
+      if (!sw) return;
+      const sum = getSalaryWorkerSummary(workerId);
+      const balPay = Math.max(0, Number(document.getElementById('salSettleBalPayInp')?.value) || 0);
+      const date = document.getElementById('salSettleDateInp')?.value || getTodayISO();
+      const note = (document.getElementById('salSettleNoteInp')?.value || '').trim() || 'પગાર ચૂકતે સેટલમેન્ટ';
+
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+      const nowTs = Date.now();
+
+      if (sum.currentCycleAdvance > 0) {
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_sal_set',
+          kind: 'expense',
+          headId: 'exp_salary',
+          isSalaryExpense: true,
+          isSalarySettlement: true,
+          salaryWorkerId: sw.id,
+          partyName: 'સેલરી એક્સપેન્સ',
+          paymentMode: 'journal',
+          amount: sum.currentCycleAdvance,
+          date,
+          time: getNowTime24(),
+          note: `${dispName(sw.name)} • ${note} (ઉપાડ સેટલ: ${fmtRs(sum.currentCycleAdvance)})`,
+          createdAt: nowTs,
+          createdBy: (session && session.name) || '👑 એડમિન'
+        });
+      }
+
+      if (balPay > 0) {
+        db.accounts.entries.push({
+          id: 'acc_' + (nowTs + 1) + '_sal_pay',
+          kind: 'expense',
+          headId: 'exp_salary',
+          isSalaryExpense: true,
+          isSalarySettlement: true,
+          salaryWorkerId: sw.id,
+          partyName: 'સેલરી એક્સપેન્સ',
+          paymentMode: 'cash',
+          holderId: 'admin',
+          amount: balPay,
+          date,
+          time: getNowTime24(),
+          note: `${dispName(sw.name)} • ${note} (બાકી પગાર ચૂકવેલ)`,
+          createdAt: nowTs + 1,
+          createdBy: (session && session.name) || '👑 એડમિન'
+        });
+      }
+
+      await cloudAutoPush();
+      openSalaryWorkersModal();
+      renderCurrentView();
+      showToast(`✅ ${dispName(sw.name)} Settled`);
+    }
+
+    function openSalaryWorkerHistoryModal(workerId) {
+      const sw = ensureSalaryWorkersList().find(x => x.id === workerId);
+      if (!sw) return;
+      const sum = getSalaryWorkerSummary(workerId);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">📜 ${escapeHtml(dispName(sw.name))}</h3>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Current Advance:' : appLang === 'hi' ? 'चालू उठाव:' : 'હાલનો ઉપાડ:'} <b>${fmtRs(sum.currentCycleAdvance)}</b></p>
+          </div>
+          <button type="button" onclick="openSalaryWorkersModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+        <div class="space-y-1.5 max-h-[55vh] overflow-y-auto text-xs">
+          ${sum.entries.length === 0 ? `<div class="text-center text-slate-400 py-4">—</div>` : sum.entries.map(e => `
+            <div class="rounded-xl border ${e._salType === 'settle' ? 'border-emerald-200 bg-emerald-50/70' : 'border-rose-200 bg-rose-50/70'} px-3 py-2 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-extrabold text-slate-900 truncate">${e._salType === 'settle' ? '✅ Settle' : '💸 Advance'} • ${escapeHtml(dispName(e.note || ''))}</div>
+                <div class="text-[10px] font-bold text-slate-500">📅 ${formatDisplayDate(e.date)}</div>
+              </div>
+              <div class="font-extrabold ${e._salType === 'settle' ? 'text-emerald-700' : 'text-rose-700'} shrink-0">${e._salType === 'settle' ? '-' : '+'}${fmtRs(e.amount)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `);
+    }
+
 
     function openAccountEntryModal(kind) {
       if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
