@@ -6546,7 +6546,19 @@ function openReadyStockRatesModal() {
 
       if (!Array.isArray(db.purchaseItems)) db.purchaseItems = [];
       purBillCart.forEach(r => {
-        const it = db.purchaseItems.find(x => x.id === r.itemId);
+        let it = db.purchaseItems.find(x => x.id === r.itemId || (r.itemName && x.name === r.itemName));
+        if (!it && r.itemName) {
+          it = {
+            id: r.itemId || ('pit_' + nowTs + '_' + Math.random().toString(36).slice(2, 5)),
+            name: r.itemName,
+            unit: r.unit || 'Unit',
+            stock: 0,
+            qty: 0,
+            rate: Number(r.rate) || 0,
+            lastRate: Number(r.rate) || 0
+          };
+          db.purchaseItems.push(it);
+        }
         if (it) {
           const prevStock = Number(it.stock ?? it.qty ?? 0) || 0;
           const addQty = Number(r.qty) || 0;
