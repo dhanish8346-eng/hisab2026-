@@ -1689,6 +1689,7 @@
         salaryWorkers: Array.isArray(remote.salaryWorkers) ? remote.salaryWorkers : (Array.isArray(db.salaryWorkers) ? db.salaryWorkers : []),
         salaryPocketEntries: Array.isArray(remote.salaryPocketEntries) ? remote.salaryPocketEntries : (Array.isArray(db.salaryPocketEntries) ? db.salaryPocketEntries : []),
         partnerDrawings: Array.isArray(remote.partnerDrawings) ? remote.partnerDrawings : (Array.isArray(db.partnerDrawings) ? db.partnerDrawings : []),
+        salaryAbsences: Array.isArray(remote.salaryAbsences) ? remote.salaryAbsences : (Array.isArray(db.salaryAbsences) ? db.salaryAbsences : []),
         expenseHeads: (Array.isArray(remote.expenseHeads) && remote.expenseHeads.length > 0) ? remote.expenseHeads : ((Array.isArray(db.expenseHeads) && db.expenseHeads.length > 0) ? db.expenseHeads : []),
         incomeHeads: (Array.isArray(remote.incomeHeads) && remote.incomeHeads.length > 0) ? remote.incomeHeads : ((Array.isArray(db.incomeHeads) && db.incomeHeads.length > 0) ? db.incomeHeads : []),
         manufacturing: (remote.manufacturing && typeof remote.manufacturing === 'object')
@@ -15034,8 +15035,22 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (!Array.isArray(db.salaryPocketEntries)) db.salaryPocketEntries = [];
     }
 
+    function ensureSalaryAbsencesStore() {
+      if (!Array.isArray(db.salaryAbsences)) db.salaryAbsences = [];
+    }
+
+    function getSalaryWorkerAbsences(workerId, monthFilter) {
+      ensureSalaryAbsencesStore();
+      return db.salaryAbsences.filter(a => {
+        if (a.workerId !== workerId) return false;
+        if (monthFilter && monthFilter !== 'ALL' && String(a.date || '').slice(0, 7) !== monthFilter) return false;
+        return true;
+      });
+    }
+
     function getSalaryWorkerPocketSummary(workerId, monthFilter) {
       ensureSalaryWorkersStore();
+      ensureSalaryAbsencesStore();
       let totalAdvance = 0;
       let totalSalaryCredited = 0;
       let totalSettled = 0;
@@ -15047,11 +15062,27 @@ window.addEventListener('DOMContentLoaded', async () => {
         else if (e.kind === 'salary') totalSalaryCredited += amt;
         else if (e.kind === 'settle') totalSettled += amt;
       });
+
+      const absList = getSalaryWorkerAbsences(workerId, monthFilter);
+      const absentDays = absList.reduce((acc, a) => acc + (Number(a.days) || 1), 0);
+      const perDayRate = totalSalaryCredited > 0 ? Math.round((totalSalaryCredited / 30) * 100) / 100 : 0;
+      const absentDeduction = Math.round((absentDays * perDayRate) * 100) / 100;
+      const netSalaryAfterAbsent = Math.max(0, Math.round((totalSalaryCredited - absentDeduction) * 100) / 100);
+
       totalAdvance = Math.round(totalAdvance * 100) / 100;
       totalSalaryCredited = Math.round(totalSalaryCredited * 100) / 100;
       totalSettled = Math.round(totalSettled * 100) / 100;
-      const balance = Math.round((totalAdvance - totalSalaryCredited - totalSettled) * 100) / 100;
-      return { totalAdvance, totalSalaryCredited, totalSettled, balance };
+      const remainingSalary = Math.round((netSalaryAfterAbsent - totalAdvance - totalSettled) * 100) / 100;
+      return {
+        totalAdvance,
+        totalSalaryCredited,
+        totalSettled,
+        absentDays,
+        perDayRate,
+        absentDeduction,
+        netSalaryAfterAbsent,
+        balance: remainingSalary
+      };
     }
 
     function toggleSalPayModeUi() {
@@ -15128,14 +15159,40 @@ window.addEventListener('DOMContentLoaded', async () => {
 
           <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-1">
             <div class="text-[10px] text-amber-300 font-bold mb-1">
-              ${activeMonth === 'ALL' ? '🌐 કુલ હિસાબ (બધા મહિના)' : '🗓️ મહિનો: ' + activeMonth}
+              ${activeMonth === 'ALL' ? '🌐 કુલ હિસાબ (બધા મહિના)' : '🗓️ મહિનો: ' + activeMonth} • રોજનો દર (÷30): <b>${fmtRs(activeSum.perDayRate)}</b>
             </div>
-            <div class="flex justify-between"><span>ઉપાડ (Advance):</span><b>${fmtRs(activeSum.totalAdvance)}</b></div>
             <div class="flex justify-between"><span>પગાર (Salary):</span><b>${fmtRs(activeSum.totalSalaryCredited)}</b></div>
-            <div class="flex justify-between"><span>સેટલ (Settled):</span><b>${fmtRs(activeSum.totalSettled)}</b></div>
+            <div class="flex justify-between text-rose-300"><span>રજા / એબ્સેન્ટ (${fmtNum(activeSum.absentDays)} દિવસ × ${fmtRs(activeSum.perDayRate)}):</span><b>-${fmtRs(activeSum.absentDeduction)}</b></div>
+            <div class="flex justify-between"><span>ઉપાડ (Advance):</span><b>-${fmtRs(activeSum.totalAdvance)}</b></div>
+            <div class="flex justify-between"><span>સેટલ (Settled):</span><b>-${fmtRs(activeSum.totalSettled)}</b></div>
             <div class="flex justify-between pt-1 border-t border-white/15 text-emerald-300 font-extrabold">
-              <span>પોકેટ બેલેન્સ:</span><span>${fmtRs(activeSum.balance)}</span>
+              <span>બાકી પગાર:</span><span>${fmtRs(activeSum.balance)}</span>
             </div>
+          </div>
+
+          <div class="bg-amber-50/90 border border-amber-300 rounded-2xl p-2.5 mb-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-extrabold text-amber-950">🚫 રજા / એબ્સેન્ટ નોંધો (૩૦ દિવસ મુજબ કપાત)</span>
+              <span class="text-[10px] font-bold text-amber-800">${fmtNum(activeSum.absentDays)} દિવસ (-${fmtRs(activeSum.absentDeduction)})</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <input id="salAbsDateInp" type="date" value="${getTodayISO()}"
+                class="col-span-2 py-1.5 px-2 rounded-xl border border-amber-300 bg-white text-xs font-bold" />
+              <button type="button" onclick="addSalaryAbsentDay('${activeId}', '${activeMonth}')"
+                class="py-1.5 px-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold">
+                + એબ્સેન્ટ
+              </button>
+            </div>
+            ${(() => {
+              const absList = getSalaryWorkerAbsences(activeId, activeMonth).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+              if (absList.length === 0) return '';
+              return `<div class="flex flex-wrap gap-1 pt-1">` + absList.map(a => `
+                <span class="inline-flex items-center gap-1 text-[10px] font-extrabold bg-white border border-amber-300 text-rose-800 px-2 py-0.5 rounded-lg">
+                  📅 ${formatDisplayDate(a.date)} (-${fmtRs(activeSum.perDayRate)})
+                  <button type="button" onclick="removeSalaryAbsentDay('${a.id}', '${activeId}', '${activeMonth}')" class="text-slate-500 hover:text-rose-700 font-bold">✕</button>
+                </span>
+              `).join('') + `</div>`;
+            })()}
           </div>
 
           <div class="bg-teal-50/70 border border-teal-200 rounded-2xl p-2.5 mb-3 space-y-2">
@@ -15236,7 +15293,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         date, note, createdAt: nowTs
       });
 
-      if ((kind === 'advance' || kind === 'salary') && (payMode === 'cash' || payMode === 'bank')) {
+      if (kind === 'advance' && (payMode === 'cash' || payMode === 'bank')) {
         if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
         db.accounts.entries.push({
           id: 'acc_' + nowTs + '_sal',
@@ -15248,7 +15305,7 @@ window.addEventListener('DOMContentLoaded', async () => {
           amount: amount,
           date: date,
           time: getNowTime24(),
-          note: (kind === 'advance' ? 'સેલરી ઉપાડ: ' : 'પગાર ચૂકવણી: ') + wName + (note ? ' • ' + note : ''),
+          note: 'સેલરી ઉપાડ: ' + wName + (note ? ' • ' + note : ''),
           refSalaryPocketId: entryId,
           createdAt: nowTs + 1,
           createdBy: (session && session.name) || '👑 એડમિન'
@@ -15260,6 +15317,32 @@ window.addEventListener('DOMContentLoaded', async () => {
       renderCurrentView();
       showToast('✅ સેવ થઈ ગયું');
     }
+    async function addSalaryAbsentDay(workerId, monthFilter) {
+      ensureSalaryAbsencesStore();
+      const date = document.getElementById('salAbsDateInp')?.value || getTodayISO();
+      if (!workerId || !date) return;
+      const exists = db.salaryAbsences.some(a => a.workerId === workerId && a.date === date);
+      if (exists) return showToast('આ તારીખની રજા પહેલેથી નોંધાયેલી છે!');
+      db.salaryAbsences.push({
+        id: 'salabs_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        workerId,
+        date,
+        days: 1,
+        createdAt: Date.now()
+      });
+      await cloudAutoPush();
+      openSalaryWorkerPocketModal(workerId, monthFilter || date.slice(0, 7));
+      showToast('🚫 રજા નોંધાઈ ગઈ');
+    }
+
+    async function removeSalaryAbsentDay(absId, workerId, monthFilter) {
+      ensureSalaryAbsencesStore();
+      db.salaryAbsences = db.salaryAbsences.filter(a => a.id !== absId);
+      await cloudAutoPush();
+      openSalaryWorkerPocketModal(workerId, monthFilter);
+      showToast('🗑️ રજા દૂર થઈ');
+    }
+
 
     // =========================================================================
     // ૨. પાર્ટનર ઉપાડ ખાતું (Partner Drawings — કેશ હોલ્ડર / બેંક એકાઉન્ટ પસંદગી)
