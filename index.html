@@ -5315,6 +5315,29 @@ ${adminBoraPocketBoxHtml}
           </div>
         </div>
 
+        ${(() => {
+          const partners = Array.isArray(db.partners) ? db.partners : [];
+          const drawings = Array.isArray(db.partnerDrawings) ? db.partnerDrawings : [];
+          const totDraw = Math.round(drawings.reduce((acc, d) => acc + (Number(d.amount) || 0), 0) * 100) / 100;
+          const byPrt = partners.map(pt => {
+            const sum = drawings.filter(d => d.partnerId === pt.id).reduce((acc, d) => acc + (Number(d.amount) || 0), 0);
+            return { id: pt.id, name: pt.name, amt: Math.round(sum * 100) / 100 };
+          });
+          return `
+            <div onclick="closeModal(); openPartnerDrawingsModal();" class="bg-rose-50/90 hover:bg-rose-100/70 border-2 border-rose-300 rounded-2xl p-3 mb-3 text-xs cursor-pointer transition space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-extrabold text-rose-950">🤝 પાર્ટનર ઉપાડ (કંપની લોસ નથી — અલગ ખાતું)</span>
+                <span class="font-extrabold text-rose-700">${fmtRs(totDraw)} →</span>
+              </div>
+              ${byPrt.length > 0 ? `
+                <div class="flex flex-wrap gap-1.5">
+                  ${byPrt.map(p => `<span class="bg-white border border-rose-200 rounded-lg px-2 py-0.5 font-bold text-slate-800">${escapeHtml(dispName(p.name))}: <b class="text-rose-700">${fmtRs(p.amt)}</b></span>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        })()}
+
         <div class="space-y-2.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
           <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-2.5 space-y-1.5">
             <div class="flex items-center justify-between gap-2 font-extrabold text-emerald-950">
@@ -5595,6 +5618,15 @@ function openReadyStockRatesModal() {
               <span>${appLang === 'en' ? 'Received in Period:' : appLang === 'hi' ? 'अवधि में जमा:' : 'સમયગાળામાં જમા:'} <b class="text-emerald-300">${fmtRs(tr.partyReceivedAmt)}</b></span>
               <span>${appLang === 'en' ? 'Journal Vouchers:' : appLang === 'hi' ? 'जर्नल वाउचर:' : 'જનરલ વાઉચર:'} <b class="text-purple-300">${tr.journalCount}</b></span>
             </div>
+            ${(() => {
+              const drawings = Array.isArray(db.partnerDrawings) ? db.partnerDrawings : [];
+              const totDraw = Math.round(drawings.reduce((acc, d) => acc + (Number(d.amount) || 0), 0) * 100) / 100;
+              if (totDraw <= 0) return '';
+              return `<div class="flex items-center justify-between text-[11px] text-rose-200 font-bold pt-1 border-t border-white/10">
+                <span>🤝 ${appLang === 'en' ? 'Partner Drawings (Separate):' : appLang === 'hi' ? 'पार्टनर उठाव (अलग):' : 'પાર્ટનર ઉપાડ (કંપની લોસ નથી):'}</span>
+                <span class="text-rose-300 font-extrabold">${fmtRs(totDraw)}</span>
+              </div>`;
+            })()}
 
           </div>
 
@@ -6379,6 +6411,159 @@ function openReadyStockRatesModal() {
         }
       };
       reader.readAsText(file);
+    }
+
+
+    let purBillCart = [];
+
+    function openMultiItemPurchaseModal(prePartyId) {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const parties = Array.isArray(db.purchaseParties) ? db.purchaseParties : [];
+      const items = getPurchaseItemsList();
+      const selPartyId = prePartyId || (parties[0] && parties[0].id) || '';
+      const selItemId = (items[0] && items[0].id) || '';
+      const cashHolders = typeof getCashHoldersList === 'function' ? getCashHoldersList() : [{ id: 'admin', name: 'એડમિન' }];
+      const banks = (Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0)
+        ? db.bankAccounts
+        : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+
+      const cartTotal = Math.round(purBillCart.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">🧾 એક જ બિલ — મલ્ટી-આઈટમ પર્ચેઝ</h3>
+            <p class="text-[10px] font-bold text-slate-500">એક જ બિલમાં ૨, ૩, ૫ કે ૧૦ આઈટમ ઉમેરીને એક જ કુલ બિલ સેવ કરો</p>
+          </div>
+          <button type="button" onclick="purBillCart=[]; closeModal();" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <label class="block text-xs font-bold text-slate-700 mb-1">પર્ચેઝ પાર્ટી *</label>
+        <select id="mpPartySel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-3">
+          ${parties.map(p => `<option value="${p.id}" ${p.id === selPartyId ? 'selected' : ''}>${escapeHtml(dispName(p.name))}</option>`).join('')}
+        </select>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-2.5 mb-3 space-y-2">
+          <div class="text-[11px] font-extrabold text-slate-800">+ બિલમાં આઈટમ ઉમેરો</div>
+          <select id="mpItemSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+            ${items.map(it => `<option value="${it.id}">${escapeHtml(dispName(it.name))} (${escapeHtml(it.unit || '')})</option>`).join('')}
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="mpQtyInp" type="number" step="0.001" inputmode="decimal" placeholder="Qty"
+              class="py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+            <input id="mpRateInp" type="number" step="0.01" inputmode="decimal" placeholder="Rate (₹)"
+              class="py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+          </div>
+          <button type="button" onclick="addRowToMultiPurchaseBill()"
+            class="w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">+ આઈટમ બિલમાં ઉમેરો</button>
+        </div>
+
+        <div class="space-y-1.5 mb-3 max-h-40 overflow-y-auto text-xs">
+          ${purBillCart.length === 0 ? `<div class="text-center text-slate-400 py-2">હજુ કોઈ આઈટમ ઉમેરી નથી.</div>` : purBillCart.map((r, idx) => `
+            <div class="flex items-center justify-between bg-indigo-50/60 border border-indigo-200 rounded-xl px-2.5 py-1.5">
+              <div class="min-w-0">
+                <div class="font-extrabold text-slate-900 truncate">${idx + 1}. ${escapeHtml(dispName(r.itemName))}</div>
+                <div class="text-[10px] text-slate-600">${fmtNum(r.qty)} × ${fmtRs(r.rate)}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="font-extrabold text-indigo-900">${fmtRs(r.amount)}</span>
+                <button type="button" onclick="removeMultiPurchaseRow(${idx})" class="text-[10px] bg-red-50 text-red-700 border border-red-200 px-1.5 py-0.5 rounded-lg font-bold">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 flex items-center justify-between text-xs">
+          <span class="font-bold text-amber-300">કુલ બિલ રકમ (${purBillCart.length} આઈટમ):</span>
+          <span class="text-base font-extrabold text-emerald-300">${fmtRs(cartTotal)}</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <select id="mpPayModeSel" class="py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold">
+            <option value="credit">ઉધાર / બાકી (Payable)</option>
+            <option value="cash">કેશ (Cash Out)</option>
+            <option value="bank">બેંક (Bank Out)</option>
+          </select>
+          <input id="mpDateInp" type="date" value="${getTodayISO()}" class="py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+        </div>
+
+        <input id="mpBillNoInp" type="text" placeholder="બિલ નંબર / નોંધ (વૈકલ્પિક)"
+          class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+
+        <button type="button" onclick="submitMultiItemPurchaseBill()"
+          class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg">
+          ✅ એક જ બિલ સેવ કરો (${fmtRs(cartTotal)})
+        </button>
+      `);
+    }
+
+    function addRowToMultiPurchaseBill() {
+      const itemId = document.getElementById('mpItemSel')?.value || '';
+      const qty = Number(document.getElementById('mpQtyInp')?.value) || 0;
+      const rate = Number(document.getElementById('mpRateInp')?.value) || 0;
+      const it = getPurchaseItemsList().find(x => x.id === itemId);
+      if (!it || qty <= 0 || rate <= 0) return showToast('Qty અને Rate લખો!');
+      const amount = Math.round(qty * rate * 100) / 100;
+      purBillCart.push({
+        itemId: it.id,
+        itemName: it.name,
+        unit: it.unit || '',
+        qty,
+        rate,
+        amount
+      });
+      const partyId = document.getElementById('mpPartySel')?.value || '';
+      openMultiItemPurchaseModal(partyId);
+    }
+
+    function removeMultiPurchaseRow(idx) {
+      purBillCart.splice(idx, 1);
+      const partyId = document.getElementById('mpPartySel')?.value || '';
+      openMultiItemPurchaseModal(partyId);
+    }
+
+    async function submitMultiItemPurchaseBill() {
+      if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
+      const partyId = document.getElementById('mpPartySel')?.value || '';
+      const pp = (db.purchaseParties || []).find(x => x.id === partyId);
+      if (!pp) return showToast('પાર્ટી પસંદ કરો');
+      if (!Array.isArray(purBillCart) || purBillCart.length === 0) return showToast('ઓછામાં ઓછી ૧ આઈટમ ઉમેરો');
+
+      const totalAmt = Math.round(purBillCart.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
+      const payMode = document.getElementById('mpPayModeSel')?.value || 'credit';
+      const date = document.getElementById('mpDateInp')?.value || getTodayISO();
+      const billNote = (document.getElementById('mpBillNoInp')?.value || '').trim();
+      const nowTs = Date.now();
+      const billId = 'bill_' + nowTs;
+
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+      const itemsSummary = purBillCart.map(r => `${dispName(r.itemName)} (${fmtNum(r.qty)}×${fmtRs(r.rate)})`).join(', ');
+
+      db.accounts.entries.push({
+        id: 'acc_' + nowTs + '_mp',
+        kind: 'purchase',
+        billId: billId,
+        isMultiItemBill: true,
+        billItems: purBillCart.slice(),
+        partyId: pp.id,
+        purchasePartyId: pp.id,
+        partyName: pp.name,
+        itemName: purBillCart.length === 1 ? purBillCart[0].itemName : `${purBillCart.length} આઈટમ બિલ`,
+        qty: purBillCart.reduce((s, r) => s + (Number(r.qty) || 0), 0),
+        amount: totalAmt,
+        paymentMode: payMode,
+        date,
+        time: getNowTime24(),
+        note: (billNote ? billNote + ' • ' : '') + itemsSummary,
+        createdAt: nowTs,
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+
+      purBillCart = [];
+      closeModal();
+      await cloudAutoPush();
+      renderCurrentView();
+      showToast(`✅ બિલ સેવ (${fmtRs(totalAmt)})`);
     }
 
     function openModal(html) {
