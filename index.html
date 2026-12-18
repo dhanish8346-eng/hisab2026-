@@ -3156,9 +3156,14 @@ function resolvePayerForCurrentSession(selectId) {
           `).join('')}
         </div>
 
-        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
-          ${t('closeBtn')}
-        </button>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button type="button" onclick="openSpecialOnePageStockReport()" class="py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">
+            📄 સ્પેશિયલ સ્ટોક રિપોર્ટ (CSV)
+          </button>
+          <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+            ${t('closeBtn')}
+          </button>
+        </div>
       `);
     }
 
@@ -6539,6 +6544,21 @@ function openReadyStockRatesModal() {
       if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
       const itemsSummary = purBillCart.map(r => `${dispName(r.itemName)} (${fmtNum(r.qty)}×${fmtRs(r.rate)})`).join(', ');
 
+      if (!Array.isArray(db.purchaseItems)) db.purchaseItems = [];
+      purBillCart.forEach(r => {
+        const it = db.purchaseItems.find(x => x.id === r.itemId);
+        if (it) {
+          const prevStock = Number(it.stock ?? it.qty ?? 0) || 0;
+          const addQty = Number(r.qty) || 0;
+          it.stock = Math.round((prevStock + addQty) * 1000) / 1000;
+          it.qty = it.stock;
+          if (Number(r.rate) > 0) {
+            it.rate = Number(r.rate);
+            it.lastRate = Number(r.rate);
+          }
+        }
+      });
+
       db.accounts.entries.push({
         id: 'acc_' + nowTs + '_mp',
         kind: 'purchase',
@@ -6564,6 +6584,27 @@ function openReadyStockRatesModal() {
       await cloudAutoPush();
       renderCurrentView();
       showToast(`✅ બિલ સેવ (${fmtRs(totalAmt)})`);
+    }
+
+
+    function openSpecialOnePageStockReport() {
+      const bs = getCompleteBalanceSheetData();
+      const rows = [
+        ['પ્રકાર / આઈટમ', 'જથ્થો / બાંધા', 'રેટ (₹)', 'વેલ્યુ (₹)'],
+        ...bs.readyProdRows.map(r => [r.product.short + ' (રેડી)', fmtNum(r.bandha) + ' બાંધા', r.rate, r.value]),
+        ...bs.ladiesProdRows.map(r => [r.product.short + ' (લેડીઝ 2x)', fmtNum(r.doubleBandha) + ' બાંધા', r.rate, r.value]),
+        ...(bs.rawList || []).map(rm => [rm.name + ' (રો)', fmtNum(rm.availUnitQty) + ' ' + (rm.unit || ''), rm.rate, rm.stockValue]),
+        ['કુલ સ્ટોક વેલ્યુ', '', '', bs.totalStockValue]
+      ];
+      const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `special_stock_report_${getTodayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('✅ સ્પેશિયલ સ્ટોક રિપોર્ટ ડાઉનલોડ થયો');
     }
 
     function openModal(html) {
