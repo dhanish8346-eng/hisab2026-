@@ -9801,19 +9801,36 @@ function getRawMaterialStockSummary() {
       });
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const addPurchaseQtyToMap = (itemId, itemName, qRaw, rRaw, amtRaw) => {
+        const q = Number(qRaw) || 0;
+        if (q <= 0) return;
+        let rec = (itemId && map[itemId]) ? map[itemId] : null;
+        if (!rec && itemName) {
+          const cleanName = String(itemName).trim().toLowerCase();
+          rec = Object.values(map).find(m => String(m.name || '').trim().toLowerCase() === cleanName) || null;
+        }
+        if (!rec) return;
+        const r = Number(rRaw) || 0;
+        const amt = Number(amtRaw) || 0;
+        rec.purchasedUnitQty = Math.round((rec.purchasedUnitQty + q) * 1000) / 1000;
+        const entryCost = r > 0 ? Math.round(q * r * 100) / 100 : amt;
+        if (entryCost > 0) {
+          rec.purchasedCostSum = Math.round((rec.purchasedCostSum + entryCost) * 100) / 100;
+        }
+        if (r > 0) {
+          rec.rate = r;
+          rec.defaultRate = r;
+        }
+      };
+
       accEntries.forEach(e => {
         if (e.kind === 'purchase') {
-          const pid = e.purchaseItemId;
-          if (!pid || !map[pid]) return;
-          const q = Number(e.purchaseQty) || 0;
-          const r = Number(e.purchaseRate) || 0;
-          const amt = Number(e.amount) || 0;
-          if (q > 0) {
-            map[pid].purchasedUnitQty = Math.round((map[pid].purchasedUnitQty + q) * 1000) / 1000;
-            const entryCost = r > 0 ? Math.round(q * r * 100) / 100 : amt;
-            if (entryCost > 0) {
-              map[pid].purchasedCostSum = Math.round((map[pid].purchasedCostSum + entryCost) * 100) / 100;
-            }
+          if (Array.isArray(e.billItems) && e.billItems.length > 0) {
+            e.billItems.forEach(bi => {
+              addPurchaseQtyToMap(bi.itemId, bi.itemName, bi.qty, bi.rate, bi.amount);
+            });
+          } else {
+            addPurchaseQtyToMap(e.purchaseItemId, e.itemName, e.purchaseQty ?? e.qty, e.purchaseRate ?? e.rate, e.amount);
           }
         } else if (e.kind === 'admin_adj' && e.adjTarget === 'raw') {
           const pid = e.purchaseItemId;
