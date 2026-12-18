@@ -15243,14 +15243,18 @@ window.addEventListener('DOMContentLoaded', async () => {
 
           <div class="space-y-1.5 max-h-40 overflow-y-auto text-xs">
             ${entries.length === 0 ? `<div class="text-center text-slate-400 py-3">આ સમયગાળામાં કોઈ એન્ટ્રી નથી.</div>` : entries.map(e => `
-              <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+              <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
                 <div class="min-w-0">
                   <span class="font-extrabold">${e.kind === 'advance' ? '📤 ઉપાડ' : e.kind === 'salary' ? '💰 પગાર' : '⚖️ સેટલ'}</span>
                   <span class="text-[10px] text-slate-500 ml-1">📅 ${formatDisplayDate(e.date)}</span>
                   ${e.payMode && e.payMode !== 'none' ? `<span class="text-[10px] font-bold text-indigo-700 ml-1">(${e.payMode === 'bank' ? escapeHtml(e.bankName || 'બેંક') : escapeHtml(e.holderName || 'કેશ')})</span>` : ''}
                   ${e.note ? `<div class="text-[10px] text-slate-600 truncate">${escapeHtml(dispName(e.note))}</div>` : ''}
                 </div>
-                <span class="font-extrabold text-slate-900 shrink-0">${fmtRs(e.amount)}</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="font-extrabold text-slate-900">${fmtRs(e.amount)}</span>
+                  <button type="button" onclick="deleteSalaryPocketEntry('${e.id}', '${activeId}', '${activeMonth}')"
+                    class="text-[10px] bg-red-50 text-red-700 border border-red-200 px-1.5 py-0.5 rounded-lg font-extrabold">🗑️</button>
+                </div>
               </div>
             `).join('')}
           </div>
@@ -15346,6 +15350,19 @@ window.addEventListener('DOMContentLoaded', async () => {
       openSalaryWorkerPocketModal(workerId, monthFilter);
       showToast('🗑️ રજા દૂર થઈ');
     }
+    async function deleteSalaryPocketEntry(entryId, workerId, monthFilter) {
+      ensureSalaryWorkersStore();
+      if (!entryId) return;
+      db.salaryPocketEntries = db.salaryPocketEntries.filter(e => e.id !== entryId);
+      if (db.accounts && Array.isArray(db.accounts.entries)) {
+        db.accounts.entries = db.accounts.entries.filter(a => a.refSalaryPocketId !== entryId);
+      }
+      await cloudAutoPush();
+      openSalaryWorkerPocketModal(workerId, monthFilter);
+      renderCurrentView();
+      showToast('🗑️ એન્ટ્રી ડીલીટ થઈ');
+    }
+
 
 
     // =========================================================================
