@@ -14257,9 +14257,32 @@ function splitBandhaPackets(rawPackets) {
               + ${appLang === 'en' ? 'Add / Edit Name' : appLang === 'hi' ? 'नया नाम जोड़ें' : 'નવું નામ ઉમેરો'}
             </button>
           </div>
-          <select id="accHeadSel" class="w-full py-2.5 px-3 rounded-xl border-2 ${kind === 'expense' ? 'border-rose-300 bg-rose-50/40' : 'border-teal-300 bg-teal-50/40'} text-xs font-extrabold mb-2.5">
+          <select id="accHeadSel" onchange="toggleExpenseSalaryWorkerUi()" class="w-full py-2.5 px-3 rounded-xl border-2 ${kind === 'expense' ? 'border-rose-300 bg-rose-50/40' : 'border-teal-300 bg-teal-50/40'} text-xs font-extrabold mb-2.5">
             ${(kind === 'expense' ? expHeads : incHeads).map(h => `<option value="${h.id}">${escapeHtml(dispName(h.name))}</option>`).join('')}
           </select>
+
+          ${kind === 'expense' ? (() => {
+            const sWorkers = ensureSalaryWorkersList();
+            return `
+              <div id="accExpSalaryWorkerWrap" class="hidden bg-indigo-50/80 border-2 border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-[11px] font-extrabold text-indigo-950">
+                    👷 ${appLang === 'en' ? 'Select Salary Worker (For Advance Ledger)' : appLang === 'hi' ? 'सैलरी कारीगर चुनें (उठाव हिसाब के लिए)' : 'સેલરી કારીગર પસંદ કરો (ઉપાડ હિસાબ માટે)'}
+                  </label>
+                  <button type="button" onclick="openAddSalaryWorkerModal()" class="text-[10px] font-extrabold bg-indigo-600 text-white px-2 py-0.5 rounded-lg">
+                    + ${appLang === 'en' ? 'Worker' : appLang === 'hi' ? 'कारीगर' : 'કારીગર'}
+                  </button>
+                </div>
+                <select id="accExpSalaryWorkerSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+                  <option value="">${appLang === 'en' ? '— General Salary Expense —' : appLang === 'hi' ? '— सामान्य सैलरी खर्च —' : '— સામાન્ય સેલરી એક્સપેન્સ —'}</option>
+                  ${sWorkers.map(sw => {
+                    const sm = getSalaryWorkerSummary(sw.id);
+                    return `<option value="${sw.id}">👷 ${escapeHtml(dispName(sw.name))} (${appLang === 'en' ? 'Adv:' : appLang === 'hi' ? 'उठाव:' : 'ઉપાડ:'} ${fmtRs(sm.currentCycleAdvance)})</option>`;
+                  }).join('')}
+                </select>
+              </div>
+            `;
+          })() : '' }
 
           <label class="block text-xs font-bold text-slate-700 mb-1">
             ${kind === 'expense'
@@ -14541,9 +14564,18 @@ function splitBandhaPackets(rawPackets) {
           ${t('saveBtn')}
         </button>
       `);
+      toggleExpenseSalaryWorkerUi();
     }
 
-        async function submitAccountEntry(kind) {
+        async function toggleExpenseSalaryWorkerUi() {
+      const headSel = document.getElementById('accHeadSel');
+      const wrap = document.getElementById('accExpSalaryWorkerWrap');
+      if (!headSel || !wrap) return;
+      const isSal = String(headSel.value || '').toLowerCase() === 'exp_salary';
+      wrap.classList.toggle('hidden', !isSal);
+    }
+
+    function submitAccountEntry(kind) {
       if (!canUserAccessAccounts()) return;
       if (kind === 'purchase_payment') {
         const purPartyId = document.getElementById('purPayPartySel')?.value || '';
@@ -14742,10 +14774,22 @@ function splitBandhaPackets(rawPackets) {
         computedParty = `${computedDr} → ${computedCr}`;
       }
 
+      const selectedSalWorkerId = (kind === 'expense' && String(selectedHeadId || '').toLowerCase() === 'exp_salary')
+        ? (document.getElementById('accExpSalaryWorkerSel')?.value || '')
+        : '';
+      const matchedSalWorker = selectedSalWorkerId
+        ? ensureSalaryWorkersList().find(x => x.id === selectedSalWorkerId)
+        : null;
+      const finalNoteWithWorker = (matchedSalWorker && note && !note.includes(dispName(matchedSalWorker.name)))
+        ? `${dispName(matchedSalWorker.name)} • ${note}`
+        : (matchedSalWorker && !note ? `${dispName(matchedSalWorker.name)} • સેલરી ઉપાડ` : note);
+
       const mainAccEntryId = 'acc_' + nowTs + '_' + Math.random().toString(36).slice(2, 6);
       db.accounts.entries.push({
         id: mainAccEntryId,
         kind,
+        isSalaryExpense: kind === 'expense' && String(selectedHeadId || '').toLowerCase() === 'exp_salary',
+        salaryWorkerId: matchedSalWorker ? matchedSalWorker.id : '',
         headId: selectedHeadId,
         journalTransferType,
         fromHolderId: jFromHolder,
@@ -14783,7 +14827,7 @@ function splitBandhaPackets(rawPackets) {
         amount,
         date,
         time,
-        note,
+        note: finalNoteWithWorker,
         createdAt: nowTs,
         createdBy: byName
       });
