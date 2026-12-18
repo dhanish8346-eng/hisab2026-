@@ -6567,7 +6567,31 @@ function openReadyStockRatesModal() {
     }
 
     function openModal(html) {
-      document.getElementById('modalBox').innerHTML = html;
+      let finalHtml = html;
+      const isPurchaseModal = (typeof html === 'string') && (
+        html.includes('Raw Material / Item List') ||
+        html.includes('Purchase Party *') ||
+        html.includes('પર્ચેઝ પાર્ટી') ||
+        html.includes('perचेज़') ||
+        html.includes('purPartySel') ||
+        (html.includes('પર્ચેઝ એન્ટ્રી') && html.includes('Qty'))
+      );
+      if (isPurchaseModal && !html.includes('openMultiItemPurchaseModal')) {
+        const banner = `
+          <div class="mb-3 bg-gradient-to-r from-indigo-900 to-blue-900 text-white rounded-2xl p-2.5 flex items-center justify-between gap-2 border border-amber-300/60 shadow">
+            <div class="text-[11px] font-bold leading-tight">
+              🧾 <b>એક જ બિલમાં ૨-૧૦ આઈટમ?</b>
+              <div class="text-[10px] text-amber-200">અલગ એન્ટ્રી વગર એક જ બિલ બનાવો</div>
+            </div>
+            <button type="button" onclick="openMultiItemPurchaseModal()"
+              class="shrink-0 bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold px-3 py-1.5 rounded-xl shadow">
+              + મલ્ટી આઈટમ
+            </button>
+          </div>
+        `;
+        finalHtml = banner + html;
+      }
+      document.getElementById('modalBox').innerHTML = finalHtml;
       document.getElementById('modalBackdrop').classList.remove('hidden');
     }
 
