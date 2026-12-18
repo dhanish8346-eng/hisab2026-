@@ -1686,6 +1686,9 @@
         bankAccounts: (Array.isArray(remote.bankAccounts) && remote.bankAccounts.length > 0) ? remote.bankAccounts : ((Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0) ? db.bankAccounts : []),
         deletedEntryIds: Array.from(new Set([...(Array.isArray(db.deletedEntryIds) ? db.deletedEntryIds : []), ...(Array.isArray(remote.deletedEntryIds) ? remote.deletedEntryIds : [])])).slice(-2000),
         deletedTxIds: Array.from(new Set([...(Array.isArray(db.deletedTxIds) ? db.deletedTxIds : []), ...(Array.isArray(remote.deletedTxIds) ? remote.deletedTxIds : [])])).slice(-2000),
+        salaryWorkers: Array.isArray(remote.salaryWorkers) ? remote.salaryWorkers : (Array.isArray(db.salaryWorkers) ? db.salaryWorkers : []),
+        salaryPocketEntries: Array.isArray(remote.salaryPocketEntries) ? remote.salaryPocketEntries : (Array.isArray(db.salaryPocketEntries) ? db.salaryPocketEntries : []),
+        partnerDrawings: Array.isArray(remote.partnerDrawings) ? remote.partnerDrawings : (Array.isArray(db.partnerDrawings) ? db.partnerDrawings : []),
         expenseHeads: (Array.isArray(remote.expenseHeads) && remote.expenseHeads.length > 0) ? remote.expenseHeads : ((Array.isArray(db.expenseHeads) && db.expenseHeads.length > 0) ? db.expenseHeads : []),
         incomeHeads: (Array.isArray(remote.incomeHeads) && remote.incomeHeads.length > 0) ? remote.incomeHeads : ((Array.isArray(db.incomeHeads) && db.incomeHeads.length > 0) ? db.incomeHeads : []),
         manufacturing: (remote.manufacturing && typeof remote.manufacturing === 'object')
@@ -5963,6 +5966,14 @@ function openReadyStockRatesModal() {
               <button type="button" onclick="openGiveStaffPocketModal()"
                 class="text-[11px] font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl shadow-sm">
                 ${t('addToPocketBtn')}
+              </button>
+              <button type="button" onclick="openSalaryWorkerPocketModal()"
+                class="text-[11px] font-extrabold bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 rounded-xl shadow-sm">
+                👷 ${appLang === 'en' ? 'Salary Pocket' : appLang === 'hi' ? 'सैलरी पॉकेट' : 'સેલરી પોકેટ'}
+              </button>
+              <button type="button" onclick="openPartnerDrawingsModal()"
+                class="text-[11px] font-extrabold bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 rounded-xl shadow-sm">
+                🤝 ${appLang === 'en' ? 'Partner Drawings' : appLang === 'hi' ? 'पार्टनर उठाव' : 'પાર્ટનર ઉપાડ'}
               </button>
             </div>
           </div>
@@ -15015,6 +15026,357 @@ window.addEventListener('DOMContentLoaded', async () => {
         if (box && box.offsetHeight < 120 && box.offsetWidth < 300) box.remove();
       });
     }, 500);
+  
+    // =========================================================================
+    // ૧. સેલરી કારીગર પોકેટ (તારીખ-વાઈઝ અને મહિના-વાઈઝ હિસાબ + કેશ/બેંક કપાત)
+    // =========================================================================
+    function ensureSalaryWorkersStore() {
+      if (!Array.isArray(db.salaryWorkers)) db.salaryWorkers = [];
+      if (!Array.isArray(db.salaryPocketEntries)) db.salaryPocketEntries = [];
+    }
+
+    function getSalaryWorkerPocketSummary(workerId, monthFilter) {
+      ensureSalaryWorkersStore();
+      let totalAdvance = 0;
+      let totalSalaryCredited = 0;
+      let totalSettled = 0;
+      db.salaryPocketEntries.forEach(e => {
+        if (e.workerId !== workerId) return;
+        if (monthFilter && monthFilter !== 'ALL' && String(e.date || '').slice(0, 7) !== monthFilter) return;
+        const amt = Number(e.amount) || 0;
+        if (e.kind === 'advance') totalAdvance += amt;
+        else if (e.kind === 'salary') totalSalaryCredited += amt;
+        else if (e.kind === 'settle') totalSettled += amt;
+      });
+      totalAdvance = Math.round(totalAdvance * 100) / 100;
+      totalSalaryCredited = Math.round(totalSalaryCredited * 100) / 100;
+      totalSettled = Math.round(totalSettled * 100) / 100;
+      const balance = Math.round((totalAdvance - totalSalaryCredited - totalSettled) * 100) / 100;
+      return { totalAdvance, totalSalaryCredited, totalSettled, balance };
+    }
+
+    function openSalaryWorkerPocketModal(preWorkerId, monthFilter) {
+      if (!session || session.role !== 'admin') {
+        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
+      }
+      ensureSalaryWorkersStore();
+      const workers = db.salaryWorkers;
+      const activeId = preWorkerId || (workers[0] && workers[0].id) || '';
+      const activeMonth = monthFilter || getTodayISO().slice(0, 7);
+      const activeSum = activeId
+        ? getSalaryWorkerPocketSummary(activeId, activeMonth)
+        : { totalAdvance: 0, totalSalaryCredited: 0, totalSettled: 0, balance: 0 };
+
+      const entries = activeId
+        ? db.salaryPocketEntries
+            .filter(e => e.workerId === activeId && (activeMonth === 'ALL' || String(e.date || '').slice(0, 7) === activeMonth))
+            .slice()
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || ((b.createdAt || 0) - (a.createdAt || 0)))
+        : [];
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-teal-950">👷 સેલરી કારીગર પોકેટ</h3>
+            <p class="text-[10px] font-bold text-slate-500">મહિના-વાઈઝ અને તારીખ-વાઈઝ ઉપાડ, પગાર અને સેટલમેન્ટ</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="flex gap-1.5 mb-3">
+          <input id="salWorkerNameInp" type="text" placeholder="નવા કારીગરનું નામ..."
+            class="flex-1 py-2 px-3 rounded-xl border border-slate-300 text-xs font-bold" />
+          <button type="button" onclick="addSalaryWorkerPocket()"
+            class="px-3 py-2 rounded-xl bg-teal-600 text-white text-xs font-extrabold">+ ઉમેરો</button>
+        </div>
+
+        ${workers.length > 0 ? `
+          <div class="grid grid-cols-2 gap-2 mb-2.5">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-600 mb-1">કારીગર પસંદ કરો</label>
+              <select id="salWorkerSel" onchange="openSalaryWorkerPocketModal(this.value, '${activeMonth}')"
+                class="w-full py-2 px-2 rounded-xl border border-slate-300 text-xs font-extrabold">
+                ${workers.map(w => {
+                  const s = getSalaryWorkerPocketSummary(w.id, 'ALL');
+                  return `<option value="${w.id}" ${w.id === activeId ? 'selected' : ''}>${escapeHtml(dispName(w.name))} (${fmtRs(s.balance)})</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-600 mb-1">મહિનો ફિલ્ટર</label>
+              <div class="flex gap-1">
+                <input id="salMonthFilterInp" type="month" value="${activeMonth === 'ALL' ? '' : activeMonth}"
+                  onchange="openSalaryWorkerPocketModal('${activeId}', this.value || 'ALL')"
+                  class="flex-1 min-w-0 py-1.5 px-2 rounded-xl border border-slate-300 text-xs font-bold" />
+                <button type="button" onclick="openSalaryWorkerPocketModal('${activeId}', 'ALL')"
+                  class="px-2 py-1.5 rounded-xl text-[10px] font-extrabold border ${activeMonth === 'ALL' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">All</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-1">
+            <div class="text-[10px] text-amber-300 font-bold mb-1">
+              ${activeMonth === 'ALL' ? '🌐 કુલ હિસાબ (બધા મહિના)' : '🗓️ મહિનો: ' + activeMonth}
+            </div>
+            <div class="flex justify-between"><span>ઉપાડ (Advance):</span><b>${fmtRs(activeSum.totalAdvance)}</b></div>
+            <div class="flex justify-between"><span>પગાર (Salary):</span><b>${fmtRs(activeSum.totalSalaryCredited)}</b></div>
+            <div class="flex justify-between"><span>સેટલ (Settled):</span><b>${fmtRs(activeSum.totalSettled)}</b></div>
+            <div class="flex justify-between pt-1 border-t border-white/15 text-emerald-300 font-extrabold">
+              <span>પોકેટ બેલેન્સ:</span><span>${fmtRs(activeSum.balance)}</span>
+            </div>
+          </div>
+
+          <div class="bg-teal-50/70 border border-teal-200 rounded-2xl p-2.5 mb-3 space-y-2">
+            <div class="grid grid-cols-3 gap-1.5">
+              <select id="salEntryKindSel" class="py-2 px-1.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+                <option value="advance">📤 ઉપાડ</option>
+                <option value="salary">💰 પગાર</option>
+                <option value="settle">⚖️ સેટલ</option>
+              </select>
+              <input id="salEntryAmtInp" type="number" step="1" inputmode="numeric" placeholder="₹"
+                class="py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+              <select id="salPayModeSel" class="py-2 px-1.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+                <option value="cash">💵 કેશ</option>
+                <option value="bank">🏦 બેંક</option>
+                <option value="none">નોંધ માત્ર</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="salEntryDateInp" type="date" value="${getTodayISO()}"
+                class="py-1.5 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold" />
+              <input id="salEntryNoteInp" type="text" placeholder="નોંધ (વૈકલ્પિક)"
+                class="py-1.5 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold" />
+            </div>
+            <button type="button" onclick="submitSalaryPocketEntry('${activeId}', '${activeMonth}')"
+              class="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold">
+              ✅ સેવ કરો (કેશ/બેંકમાંથી માઇનસ)
+            </button>
+          </div>
+
+          <div class="space-y-1.5 max-h-40 overflow-y-auto text-xs">
+            ${entries.length === 0 ? `<div class="text-center text-slate-400 py-3">આ સમયગાળામાં કોઈ એન્ટ્રી નથી.</div>` : entries.map(e => `
+              <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+                <div class="min-w-0">
+                  <span class="font-extrabold">${e.kind === 'advance' ? '📤 ઉપાડ' : e.kind === 'salary' ? '💰 પગાર' : '⚖️ સેટલ'}</span>
+                  <span class="text-[10px] text-slate-500 ml-1">📅 ${formatDisplayDate(e.date)}</span>
+                  ${e.payMode && e.payMode !== 'none' ? `<span class="text-[10px] font-bold text-indigo-700 ml-1">(${e.payMode === 'bank' ? 'બેંક' : 'કેશ'})</span>` : ''}
+                  ${e.note ? `<div class="text-[10px] text-slate-600 truncate">${escapeHtml(dispName(e.note))}</div>` : ''}
+                </div>
+                <span class="font-extrabold text-slate-900 shrink-0">${fmtRs(e.amount)}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<div class="text-xs text-slate-500 text-center py-4">ઉપર કારીગરનું નામ ઉમેરો.</div>`}
+      `);
+    }
+
+    async function addSalaryWorkerPocket() {
+      ensureSalaryWorkersStore();
+      const name = (document.getElementById('salWorkerNameInp')?.value || '').trim();
+      if (!name) return showToast('નામ લખો!');
+      const id = 'salw_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+      db.salaryWorkers.push({ id, name, createdAt: Date.now() });
+      await cloudAutoPush();
+      openSalaryWorkerPocketModal(id, getTodayISO().slice(0, 7));
+      showToast('✅ ઉમેરાઈ ગયું');
+    }
+
+    async function submitSalaryPocketEntry(workerId, monthFilter) {
+      ensureSalaryWorkersStore();
+      const kind = document.getElementById('salEntryKindSel')?.value || 'advance';
+      const amount = Number(document.getElementById('salEntryAmtInp')?.value) || 0;
+      const payMode = document.getElementById('salPayModeSel')?.value || 'cash';
+      const date = document.getElementById('salEntryDateInp')?.value || getTodayISO();
+      const note = (document.getElementById('salEntryNoteInp')?.value || '').trim();
+      if (!workerId || amount <= 0) return showToast('₹ > 0 લખો');
+
+      const wObj = db.salaryWorkers.find(w => w.id === workerId);
+      const wName = wObj ? wObj.name : 'કારીગર';
+      const nowTs = Date.now();
+      const entryId = 'salp_' + nowTs + '_' + Math.random().toString(36).slice(2, 5);
+
+      db.salaryPocketEntries.push({
+        id: entryId, workerId, kind, amount, payMode, date, note, createdAt: nowTs
+      });
+
+      if ((kind === 'advance' || kind === 'salary') && (payMode === 'cash' || payMode === 'bank')) {
+        if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_sal',
+          kind: payMode,
+          dir: 'out',
+          holderId: 'admin',
+          partyName: wName,
+          amount: amount,
+          date: date,
+          time: getNowTime24(),
+          note: (kind === 'advance' ? 'સેલરી ઉપાડ: ' : 'પગાર ચૂકવણી: ') + wName + (note ? ' • ' + note : ''),
+          refSalaryPocketId: entryId,
+          createdAt: nowTs + 1,
+          createdBy: (session && session.name) || '👑 એડમિન'
+        });
+      }
+
+      await cloudAutoPush();
+      openSalaryWorkerPocketModal(workerId, monthFilter);
+      renderCurrentView();
+      showToast('✅ સેવ થઈ ગયું');
+    }
+
+    // =========================================================================
+    // ૨. પાર્ટનર ઉપાડ ખાતું (Partner Drawings — એક્સપેન્સથી અલગ, સીધું કેશ/બેંક માઇનસ)
+    // =========================================================================
+    function ensurePartnerDrawingsStore() {
+      if (!Array.isArray(db.partnerDrawings)) db.partnerDrawings = [];
+      if (!Array.isArray(db.partners)) db.partners = [];
+    }
+
+    function openPartnerDrawingsModal(prePartnerId, periodMode) {
+      if (!session || session.role !== 'admin') {
+        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન');
+      }
+      ensurePartnerDrawingsStore();
+      const partners = db.partners;
+      const activeId = prePartnerId || (partners[0] && partners[0].id) || '';
+      const today = getTodayISO();
+      const mode = periodMode || today.slice(0, 7);
+
+      const filteredAll = db.partnerDrawings.filter(d => {
+        if (mode === 'ALL') return true;
+        return String(d.date || '').startsWith(mode);
+      });
+
+      const partnerTotals = partners.map(p => {
+        const sum = filteredAll
+          .filter(d => d.partnerId === p.id)
+          .reduce((acc, d) => acc + (Number(d.amount) || 0), 0);
+        return { ...p, total: Math.round(sum * 100) / 100 };
+      });
+      const grandTotal = Math.round(partnerTotals.reduce((acc, p) => acc + p.total, 0) * 100) / 100;
+
+      const entries = filteredAll
+        .filter(d => !activeId || activeId === 'ALL' || d.partnerId === activeId)
+        .slice()
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || ((b.createdAt || 0) - (a.createdAt || 0)));
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-rose-900">🤝 પાર્ટનર ઉપાડ (Drawings)</h3>
+            <p class="text-[10px] font-bold text-slate-500">એક્સપેન્સમાં નહીં ભળે • સીધું કેશ/બેંકમાંથી માઇનસ થશે</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="flex gap-1.5 mb-3 overflow-x-auto no-scrollbar">
+          <button type="button" onclick="openPartnerDrawingsModal('${activeId}', '${today.slice(0, 7)}')"
+            class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ${mode === today.slice(0, 7) ? 'bg-rose-600 text-white border-rose-700' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            🗓️ આ મહિનો
+          </button>
+          <button type="button" onclick="openPartnerDrawingsModal('${activeId}', '${today.slice(0, 4)}')"
+            class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ${mode === today.slice(0, 4) ? 'bg-rose-600 text-white border-rose-700' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            📆 આ વર્ષ (${today.slice(0, 4)})
+          </button>
+          <button type="button" onclick="openPartnerDrawingsModal('${activeId}', 'ALL')"
+            class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ${mode === 'ALL' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            🌐 કુલ બધો
+          </button>
+        </div>
+
+        <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-1.5">
+          <div class="flex justify-between items-center border-b border-white/15 pb-1">
+            <span class="text-amber-300 font-bold">કુલ ઉપાડ (${mode === 'ALL' ? 'બધો' : mode})</span>
+            <span class="text-base font-extrabold text-rose-300">${fmtRs(grandTotal)}</span>
+          </div>
+          ${partnerTotals.map(pt => `
+            <div class="flex justify-between items-center">
+              <span>🤝 ${escapeHtml(dispName(pt.name))}</span>
+              <b class="text-emerald-300">${fmtRs(pt.total)}</b>
+            </div>
+          `).join('')}
+        </div>
+
+        ${partners.length > 0 ? `
+          <div class="bg-rose-50/70 border border-rose-200 rounded-2xl p-2.5 mb-3 space-y-2">
+            <div class="text-[11px] font-extrabold text-rose-950">+ નવો ઉપાડ નોંધો</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="pdPartnerSel" class="py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+                ${partners.map(p => `<option value="${p.id}" ${p.id === activeId ? 'selected' : ''}>🤝 ${escapeHtml(dispName(p.name))}</option>`).join('')}
+              </select>
+              <input id="pdAmtInp" type="number" step="1" inputmode="numeric" placeholder="₹ રકમ"
+                class="py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="pdPayModeSel" class="py-2 px-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+                <option value="cash">💵 કેશમાંથી</option>
+                <option value="bank">🏦 બેંકમાંથી</option>
+              </select>
+              <input id="pdDateInp" type="date" value="${today}"
+                class="py-1.5 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold" />
+            </div>
+            <input id="pdNoteInp" type="text" placeholder="નોંધ (દા.ત. ઘર ખર્ચ ઉપાડ)"
+              class="w-full py-1.5 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold" />
+            <button type="button" onclick="submitPartnerDrawing('${mode}')"
+              class="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold">
+              ✅ ઉપાડ સેવ કરો (કેશ/બેંક માઇનસ)
+            </button>
+          </div>
+        ` : `<div class="text-xs text-slate-500 text-center py-3">પહેલાં એકાઉન્ટ ટેબમાં "+ પાર્ટનર" થી પાર્ટનર ઉમેરો.</div>`}
+
+        <div class="space-y-1.5 max-h-40 overflow-y-auto text-xs">
+          ${entries.length === 0 ? `<div class="text-center text-slate-400 py-3">આ સમયગાળામાં કોઈ ઉપાડ એન્ટ્રી નથી.</div>` : entries.map(e => `
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+              <div class="min-w-0">
+                <div class="font-extrabold text-slate-900">🤝 ${escapeHtml(dispName(e.partnerName))}</div>
+                <div class="text-[10px] text-slate-500">📅 ${formatDisplayDate(e.date)} • ${e.payMode === 'bank' ? 'બેંક' : 'કેશ'}${e.note ? ' • ' + escapeHtml(dispName(e.note)) : ''}</div>
+              </div>
+              <span class="font-extrabold text-rose-700 shrink-0">-${fmtRs(e.amount)}</span>
+            </div>
+          `).join('')}
+        </div>
+      `);
+    }
+
+    async function submitPartnerDrawing(periodMode) {
+      ensurePartnerDrawingsStore();
+      const partnerId = document.getElementById('pdPartnerSel')?.value || '';
+      const amount = Number(document.getElementById('pdAmtInp')?.value) || 0;
+      const payMode = document.getElementById('pdPayModeSel')?.value || 'cash';
+      const date = document.getElementById('pdDateInp')?.value || getTodayISO();
+      const note = (document.getElementById('pdNoteInp')?.value || '').trim();
+      if (!partnerId || amount <= 0) return showToast('₹ > 0 લખો');
+
+      const pObj = db.partners.find(p => p.id === partnerId);
+      const partnerName = pObj ? pObj.name : 'પાર્ટનર';
+      const nowTs = Date.now();
+      const drawId = 'pdraw_' + nowTs + '_' + Math.random().toString(36).slice(2, 5);
+
+      db.partnerDrawings.push({
+        id: drawId, partnerId, partnerName, amount, payMode, date, note, createdAt: nowTs
+      });
+
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+      db.accounts.entries.push({
+        id: 'acc_' + nowTs + '_pd',
+        kind: payMode,
+        dir: 'out',
+        holderId: 'admin',
+        partyName: partnerName,
+        amount: amount,
+        date: date,
+        time: getNowTime24(),
+        note: 'પાર્ટનર ઉપાડ (Drawings): ' + partnerName + (note ? ' • ' + note : ''),
+        refPartnerDrawingId: drawId,
+        createdAt: nowTs + 1,
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+
+      await cloudAutoPush();
+      openPartnerDrawingsModal(partnerId, periodMode);
+      renderCurrentView();
+      showToast(`✅ ${dispName(partnerName)} ઉપાડ -${fmtRs(amount)}`);
+    }
+
   </script>
 </body>
 </html>
