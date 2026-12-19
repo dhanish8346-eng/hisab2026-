@@ -3605,39 +3605,111 @@ function resolvePayerForCurrentSession(selectId) {
       `);
     }
 
-    function openProductPendingModal(pid) {
+    function openProductPendingModal(pid, selectedDateFilter) {
       const p = getProduct(pid);
       const rate = getRate(pid);
+      const activeDate = selectedDateFilter || 'ALL';
       const list = [];
       let sumBandha = 0;
       let sumWeight = 0;
       let sumWage = 0;
 
+      // FIFO (Oldest-First) mapping of pending bandha by give-date for this product
+      const allPendingDatesSet = new Set();
+
       db.workers.forEach(w => {
         const ws = getWorkerSummary(w.id);
         const pb = (ws.byProd[pid] && ws.byProd[pid].bandha) || 0;
         const pw = (ws.byProd[pid] && ws.byProd[pid].weight) || 0;
-        if (pb > 0 || pw > 0) {
-          const soc = db.societies.find(s => s.id === w.societyId);
+        if (pb <= 0 && pw <= 0) return;
+
+        // Gather give & return transactions for this worker + product
+        const wTxs = (db.transactions || [])
+          .filter(tx => tx.workerId === w.id && tx.product === pid && (tx.type === 'give' || tx.type === 'return'))
+          .slice()
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+
+        const giveLots = [];
+        let totalReturnedB = 0;
+        let totalReturnedW = 0;
+
+        wTxs.forEach(tx => {
+          const b = Number(tx.bandha) || 0;
+          const wt = (Number(tx.weight) || 0) + (Number(tx.shortageWeight) || 0);
+          if (tx.type === 'give' && (b > 0 || wt > 0)) {
+            giveLots.push({ date: tx.date || '', bandha: b, weight: Math.round(wt * 1000) / 1000 });
+          } else if (tx.type === 'return') {
+            totalReturnedB += b;
+            totalReturnedW = Math.round((totalReturnedW + wt) * 1000) / 1000;
+          }
+        });
+
+        // Deduct returned bandha/weight from oldest give lots first
+        let remRetB = totalReturnedB;
+        let remRetW = totalReturnedW;
+        const pendingLots = [];
+        giveLots.forEach(lot => {
+          let lb = lot.bandha;
+          let lw = lot.weight;
+          if (remRetB > 0 && lb > 0) {
+            const takeB = Math.min(lb, remRetB);
+            lb -= takeB;
+            remRetB -= takeB;
+          }
+          if (remRetW > 0 && lw > 0) {
+            const takeW = Math.min(lw, remRetW);
+            lw = Math.round((lw - takeW) * 1000) / 1000;
+            remRetW = Math.round((remRetW - takeW) * 1000) / 1000;
+          }
+          if (lb > 0 || lw > 0) {
+            pendingLots.push({ date: lot.date, bandha: lb, weight: lw });
+            if (lot.date) allPendingDatesSet.add(lot.date);
+          }
+        });
+
+        const soc = db.societies.find(s => s.id === w.societyId);
+
+        if (activeDate === 'ALL') {
           const estWage = Math.round(pb * rate * 100) / 100;
           sumBandha += pb;
-          sumWeight += pw;
-          sumWage += estWage;
+          sumWeight = Math.round((sumWeight + pw) * 1000) / 1000;
+          sumWage = Math.round((sumWage + estWage) * 100) / 100;
           list.push({
             workerId: w.id,
             name: w.name,
             societyName: soc ? soc.name : '-',
             bandha: pb,
             weight: pw,
-            wage: estWage
+            wage: estWage,
+            dates: [...new Set(pendingLots.map(x => x.date).filter(Boolean))]
           });
+        } else {
+          const matchingLots = pendingLots.filter(x => x.date === activeDate);
+          if (matchingLots.length > 0) {
+            const dB = matchingLots.reduce((acc, x) => acc + x.bandha, 0);
+            const dW = Math.round(matchingLots.reduce((acc, x) => acc + x.weight, 0) * 1000) / 1000;
+            const estWage = Math.round(dB * rate * 100) / 100;
+            sumBandha += dB;
+            sumWeight = Math.round((sumWeight + dW) * 1000) / 1000;
+            sumWage = Math.round((sumWage + estWage) * 100) / 100;
+            list.push({
+              workerId: w.id,
+              name: w.name,
+              societyName: soc ? soc.name : '-',
+              bandha: dB,
+              weight: dW,
+              wage: estWage,
+              dates: [activeDate]
+            });
+          }
         }
       });
 
+      const availableDates = Array.from(allPendingDatesSet).sort((a, b) => String(b).localeCompare(String(a)));
       list.sort((a, b) => b.bandha - a.bandha || b.weight - a.weight);
 
       openModal(`
-        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
           <div class="flex items-center gap-2">
             <span class="text-xs font-extrabold px-2.5 py-1 rounded-xl ${p.badgeBg}">${p.short}</span>
             <div>
@@ -3646,6 +3718,20 @@ function resolvePayerForCurrentSession(selectId) {
             </div>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="flex items-center gap-1.5 mb-2.5">
+          <button type="button" onclick="openProductPendingModal('${pid}', 'ALL')"
+            class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${activeDate === 'ALL' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+            🌐 ${appLang === 'en' ? 'All Dates' : appLang === 'hi' ? 'सभी तारीख' : 'બધી તારીખ'}
+          </button>
+          <select onchange="openProductPendingModal('${pid}', this.value)"
+            class="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
+            <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Filter by Given Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
+            ${availableDates.map(dt => `
+              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)}</option>
+            `).join('')}
+          </select>
         </div>
 
         <div class="grid grid-cols-3 gap-2 mb-3 text-center">
@@ -3665,10 +3751,13 @@ function resolvePayerForCurrentSession(selectId) {
 
         ${list.length === 0 ? `
           <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
-            ${t('noPendingForProd')}
+            ${activeDate === 'ALL'
+              ? t('noPendingForProd')
+              : (appLang === 'en' ? 'No pending bandha for this date.' : appLang === 'hi' ? 'इस तारीख के कोई बाकी बांधा नहीं हैं।' : 'આ તારીખના કોઈ બાકી બાંધા નથી.')
+            }
           </div>
         ` : `
-          <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">
+          <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
             ${list.map((item, idx) => `
               <div onclick="closeModal(); openWorkerProfile('${item.workerId}');"
                 class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50/70 active:scale-[0.99] cursor-pointer transition">
@@ -3677,7 +3766,7 @@ function resolvePayerForCurrentSession(selectId) {
                     ${idx + 1}. 👩 ${escapeHtml(dispName(item.name))}
                   </div>
                   <div class="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
-                    🏘️ ${escapeHtml(dispName(item.societyName))}
+                    🏘️ ${escapeHtml(dispName(item.societyName))}${item.dates && item.dates.length > 0 ? ' • 📅 ' + item.dates.map(d => formatDisplayDate(d)).join(', ') : ''}
                   </div>
                 </div>
                 <div class="text-right shrink-0">
