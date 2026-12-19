@@ -3303,6 +3303,7 @@ function resolvePayerForCurrentSession(selectId) {
     }
 
     let currentDueModalTab = 'by_product';
+    let showSettledLedgerEntries = false;
     let currentDueDateProdFilter = 'all';
 
     function openDueWageBreakdownModal(tabName) {
@@ -3467,6 +3468,30 @@ function resolvePayerForCurrentSession(selectId) {
         { id: ADMIN_POCKET_ID, name: appLang === 'en' ? 'Admin Pocket' : appLang === 'hi' ? 'एडमिन पॉकेट' : 'એડમિન પોકેટ' },
         ...staffUsersArr.filter(u => u.status !== 'deactivated').map(u => ({ id: u.id, name: '👷 ' + dispName(u.name) }))
       ].map(pk => ({ ...pk, sum: getStaffPocketSummary(pk.id) })).filter(pk => pk.sum.givenToStaff > 0 || pk.sum.spentByStaff > 0 || pk.sum.balance > 0);
+
+      const workerDateStatusMap = {};
+      const workerAdvanceInfo = {};
+      Object.keys(workerWageBuckets).forEach(wKey => {
+        const buckets = workerWageBuckets[wKey] || [];
+        const poolTotal = workerPaidPool[wKey] || 0;
+        const totalWageW = buckets.reduce((s, b) => s + (Number(b.wage) || 0), 0);
+        if (poolTotal > totalWageW + 0.01) {
+          workerAdvanceInfo[wKey] = Math.round((poolTotal - totalWageW) * 100) / 100;
+        }
+        workerDateStatusMap[wKey] = {};
+        buckets.forEach(bk => {
+          const wAmt = Number(bk.wage) || 0;
+          const sAmt = Number(bk.settled) || 0;
+          if (wAmt <= 0) return;
+          if (sAmt >= wAmt - 0.01) {
+            workerDateStatusMap[wKey][bk.dateKey] = 'paid';
+          } else if (sAmt > 0.01) {
+            workerDateStatusMap[wKey][bk.dateKey] = 'partial';
+          } else {
+            workerDateStatusMap[wKey][bk.dateKey] = 'unpaid';
+          }
+        });
+      });
 
       const unpaidByWorkerAndDate = {};
       const unpaidByDateWorkers = {};
@@ -3659,19 +3684,58 @@ function resolvePayerForCurrentSession(selectId) {
                     </div>
                   </div>
                   ${(() => {
-                    const uMap = unpaidByDateWorkers[d.date] || {};
-                    const uList = Object.values(uMap).sort((a, b) => b.due - a.due);
-                    if (uList.length === 0) return '';
+                    const seenW = {};
+                    (d.items || []).forEach(it => {
+                      const wObj = db.workers.find(x => x.name === it.workerName);
+                      const wKey = wObj ? wObj.id : ('nm_' + it.workerName);
+                      if (!seenW[wKey]) {
+                        seenW[wKey] = { workerId: wObj ? wObj.id : '', name: it.workerName, wage: 0 };
+                      }
+                      seenW[wKey].wage = Math.round((seenW[wKey].wage + (Number(it.wage) || 0)) * 100) / 100;
+                    });
+                    const chips = Object.values(seenW).filter(x => x.wage > 0);
+                    if (chips.length === 0) return '';
+                    const advChips = Object.entries(workerAdvanceInfo)
+                      .filter(([wKey, adv]) => adv > 0 && (workerWageBuckets[wKey] || []).some(bk => bk.dateKey === d.date))
+                      .map(([wKey, adv]) => {
+                        const wObj = db.workers.find(x => x.id === wKey);
+                        const nm = wObj ? wObj.name : 'કારીગર';
+                        return `<button type="button" onclick="closeModal(); ${wObj ? `openWorkerProfile('${wObj.id}');` : ''}"
+                          class="text-[10px] font-extrabold bg-sky-100 hover:bg-sky-200 text-sky-950 border border-sky-400 rounded-lg px-2 py-0.5 transition">
+                          💎 ${escapeHtml(dispName(nm))}: +${fmtRs(adv)} ${appLang === 'en' ? 'Adv' : appLang === 'hi' ? 'एडवांस' : 'એડવાન્સ'}
+                        </button>`;
+                      });
                     return `
                       <div class="pt-1.5 border-t border-amber-200/80 space-y-1">
-                        <div class="text-[10px] font-extrabold text-rose-800">⚠️ ${appLang === 'en' ? 'Unpaid on this date:' : appLang === 'hi' ? 'इस तारीख के बाकी नाम:' : 'આ તારીખના બાકી નામો (ટચ કરો):'}</div>
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                          <span class="text-[10px] font-extrabold text-slate-800">🎨 ${appLang === 'en' ? 'Status on this date:' : appLang === 'hi' ? 'इस तारीख की स्थिति:' : 'આ તારીખની સ્થિતિ (ટચ કરો):'}</span>
+                          <span class="text-[9px] font-bold text-slate-600">
+                            <span class="text-emerald-700">● ${appLang === 'en' ? 'Paid' : appLang === 'hi' ? 'पूरा' : 'પૂરું'}</span>
+                            <span class="text-orange-700 ml-1">● ${appLang === 'en' ? 'Partial' : appLang === 'hi' ? 'अधूरा' : 'અધૂરું'}</span>
+                            <span class="text-rose-700 ml-1">● ${appLang === 'en' ? 'Unpaid' : appLang === 'hi' ? 'बाकी' : 'બાકી'}</span>
+                          </span>
+                        </div>
                         <div class="flex flex-wrap gap-1">
-                          ${uList.map(uw => `
-                            <button type="button" onclick="closeModal(); openWorkerProfile('${uw.workerId}');"
-                              class="text-[10px] font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-300 rounded-lg px-2 py-0.5 transition">
-                              👩 ${escapeHtml(dispName(uw.name))}: ${fmtRs(uw.due)}
-                            </button>
-                          `).join('')}
+                          ${chips.map(ch => {
+                            const st = (workerDateStatusMap[ch.workerId] && workerDateStatusMap[ch.workerId][d.date]) || 'unpaid';
+                            const remDue = (unpaidByDateWorkers[d.date] && unpaidByDateWorkers[d.date][ch.workerId]) ? unpaidByDateWorkers[d.date][ch.workerId].due : 0;
+                            let cls = 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300';
+                            let lbl = `${escapeHtml(dispName(ch.name))}: ${fmtRs(remDue > 0 ? remDue : ch.wage)}`;
+                            if (st === 'paid') {
+                              cls = 'bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border-emerald-400';
+                              lbl = `✓ ${escapeHtml(dispName(ch.name))}: ${fmtRs(ch.wage)}`;
+                            } else if (st === 'partial') {
+                              cls = 'bg-orange-100 hover:bg-orange-200 text-orange-950 border-orange-400';
+                              lbl = `◐ ${escapeHtml(dispName(ch.name))}: ${fmtRs(remDue)}`;
+                            }
+                            return `
+                              <button type="button" onclick="closeModal(); ${ch.workerId ? `openWorkerProfile('${ch.workerId}');` : ''}"
+                                class="text-[10px] font-extrabold border rounded-lg px-2 py-0.5 transition ${cls}">
+                                ${lbl}
+                              </button>
+                            `;
+                          }).join('')}
+                          ${advChips.join('')}
                         </div>
                       </div>
                     `;
@@ -3693,7 +3757,7 @@ function resolvePayerForCurrentSession(selectId) {
               </div>
             ` : workerDueList.map((wk, idx) => `
               <div onclick="closeModal(); openWorkerProfile('${wk.workerId}');"
-                class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50/70 cursor-pointer transition">
+                class="flex items-center justify-between gap-2 p-3 rounded-2xl border-2 cursor-pointer transition ${wk.advanceCredit > 0 ? 'border-orange-300 bg-orange-50/70 hover:bg-orange-100/70' : (wk.dueWage <= 0 ? 'border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100/70' : 'border-rose-200 bg-rose-50/50 hover:bg-blue-50/70')}">
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold text-slate-900 truncate">${idx + 1}. 👩 ${escapeHtml(dispName(wk.name))}</div>
                   <div class="text-[10px] font-semibold text-slate-500 truncate mt-0.5">
@@ -5980,6 +6044,104 @@ function openReadyStockRatesModal() {
       renderCurrentView();
     }
 
+    function getSettledTxIdsForWorker(workerId) {
+      const wTxs = (db.transactions || [])
+        .filter(tx => tx.workerId === workerId && tx.type !== 'staff_fund')
+        .slice()
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+
+      const settledIds = new Set();
+      const giveLotsByProd = {};
+      const returnTxs = [];
+
+      wTxs.forEach(tx => {
+        const pid = tx.product || 'green';
+        const b = Number(tx.bandha) || 0;
+        const w = Number(tx.weight) || 0;
+        const sh = Number(tx.shortageWeight) || 0;
+        const wage = Number(tx.wageAmount) || 0;
+        const paid = Number(tx.paidAmount) || 0;
+
+        if (tx.type === 'give') {
+          if (!giveLotsByProd[pid]) giveLotsByProd[pid] = [];
+          giveLotsByProd[pid].push({
+            id: tx.id,
+            remB: b,
+            remW: Math.round(w * 1000) / 1000,
+            remWage: Math.max(0, Math.round((wage - paid) * 100) / 100)
+          });
+        } else if (tx.type === 'return') {
+          returnTxs.push(tx);
+        }
+      });
+
+      // Match returns against oldest give lots of same product (or any product if cross-settled)
+      returnTxs.forEach(rtx => {
+        const pid = rtx.product || 'green';
+        let needB = Number(rtx.bandha) || 0;
+        let needW = Math.round(((Number(rtx.weight) || 0) + (Number(rtx.shortageWeight) || 0)) * 1000) / 1000;
+        const lots = giveLotsByProd[pid] || [];
+        let matchedAny = false;
+
+        lots.forEach(lot => {
+          if (needB > 0 && lot.remB > 0) {
+            const takeB = Math.min(lot.remB, needB);
+            lot.remB -= takeB;
+            needB -= takeB;
+            matchedAny = true;
+          }
+          if (needW > 0 && lot.remW > 0) {
+            const takeW = Math.min(lot.remW, needW);
+            lot.remW = Math.round((lot.remW - takeW) * 1000) / 1000;
+            needW = Math.round((needW - takeW) * 1000) / 1000;
+            matchedAny = true;
+          }
+        });
+
+        // Also try other products if return bandha still remains
+        if (needB > 0) {
+          PRODUCTS.forEach(p => {
+            if (p.id === pid || needB <= 0) return;
+            (giveLotsByProd[p.id] || []).forEach(lot => {
+              if (needB > 0 && lot.remB > 0) {
+                const takeB = Math.min(lot.remB, needB);
+                lot.remB -= takeB;
+                needB -= takeB;
+                matchedAny = true;
+              }
+            });
+          });
+        }
+
+        if (matchedAny && needB <= 0 && needW <= 0.05) {
+          settledIds.add(rtx.id);
+        }
+      });
+
+      Object.keys(giveLotsByProd).forEach(pid => {
+        (giveLotsByProd[pid] || []).forEach(lot => {
+          if (lot.remB <= 0 && lot.remW <= 0.05) {
+            settledIds.add(lot.id);
+          }
+        });
+      });
+
+      // Also mark standalone pay entries as settled if worker has 0 due wage
+      const ws = getWorkerSummary(workerId);
+      if (ws.dueWage <= 0 && ws.advanceCredit <= 0) {
+        wTxs.forEach(tx => {
+          if (tx.type === 'pay') settledIds.add(tx.id);
+        });
+      }
+
+      return settledIds;
+    }
+
+    function toggleSettledLedgerEntries() {
+      showSettledLedgerEntries = !showSettledLedgerEntries;
+      renderCurrentView();
+    }
+
     function renderWorkerDetail(container, workerId) {
       const w = db.workers.find(x => x.id === workerId);
       if (!w) {
@@ -5989,7 +6151,11 @@ function openReadyStockRatesModal() {
       }
       const ws = getWorkerSummary(w.id);
       const soc = db.societies.find(s => s.id === w.societyId);
-      const txs = db.transactions.filter(t => t.workerId === w.id).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const allTxs = db.transactions.filter(t => t.workerId === w.id).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const settledIds = getSettledTxIdsForWorker(w.id);
+      const openTxs = allTxs.filter(tx => !settledIds.has(tx.id));
+      const hiddenCount = allTxs.length - openTxs.length;
+      const visibleTxs = showSettledLedgerEntries ? allTxs : (openTxs.length > 0 ? openTxs : allTxs);
 
       container.innerHTML = `
         <div class="flex items-center justify-between gap-2">
@@ -6044,10 +6210,21 @@ function openReadyStockRatesModal() {
         </div>
 
         <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
-          <h3 class="text-xs font-extrabold text-slate-800 mb-2.5">${t('ledgerHistory')} (${txs.length})</h3>
-          ${txs.length === 0 ? `<p class="text-xs text-slate-400 text-center py-4">${t('noEntriesYet')}</p>` : `
+          <div class="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+            <h3 class="text-xs font-extrabold text-slate-800">${t('ledgerHistory')} (${visibleTxs.length} / ${allTxs.length})</h3>
+            ${hiddenCount > 0 ? `
+              <button type="button" onclick="toggleSettledLedgerEntries()"
+                class="text-[11px] font-extrabold px-2.5 py-1 rounded-xl border transition ${showSettledLedgerEntries ? 'bg-slate-900 text-white border-slate-900' : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'}">
+                ${showSettledLedgerEntries
+                  ? (appLang === 'en' ? `🙈 Hide Settled (${hiddenCount})` : appLang === 'hi' ? `🙈 सेटल छुपाएं (${hiddenCount})` : `🙈 પતી ગયેલ હાઈડ કરો (${hiddenCount})`)
+                  : (appLang === 'en' ? `👁️ Show Settled (${hiddenCount})` : appLang === 'hi' ? `👁️ सेटल दिखाएं (${hiddenCount})` : `👁️ પતી ગયેલ બતાવો / અનહાઈડ (${hiddenCount})`)
+                }
+              </button>
+            ` : ''}
+          </div>
+          ${visibleTxs.length === 0 ? `<p class="text-xs text-slate-400 text-center py-4">${t('noEntriesYet')}</p>` : `
             <div class="space-y-2.5">
-              ${txs.map(tx => renderTransactionCard(tx, false)).join('')}
+              ${visibleTxs.map(tx => renderTransactionCard(tx, false)).join('')}
             </div>
           `}
         </div>
