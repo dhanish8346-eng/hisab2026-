@@ -3615,7 +3615,7 @@ function resolvePayerForCurrentSession(selectId) {
       let sumWage = 0;
 
       // FIFO (Oldest-First) mapping of pending bandha by give-date for this product
-      const allPendingDatesSet = new Set();
+      const dateTotalsMap = {};
 
       db.workers.forEach(w => {
         const ws = getWorkerSummary(w.id);
@@ -3663,7 +3663,9 @@ function resolvePayerForCurrentSession(selectId) {
           }
           if (lb > 0 || lw > 0) {
             pendingLots.push({ date: lot.date, bandha: lb, weight: lw });
-            if (lot.date) allPendingDatesSet.add(lot.date);
+            if (lot.date && lb > 0) {
+              dateTotalsMap[lot.date] = (dateTotalsMap[lot.date] || 0) + lb;
+            }
           }
         });
 
@@ -3705,7 +3707,10 @@ function resolvePayerForCurrentSession(selectId) {
         }
       });
 
-      const availableDates = Array.from(allPendingDatesSet).sort((a, b) => String(b).localeCompare(String(a)));
+      // Only keep dates that actually have > 0 pending bandha so 0-bandha dates don't clutter the list
+      const availableDates = Object.keys(dateTotalsMap)
+        .filter(dt => (dateTotalsMap[dt] || 0) > 0)
+        .sort((a, b) => String(b).localeCompare(String(a)));
       list.sort((a, b) => b.bandha - a.bandha || b.weight - a.weight);
 
       openModal(`
@@ -3729,7 +3734,7 @@ function resolvePayerForCurrentSession(selectId) {
             class="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
             <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Filter by Given Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
             ${availableDates.map(dt => `
-              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)}</option>
+              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(dateTotalsMap[dt])} ${t('bandha')})</option>
             `).join('')}
           </select>
         </div>
