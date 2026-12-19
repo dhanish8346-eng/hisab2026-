@@ -3157,8 +3157,8 @@ function resolvePayerForCurrentSession(selectId) {
         </div>
 
         <div class="grid grid-cols-2 gap-2 mt-3">
-          <button type="button" onclick="openSpecialOnePageStockReport()" class="py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">
-            📄 સ્પેશિયલ સ્ટોક રિપોર્ટ (CSV)
+          <button type="button" onclick="openItemWiseStockReportModal('ALL')" class="py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">
+            📦 આઈટમ-વાઈઝ રિપોર્ટ
           </button>
           <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
             ${t('closeBtn')}
@@ -6692,6 +6692,164 @@ function openReadyStockRatesModal() {
       showToast(`✅ બિલ સેવ (${fmtRs(totalAmt)})`);
     }
 
+
+    let selectedItemStockId = 'ALL';
+
+    function buildItemWiseStockRows() {
+      const bs = getCompleteBalanceSheetData();
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const rows = [];
+
+      // 4 Main Ready Products
+      bs.readyProdRows.forEach(r => {
+        const pid = r.product.id;
+        let openingAdd = 0, purchased = 0, usedJob = 0, sold = 0;
+        accEntries.forEach(e => {
+          if (e.product !== pid) return;
+          if (e.kind === 'admin_adj' && e.adjTarget !== 'raw') {
+            const q = Number(e.adjBandha ?? e.bandha ?? e.adjQty ?? 0) || 0;
+            openingAdd += (e.adjDir === 'less' ? -q : q);
+          } else if (e.kind === 'purchase') {
+            purchased += Number(e.bandha ?? e.qty ?? 0) || 0;
+          } else if (e.kind === 'sales') {
+            sold += Number(e.bandha ?? e.qty ?? 0) || 0;
+          }
+        });
+        (db.transactions || []).forEach(tx => {
+          if (tx.product === pid && tx.type === 'give') {
+            usedJob += Number(tx.bandha) || 0;
+          }
+        });
+        const closing = r.bandha;
+        rows.push({
+          id: 'prod_' + pid,
+          category: 'Ready (4 Color)',
+          name: r.product.short,
+          unit: 'બાંધા',
+          openingAdd,
+          purchased,
+          usedJob,
+          sold,
+          closing,
+          rate: r.rate,
+          value: r.value
+        });
+      });
+
+      // Raw Materials
+      (bs.rawList || []).forEach(rm => {
+        let openingAdd = 0, purchased = 0, usedJob = 0, sold = 0;
+        accEntries.forEach(e => {
+          if (e.kind === 'admin_adj' && e.adjTarget === 'raw' && e.purchaseItemId === rm.id) {
+            const q = Number(e.adjQty) || 0;
+            openingAdd += (e.adjDir === 'less' ? -q : q);
+          } else if (e.kind === 'purchase') {
+            if (Array.isArray(e.billItems) && e.billItems.length > 0) {
+              e.billItems.forEach(bi => {
+                if (bi.itemId === rm.id || (bi.itemName && bi.itemName === rm.name)) {
+                  purchased += Number(bi.qty) || 0;
+                }
+              });
+            } else if (e.purchaseItemId === rm.id) {
+              purchased += Number(e.purchaseQty ?? e.qty ?? 0) || 0;
+            }
+          }
+        });
+        usedJob = Number(rm.usedUnitQty) || 0;
+        const closing = Number(rm.availUnitQty) || 0;
+        rows.push({
+          id: 'raw_' + rm.id,
+          category: 'Raw Material',
+          name: rm.name,
+          unit: rm.unit || '',
+          openingAdd,
+          purchased,
+          usedJob,
+          sold,
+          closing,
+          rate: rm.rate,
+          value: rm.stockValue
+        });
+      });
+
+      return rows;
+    }
+
+    function openItemWiseStockReportModal(filterId) {
+      if (filterId) selectedItemStockId = filterId;
+      const allRows = buildItemWiseStockRows();
+      const visibleRows = selectedItemStockId === 'ALL'
+        ? allRows
+        : allRows.filter(r => r.id === selectedItemStockId);
+
+      const totVal = Math.round(visibleRows.reduce((s, r) => s + (Number(r.value) || 0), 0) * 100) / 100;
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">📦 આઈટમ-વાઈઝ સ્ટોક રિપોર્ટ</h3>
+            <p class="text-[10px] font-bold text-slate-500">Opening/Add • Purchase • Used • Sales • Closing</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="flex items-center gap-1.5 mb-2.5">
+          <select onchange="openItemWiseStockReportModal(this.value)"
+            class="flex-1 py-2 px-2.5 rounded-xl border border-indigo-300 bg-indigo-50/40 text-xs font-extrabold text-slate-900">
+            <option value="ALL" ${selectedItemStockId === 'ALL' ? 'selected' : ''}>🌐 બધી આઈટમ (All Stock)</option>
+            ${allRows.map(r => `<option value="${escapeHtml(r.id)}" ${selectedItemStockId === r.id ? 'selected' : ''}>${escapeHtml(dispName(r.name))} (${r.category})</option>`).join('')}
+          </select>
+          <button type="button" onclick="downloadItemWiseStockCSV()" class="shrink-0 py-2 px-3 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">
+            📥 CSV
+          </button>
+        </div>
+
+        <div class="bg-slate-950 text-white rounded-2xl p-2.5 mb-2.5 flex items-center justify-between text-xs">
+          <span class="font-bold text-amber-300">કુલ સ્ટોક વેલ્યુ (${visibleRows.length} આઈટમ):</span>
+          <span class="text-sm font-extrabold text-emerald-300">${fmtRs(totVal)}</span>
+        </div>
+
+        <div class="space-y-2 max-h-[54vh] overflow-y-auto pr-0.5 text-xs">
+          ${visibleRows.map(r => `
+            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-extrabold text-slate-900 truncate">${escapeHtml(dispName(r.name))} <span class="text-[10px] text-slate-500">(${escapeHtml(r.unit)})</span></div>
+                <div class="font-extrabold text-indigo-800 shrink-0">${fmtRs(r.value)}</div>
+              </div>
+              <div class="grid grid-cols-5 gap-1 text-[10px] text-center font-bold">
+                <div class="bg-white rounded-lg p-1 border border-slate-200"><div class="text-slate-500">Add</div><div class="text-slate-900">${fmtNum(r.openingAdd)}</div></div>
+                <div class="bg-blue-50 rounded-lg p-1 border border-blue-200"><div class="text-blue-700">Pur</div><div class="text-blue-950">${fmtNum(r.purchased)}</div></div>
+                <div class="bg-amber-50 rounded-lg p-1 border border-amber-200"><div class="text-amber-800">Used</div><div class="text-amber-950">${fmtNum(r.usedJob)}</div></div>
+                <div class="bg-purple-50 rounded-lg p-1 border border-purple-200"><div class="text-purple-700">Sale</div><div class="text-purple-950">${fmtNum(r.sold)}</div></div>
+                <div class="bg-emerald-50 rounded-lg p-1 border border-emerald-200"><div class="text-emerald-700">Close</div><div class="text-emerald-950">${fmtNum(r.closing)}</div></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
+    }
+
+    function downloadItemWiseStockCSV() {
+      const allRows = buildItemWiseStockRows();
+      const rows = visibleRows = (selectedItemStockId === 'ALL' ? allRows : allRows.filter(r => r.id === selectedItemStockId));
+      const csvRows = [
+        ['કેટેગરી', 'આઈટમ', 'યુનિટ', 'Opening/Add', 'Purchase', 'Used', 'Sales', 'Closing', 'Rate (₹)', 'Value (₹)'],
+        ...rows.map(r => [r.category, r.name, r.unit, r.openingAdd, r.purchased, r.usedJob, r.sold, r.closing, r.rate, r.value])
+      ];
+      const csv = '\uFEFF' + csvRows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `item_wise_stock_${getTodayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('✅ CSV ડાઉનલોડ થયો');
+    }
 
     function openSpecialOnePageStockReport() {
       const bs = getCompleteBalanceSheetData();
