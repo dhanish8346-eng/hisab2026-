@@ -3418,17 +3418,21 @@ function resolvePayerForCurrentSession(selectId) {
 
       (db.transactions || []).forEach(tx => {
         if (tx.type === 'staff_fund') {
-          const linked = Array.isArray(tx.linkedDates) && tx.linkedDates.length > 0 ? tx.linkedDates : [tx.date];
+          const linked = (Array.isArray(tx.linkedDates) && tx.linkedDates.length > 0 ? tx.linkedDates : [tx.date]).filter(Boolean);
           const amt = Number(tx.paidAmount) || 0;
           const sid = tx.staffId || ADMIN_POCKET_ID;
           const sName = sid === ADMIN_POCKET_ID
             ? (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન')
             : dispName(tx.staffName || (staffUsersArr.find(u => u.id === sid)?.name) || 'સ્ટાફ');
-          linked.forEach(dt => {
+          const perDateShare = linked.length > 0 ? Math.round((amt / linked.length) * 100) / 100 : amt;
+          linked.forEach((dt, idx) => {
             if (!dt) return;
+            const share = idx === linked.length - 1
+              ? Math.round((amt - perDateShare * (linked.length - 1)) * 100) / 100
+              : perDateShare;
             if (!datePocketInfo[dt]) datePocketInfo[dt] = { funded: 0, byStaff: {} };
-            datePocketInfo[dt].funded = Math.round((datePocketInfo[dt].funded + amt) * 100) / 100;
-            datePocketInfo[dt].byStaff[sName] = Math.round(((datePocketInfo[dt].byStaff[sName] || 0) + amt) * 100) / 100;
+            datePocketInfo[dt].funded = Math.round((datePocketInfo[dt].funded + share) * 100) / 100;
+            datePocketInfo[dt].byStaff[sName] = Math.round(((datePocketInfo[dt].byStaff[sName] || 0) + share) * 100) / 100;
           });
         } else if ((tx.type === 'return' || tx.type === 'pay') && (Number(tx.paidAmount) || 0) > 0) {
           const dt = tx.date || '—';
@@ -6143,20 +6147,20 @@ function openReadyStockRatesModal() {
           ` : ''}
 
           <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5">
-              <div class="text-blue-700 font-bold">${t('todayGivenBox')}</div>
+            <div onclick="openDayRojmelFilterModal('give')" class="bg-blue-50 hover:bg-blue-100/80 border border-blue-200 rounded-xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between text-blue-700 font-bold"><span>${t('todayGivenBox')}</span><span class="text-[10px]">→</span></div>
               <div class="text-base font-extrabold text-blue-950 mt-0.5">${fmtNum(giveB)} ${t('bandha')} (${fmtNum(giveW)} kg)</div>
             </div>
-            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
-              <div class="text-emerald-700 font-bold">${t('todayRetBox')}</div>
+            <div onclick="openDayRojmelFilterModal('return')" class="bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 rounded-xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between text-emerald-700 font-bold"><span>${t('todayRetBox')}</span><span class="text-[10px]">→</span></div>
               <div class="text-base font-extrabold text-emerald-950 mt-0.5">${fmtNum(retB)} ${t('bandha')} (${fmtNum(retW)} kg)</div>
             </div>
-            <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5">
-              <div class="text-indigo-700 font-bold">${t('todayWageBox')}</div>
+            <div onclick="openDayRojmelFilterModal('wage')" class="bg-indigo-50 hover:bg-indigo-100/80 border border-indigo-200 rounded-xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between text-indigo-700 font-bold"><span>${t('todayWageBox')}</span><span class="text-[10px]">→</span></div>
               <div class="text-base font-extrabold text-indigo-950 mt-0.5">${fmtRs(wageTot)}</div>
             </div>
-            <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5">
-              <div class="text-amber-800 font-bold">${t('todayPayBox')}</div>
+            <div onclick="openDayRojmelFilterModal('pay')" class="bg-amber-50 hover:bg-amber-100/80 border border-amber-200 rounded-xl p-2.5 cursor-pointer active:scale-[0.99] transition">
+              <div class="flex items-center justify-between text-amber-800 font-bold"><span>${t('todayPayBox')}</span><span class="text-[10px]">→</span></div>
               <div class="text-base font-extrabold text-amber-950 mt-0.5">${fmtRs(paidTot)}</div>
             </div>
           </div>
@@ -6170,6 +6174,102 @@ function openReadyStockRatesModal() {
           ` : dayTxs.map(tx => renderTransactionCard(tx, true)).join('')}
         </div>
       `;
+    }
+
+    function openDayRojmelFilterModal(mode) {
+      const filterMode = mode || 'pay';
+      const dayTxs = (db.transactions || [])
+        .filter(tx => tx.date === selectedReportDate && tx.type !== 'staff_fund')
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      let list = [];
+      let title = '';
+      let summaryText = '';
+
+      if (filterMode === 'give') {
+        list = dayTxs.filter(tx => tx.type === 'give');
+        title = `📤 ${formatDisplayDate(selectedReportDate)} — ${t('todayGivenBox')}`;
+        const totB = list.reduce((s, x) => s + (Number(x.bandha) || 0), 0);
+        const totW = Math.round(list.reduce((s, x) => s + (Number(x.weight) || 0), 0) * 1000) / 1000;
+        summaryText = `${fmtNum(totB)} ${t('bandha')} • ${fmtNum(totW)} kg (${list.length})`;
+      } else if (filterMode === 'return') {
+        list = dayTxs.filter(tx => tx.type === 'return');
+        title = `📥 ${formatDisplayDate(selectedReportDate)} — ${t('todayRetBox')}`;
+        const totB = list.reduce((s, x) => s + (Number(x.bandha) || 0), 0);
+        const totW = Math.round(list.reduce((s, x) => s + (Number(x.weight) || 0), 0) * 1000) / 1000;
+        summaryText = `${fmtNum(totB)} ${t('bandha')} • ${fmtNum(totW)} kg (${list.length})`;
+      } else if (filterMode === 'wage') {
+        list = dayTxs.filter(tx => (Number(tx.wageAmount) || 0) > 0);
+        title = `💰 ${formatDisplayDate(selectedReportDate)} — ${t('todayWageBox')}`;
+        const totWage = Math.round(list.reduce((s, x) => s + (Number(x.wageAmount) || 0), 0) * 100) / 100;
+        summaryText = `${fmtRs(totWage)} (${list.length})`;
+      } else {
+        list = dayTxs.filter(tx => (Number(tx.paidAmount) || 0) > 0);
+        title = `💵 ${formatDisplayDate(selectedReportDate)} — ${t('todayPayBox')}`;
+        const totPaid = Math.round(list.reduce((s, x) => s + (Number(x.paidAmount) || 0), 0) * 100) / 100;
+        summaryText = `${fmtRs(totPaid)} (${list.length})`;
+      }
+
+      const tabs = [
+        { id: 'give', lbl: '📤 આપેલ' },
+        { id: 'return', lbl: '📥 પરત' },
+        { id: 'wage', lbl: '💰 મજૂરી' },
+        { id: 'pay', lbl: '💵 ચૂકવણી' }
+      ];
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">${title}</h3>
+            <p class="text-[11px] font-bold text-indigo-700 mt-0.5">${summaryText}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1 mb-3">
+          ${tabs.map(tb => `
+            <button type="button" onclick="openDayRojmelFilterModal('${tb.id}')"
+              class="py-1.5 px-1 rounded-xl text-[10px] font-extrabold border transition ${filterMode === tb.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-700 border-slate-200'}">
+              ${tb.lbl}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5 text-xs">
+          ${list.length === 0 ? `
+            <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
+              ${formatDisplayDate(selectedReportDate)} ${t('noEntryOnDate')}
+            </div>
+          ` : list.map(tx => {
+            const w = (db.workers || []).find(x => x.id === tx.workerId);
+            const p = getProduct(tx.product);
+            const amtShow = filterMode === 'wage' ? (Number(tx.wageAmount) || 0) : (Number(tx.paidAmount) || 0);
+            return `
+              <div onclick="closeModal(); ${w ? `openWorkerProfile('${w.id}');` : ''}" class="rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50/70 p-2.5 flex items-center justify-between gap-2 cursor-pointer transition">
+                <div class="min-w-0">
+                  <div class="font-extrabold text-slate-900 truncate">👩 ${escapeHtml(dispName(w ? w.name : 'કારીગર'))}</div>
+                  <div class="text-[10px] font-bold text-slate-500 mt-0.5">
+                    <span class="px-1.5 py-0.5 rounded ${p.badgeBg} text-white mr-1">${p.short}</span>
+                    ${fmtNum(tx.bandha)} ${t('bandha')} • ${fmtNum(tx.weight)} kg
+                    ${tx.paidByStaffName ? ` • 💼 ${escapeHtml(dispName(tx.paidByStaffName))}` : ''}
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  ${(filterMode === 'wage' || filterMode === 'pay')
+                    ? `<div class="text-sm font-extrabold text-emerald-700">${fmtRs(amtShow)}</div>`
+                    : `<div class="text-sm font-extrabold text-blue-800">${fmtNum(tx.bandha)} ${t('bandha')}</div>
+                       <div class="text-[10px] font-bold text-slate-500">${fmtNum(tx.weight)} kg</div>`
+                  }
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
     }
 
     function renderStaffControl(container) {
