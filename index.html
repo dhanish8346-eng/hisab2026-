@@ -6703,10 +6703,14 @@ function openReadyStockRatesModal() {
       const txs = Array.isArray(db.transactions) ? db.transactions : [];
       const rows = [];
 
-      // 4 Main Ready Products: Add, Mfg (2x return), Ladies (info only, not in Close), Sale, Close = Add + Mfg - Sale
+      // 4 Main Ready Products:
+      // Close = Add + Mfg(2x) - Sale (Ladies info box does NOT affect Close)
+      // Ladies box = net pending bandha with ladies (2x display)
+      // Staff box = net bandha currently held in staff return pocket (2x)
       bs.readyProdRows.forEach(r => {
         const pid = r.product.id;
-        let openingAdd = 0, mfgQty = 0, sold = 0, ladiesPending = 0;
+        let openingAdd = 0, mfgQty = 0, sold = 0, ladiesNet = 0, staffRet2x = 0;
+
         accEntries.forEach(e => {
           if (e.product !== pid) return;
           if (e.kind === 'admin_adj' && e.adjTarget !== 'raw') {
@@ -6716,25 +6720,42 @@ function openReadyStockRatesModal() {
             sold += Number(e.bandha ?? e.qty ?? 0) || 0;
           }
         });
+
+        // Live pending bandha from workers (matches dashboard)
+        (db.workers || []).forEach(w => {
+          const ws = getWorkerSummary(w.id);
+          const pb = (ws.byProd && ws.byProd[pid]) ? (Number(ws.byProd[pid].bandha) || 0) : 0;
+          ladiesNet += pb;
+        });
+
         txs.forEach(tx => {
           if (tx.product !== pid) return;
           if (tx.type === 'return') {
             mfgQty += (Number(tx.bandha) || 0) * 2;
-          } else if (tx.type === 'give') {
-            ladiesPending += Number(tx.bandha) || 0;
           }
         });
+
+        // Staff return pocket (2x) across active staff
+        const activeStaff = (Array.isArray(db.staffUsers) ? db.staffUsers : []).filter(u => u.status !== 'deactivated');
+        activeStaff.forEach(u => {
+          const sp = getStaffBoraPocketSummary(u.id, pid);
+          staffRet2x += Math.max(0, Number(sp && sp.retBalBandha) || 0);
+        });
+
+        const ladies2x = Math.round(Math.max(0, ladiesNet) * 2 * 1000) / 1000;
         const closing = Math.round((openingAdd + mfgQty - sold) * 1000) / 1000;
-        const ladiesBox = Math.round(ladiesPending * 1000) / 1000;
+
         rows.push({
           id: 'prod_' + pid,
+          pid: pid,
           category: 'Ready (4 Color)',
           isMainColor: true,
           name: r.product.short,
           unit: 'બાંધા',
           openingAdd,
           mfgQty,
-          ladiesBox,
+          ladiesBox: ladies2x,
+          staffBox: Math.round(staffRet2x * 1000) / 1000,
           purchased: 0,
           usedJob: 0,
           sold,
@@ -6775,6 +6796,7 @@ function openReadyStockRatesModal() {
           openingAdd,
           mfgQty: 0,
           ladiesBox: 0,
+          staffBox: 0,
           purchased,
           usedJob,
           sold,
@@ -6787,7 +6809,153 @@ function openReadyStockRatesModal() {
       return rows;
     }
 
-function openItemWiseStockReportModal(filterId) {
+    function collectItemWiseHistoryRows(row) {
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      const txs = Array.isArray(db.transactions) ? db.transactions : [];
+      const hist = [];
+
+      if (row.isMainColor) {
+        const pid = row.pid;
+        accEntries.forEach(e => {
+          if (e.product !== pid) return;
+          if (e.kind === 'admin_adj' && e.adjTarget !== 'raw') {
+            const q = Number(e.adjBandha ?? e.bandha ?? e.adjQty ?? 0) || 0;
+            hist.push({
+              type: 'ADD',
+              label: e.adjDir === 'less' ? '➖ Less' : '➕ Add',
+              badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+              date: e.date || '',
+              time: e.time || '',
+              qty: (e.adjDir === 'less' ? -q : q),
+              unit: 'બાંધા',
+              amount: Number(e.amount) || 0,
+              party: e.partyName || '',
+              note: e.note || ''
+            });
+          } else if (e.kind === 'sales') {
+            hist.push({
+              type: 'SALE',
+              label: '📈 સેલ્સ',
+              badgeClass: 'bg-purple-100 text-purple-900 border-purple-300',
+              date: e.date || '',
+              time: e.time || '',
+              qty: Number(e.bandha ?? e.qty ?? 0) || 0,
+              freeQty: Number(e.freePackets) || 0,
+              unit: 'બાંધા',
+              amount: Number(e.amount) || 0,
+              party: e.partyName || '',
+              note: e.note || ''
+            });
+          }
+        });
+
+        txs.forEach(tx => {
+          if (tx.product !== pid) return;
+          const w = (db.workers || []).find(x => x.id === tx.workerId);
+          const wName = w ? dispName(w.name) : '';
+          if (tx.type === 'return') {
+            const b = Number(tx.bandha) || 0;
+            hist.push({
+              type: 'RET',
+              label: '🏭 Mfg/Ret (2x)',
+              badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+              date: tx.date || '',
+              time: tx.time || '',
+              qty: b,
+              unit: 'બાંધા',
+              weight: Number(tx.weight) || 0,
+              amount: Number(tx.wageAmount) || 0,
+              party: wName,
+              note: tx.note || ''
+            });
+          } else if (tx.type === 'give') {
+            const b = Number(tx.bandha) || 0;
+            hist.push({
+              type: 'USED',
+              label: '👩 Ladies',
+              badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+              date: tx.date || '',
+              time: tx.time || '',
+              qty: b,
+              unit: 'બાંધા',
+              weight: Number(tx.weight) || 0,
+              amount: Number(tx.wageAmount) || 0,
+              party: wName,
+              note: tx.note || ''
+            });
+          }
+        });
+      } else {
+        const rmId = String(row.id || '').replace(/^raw_/, '');
+        accEntries.forEach(e => {
+          if (e.kind === 'admin_adj' && e.adjTarget === 'raw' && e.purchaseItemId === rmId) {
+            const q = Number(e.adjQty) || 0;
+            hist.push({
+              type: 'ADD',
+              label: e.adjDir === 'less' ? '➖ Less' : '➕ Add',
+              badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+              date: e.date || '',
+              time: e.time || '',
+              qty: (e.adjDir === 'less' ? -q : q),
+              unit: row.unit,
+              amount: Number(e.amount) || 0,
+              party: e.partyName || '',
+              note: e.note || ''
+            });
+          } else if (e.kind === 'purchase') {
+            if (Array.isArray(e.billItems) && e.billItems.length > 0) {
+              e.billItems.forEach(bi => {
+                if (bi.itemId === rmId || (bi.itemName && bi.itemName === row.name)) {
+                  hist.push({
+                    type: 'PUR',
+                    label: '🛒 પરચેઝ',
+                    badgeClass: 'bg-blue-100 text-blue-900 border-blue-300',
+                    date: e.date || '',
+                    time: e.time || '',
+                    qty: Number(bi.qty) || 0,
+                    unit: row.unit,
+                    amount: Number(bi.amount) || 0,
+                    party: e.partyName || '',
+                    note: e.note || ''
+                  });
+                }
+              });
+            } else if (e.purchaseItemId === rmId) {
+              hist.push({
+                type: 'PUR',
+                label: '🛒 પરચેઝ',
+                badgeClass: 'bg-blue-100 text-blue-900 border-blue-300',
+                date: e.date || '',
+                time: e.time || '',
+                qty: Number(e.qty ?? e.weight ?? e.bandha ?? 0) || 0,
+                unit: row.unit,
+                amount: Number(e.amount) || 0,
+                party: e.partyName || '',
+                note: e.note || ''
+              });
+            }
+          } else if (e.kind === 'sales' && e.purchaseItemId === rmId) {
+            hist.push({
+              type: 'SALE',
+              label: '📈 સેલ્સ',
+              badgeClass: 'bg-purple-100 text-purple-900 border-purple-300',
+              date: e.date || '',
+              time: e.time || '',
+              qty: Number(e.qty ?? e.bandha ?? 0) || 0,
+              unit: row.unit,
+              amount: Number(e.amount) || 0,
+              party: e.partyName || '',
+              note: e.note || ''
+            });
+          }
+        });
+      }
+
+      hist.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      return hist;
+    }
+
+    function openItemWiseStockReportModal(filterId) {
       if (filterId) selectedItemStockId = filterId;
       const allRows = buildItemWiseStockRows();
       const visibleRows = selectedItemStockId === 'ALL'
@@ -6800,7 +6968,7 @@ function openItemWiseStockReportModal(filterId) {
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
           <div>
             <h3 class="text-base font-extrabold text-indigo-950">📦 આઈટમ-વાઈઝ સ્ટોક રિપોર્ટ</h3>
-            <p class="text-[10px] font-bold text-slate-500">4 Color: Add • Mfg(2x) • Ladies(Info) • Sale • Close | Raw: Add/Pur/Used/Sale/Close</p>
+            <p class="text-[10px] font-bold text-slate-500">4 Color: Add • Mfg(2x) • Ladies(2x) • Staff(2x) • Sale • Close</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
@@ -6828,10 +6996,11 @@ function openItemWiseStockReportModal(filterId) {
                 <div class="font-extrabold text-slate-900 truncate">${escapeHtml(dispName(r.name))} <span class="text-[10px] text-slate-500">(${escapeHtml(r.unit)})</span></div>
                 <div class="flex items-center gap-1.5 shrink-0"><span class="font-extrabold text-indigo-800">${fmtRs(r.value)}</span><span class="text-[10px] font-extrabold text-indigo-600 bg-indigo-100 px-1.5 py-0.5 rounded-md">ફૂલ →</span></div>
               </div>
-              <div class="grid grid-cols-5 gap-1 text-[10px] text-center font-bold">
+              <div class="grid grid-cols-6 gap-1 text-[9px] text-center font-bold">
                 <div class="bg-white rounded-lg p-1 border border-slate-200"><div class="text-slate-500">Add</div><div class="text-slate-900">${fmtNum(r.openingAdd)}</div></div>
                 <div class="bg-indigo-50 rounded-lg p-1 border border-indigo-200"><div class="text-indigo-700">Mfg(2x)</div><div class="text-indigo-950">${fmtNum(r.mfgQty)}</div></div>
                 <div class="bg-amber-50 rounded-lg p-1 border border-amber-200"><div class="text-amber-800">Ladies</div><div class="text-amber-950">${fmtNum(r.ladiesBox)}</div></div>
+                <div class="bg-cyan-50 rounded-lg p-1 border border-cyan-200"><div class="text-cyan-800">Staff</div><div class="text-cyan-950">${fmtNum(r.staffBox)}</div></div>
                 <div class="bg-purple-50 rounded-lg p-1 border border-purple-200"><div class="text-purple-700">Sale</div><div class="text-purple-950">${fmtNum(r.sold)}</div></div>
                 <div class="bg-emerald-50 rounded-lg p-1 border border-emerald-200"><div class="text-emerald-700">Close</div><div class="text-emerald-950">${fmtNum(r.closing)}</div></div>
               </div>
@@ -6859,7 +7028,7 @@ function openItemWiseStockReportModal(filterId) {
       `);
     }
 
-function openItemFullDetailModal(itemId, typeFilter) {
+    function openItemFullDetailModal(itemId, typeFilter) {
       if (typeFilter) itemHistoryTypeFilter = typeFilter;
       const allRows = buildItemWiseStockRows();
       const row = allRows.find(r => r.id === itemId);
@@ -6892,12 +7061,13 @@ function openItemFullDetailModal(itemId, typeFilter) {
       ];
 
       const summaryCardsHtml = row.isMainColor ? `
-        <div class="grid grid-cols-5 gap-1 text-[10px] text-center font-bold mb-2.5">
-          <div class="bg-slate-50 rounded-lg p-1.5 border border-slate-200"><div class="text-slate-500">Add</div><div class="text-slate-900">${fmtNum(row.openingAdd)}</div></div>
-          <div class="bg-indigo-50 rounded-lg p-1.5 border border-indigo-200"><div class="text-indigo-700">Mfg(2x)</div><div class="text-indigo-950">${fmtNum(row.mfgQty)}</div></div>
-          <div class="bg-amber-50 rounded-lg p-1.5 border border-amber-200"><div class="text-amber-800">Ladies</div><div class="text-amber-950">${fmtNum(row.ladiesBox)}</div></div>
-          <div class="bg-purple-50 rounded-lg p-1.5 border border-purple-200"><div class="text-purple-700">Sale</div><div class="text-purple-950">${fmtNum(row.sold)}</div></div>
-          <div class="bg-emerald-50 rounded-lg p-1.5 border border-emerald-200"><div class="text-emerald-700">Close</div><div class="text-emerald-950">${fmtNum(row.closing)}</div></div>
+        <div class="grid grid-cols-6 gap-1 text-[9px] text-center font-bold mb-2.5">
+          <div class="bg-slate-50 rounded-lg p-1 border border-slate-200"><div class="text-slate-500">Add</div><div class="text-slate-900">${fmtNum(row.openingAdd)}</div></div>
+          <div class="bg-indigo-50 rounded-lg p-1 border border-indigo-200"><div class="text-indigo-700">Mfg(2x)</div><div class="text-indigo-950">${fmtNum(row.mfgQty)}</div></div>
+          <div class="bg-amber-50 rounded-lg p-1 border border-amber-200"><div class="text-amber-800">Ladies</div><div class="text-amber-950">${fmtNum(row.ladiesBox)}</div></div>
+          <div class="bg-cyan-50 rounded-lg p-1 border border-cyan-200"><div class="text-cyan-800">Staff</div><div class="text-cyan-950">${fmtNum(row.staffBox)}</div></div>
+          <div class="bg-purple-50 rounded-lg p-1 border border-purple-200"><div class="text-purple-700">Sale</div><div class="text-purple-950">${fmtNum(row.sold)}</div></div>
+          <div class="bg-emerald-50 rounded-lg p-1 border border-emerald-200"><div class="text-emerald-700">Close</div><div class="text-emerald-950">${fmtNum(row.closing)}</div></div>
         </div>
         <div class="bg-slate-950 text-white rounded-2xl p-2.5 mb-2.5 text-[11px] flex items-center justify-between flex-wrap gap-2">
           <span>🏭 Mfg(2x): <b class="text-indigo-300">${fmtNum(sumMfgQty)}</b></span>
@@ -6976,7 +7146,7 @@ function openItemFullDetailModal(itemId, typeFilter) {
       `);
     }
 
-function downloadItemWiseStockCSV() {
+    function downloadItemWiseStockCSV() {
       const allRows = buildItemWiseStockRows();
       const rows = visibleRows = (selectedItemStockId === 'ALL' ? allRows : allRows.filter(r => r.id === selectedItemStockId));
       const csvRows = [
