@@ -3468,6 +3468,26 @@ function resolvePayerForCurrentSession(selectId) {
         ...staffUsersArr.filter(u => u.status !== 'deactivated').map(u => ({ id: u.id, name: '👷 ' + dispName(u.name) }))
       ].map(pk => ({ ...pk, sum: getStaffPocketSummary(pk.id) })).filter(pk => pk.sum.givenToStaff > 0 || pk.sum.spentByStaff > 0 || pk.sum.balance > 0);
 
+      const unpaidByWorkerAndDate = {};
+      const unpaidByDateWorkers = {};
+      Object.keys(workerWageBuckets).forEach(wKey => {
+        const buckets = workerWageBuckets[wKey] || [];
+        const wObj = db.workers.find(x => x.id === wKey);
+        const wName = wObj ? wObj.name : 'કારીગર';
+        buckets.forEach(bk => {
+          const remW = Math.max(0, Math.round(((Number(bk.wage) || 0) - (Number(bk.settled) || 0)) * 100) / 100);
+          if (remW <= 0) return;
+          if (!unpaidByWorkerAndDate[wKey]) unpaidByWorkerAndDate[wKey] = [];
+          unpaidByWorkerAndDate[wKey].push({ date: bk.dateKey, due: remW });
+
+          if (!unpaidByDateWorkers[bk.dateKey]) unpaidByDateWorkers[bk.dateKey] = {};
+          if (!unpaidByDateWorkers[bk.dateKey][wKey]) {
+            unpaidByDateWorkers[bk.dateKey][wKey] = { workerId: wKey, name: wName, due: 0 };
+          }
+          unpaidByDateWorkers[bk.dateKey][wKey].due = Math.round((unpaidByDateWorkers[bk.dateKey][wKey].due + remW) * 100) / 100;
+        });
+      });
+
       const workerDueList = db.workers
         .map(w => {
           const ws = getWorkerSummary(w.id);
@@ -3638,6 +3658,24 @@ function resolvePayerForCurrentSession(selectId) {
                       `}
                     </div>
                   </div>
+                  ${(() => {
+                    const uMap = unpaidByDateWorkers[d.date] || {};
+                    const uList = Object.values(uMap).sort((a, b) => b.due - a.due);
+                    if (uList.length === 0) return '';
+                    return `
+                      <div class="pt-1.5 border-t border-amber-200/80 space-y-1">
+                        <div class="text-[10px] font-extrabold text-rose-800">⚠️ ${appLang === 'en' ? 'Unpaid on this date:' : appLang === 'hi' ? 'इस तारीख के बाकी नाम:' : 'આ તારીખના બાકી નામો (ટચ કરો):'}</div>
+                        <div class="flex flex-wrap gap-1">
+                          ${uList.map(uw => `
+                            <button type="button" onclick="closeModal(); openWorkerProfile('${uw.workerId}');"
+                              class="text-[10px] font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-300 rounded-lg px-2 py-0.5 transition">
+                              👩 ${escapeHtml(dispName(uw.name))}: ${fmtRs(uw.due)}
+                            </button>
+                          `).join('')}
+                        </div>
+                      </div>
+                    `;
+                  })()}
                   ${pocketDetailHtml}
                   ${prodTagsBlockHtml}
                   ${visibleItemsBlockHtml}
@@ -3667,6 +3705,11 @@ function resolvePayerForCurrentSession(selectId) {
                     ? `<div class="text-xs font-extrabold text-emerald-700">${t('advanceCredit')} ${fmtRs(wk.advanceCredit)}</div>`
                     : `<div class="text-sm font-extrabold text-amber-700">${fmtRs(wk.dueWage)}</div>`
                   }
+                  ${(() => {
+                    const ud = unpaidByWorkerAndDate[wk.workerId] || [];
+                    if (ud.length === 0) return '';
+                    return `<div class="text-[9px] font-extrabold text-rose-700 mt-0.5">${ud.map(x => `${formatDisplayDate(x.date)}: ${fmtRs(x.due)}`).join(' • ')}</div>`;
+                  })()}
                 </div>
               </div>
             `).join('')}
