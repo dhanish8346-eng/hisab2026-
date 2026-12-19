@@ -3586,6 +3586,38 @@ function resolvePayerForCurrentSession(selectId) {
                 `<span class="text-[10px] font-bold bg-indigo-50 border border-indigo-200 text-indigo-900 px-2 py-0.5 rounded-lg">💼 ${escapeHtml(nm)} પોકેટ: ${fmtRs(pInfo.byStaff[nm])}</span>`
               ).join('');
 
+              const pocketDetailHtml = (fundedAmt > 0 || staffPaidTags) ? `
+                <div class="bg-white/90 border border-slate-200/90 rounded-xl p-2 space-y-1">
+                  <div class="flex flex-wrap gap-1">
+                    ${pocketGivenTags}
+                    ${staffPaidTags}
+                  </div>
+                  ${fundedAmt > 0 ? `
+                    <div class="text-[10px] font-bold text-slate-700 flex items-center justify-between">
+                      <span>${appLang === 'en' ? 'Pocket Given:' : appLang === 'hi' ? 'पॉकेट में दिया:' : 'પોકેટમાં આપેલ:'} <b>${fmtRs(fundedAmt)}</b></span>
+                      <span>${appLang === 'en' ? 'Left With Staff:' : appLang === 'hi' ? 'स्टाफ के पास बाकी:' : 'સ્ટાફ પાસે બાકી:'} <b class="${Math.max(0, fundedAmt - d.paidAmount) > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(Math.max(0, fundedAmt - d.paidAmount))}</b></span>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : '';
+
+              const prodTagsBlockHtml = prodTags ? `<div class="flex flex-wrap gap-1">${prodTags}</div>` : '';
+              const visibleItemsBlockHtml = visibleItems.length > 0 ? `
+                <div class="pt-1.5 border-t border-slate-200/80 space-y-1">
+                  ${visibleItems.slice(0, 6).map(it => `
+                    <div class="flex items-center justify-between text-[11px] bg-white rounded-xl px-2.5 py-1 border border-slate-200/60">
+                      <span class="font-bold text-slate-800 truncate">
+                        👩 ${escapeHtml(dispName(it.workerName))} • <span class="text-slate-600">${it.product.short}</span> ${it.bandha > 0 ? `(${fmtNum(it.bandha)} ${t('bandha')})` : ''}
+                      </span>
+                      <span class="font-extrabold text-indigo-700 shrink-0">
+                        ${it.wage > 0 ? fmtRs(it.wage) : ''}${it.paid > 0 ? (it.wage > 0 ? ' / ' : '') + t('paidShort') + ' ' + fmtRs(it.paid) : ''}
+                      </span>
+                    </div>
+                  `).join('')}
+                  ${visibleItems.length > 6 ? `<div class="text-[10px] font-bold text-slate-500 text-right">+${visibleItems.length - 6} ${t('moreEntries')}</div>` : ''}
+                </div>
+              ` : '';
+
               return `
                 <div class="rounded-2xl p-3 border-2 ${cardBorderCls} space-y-2 transition">
                   <div class="flex items-start justify-between gap-2">
@@ -3608,36 +3640,9 @@ function resolvePayerForCurrentSession(selectId) {
                       `}
                     </div>
                   </div>
-                  ${(fundedAmt > 0 || staffPaidTags) ? `
-                    <div class="bg-white/90 border border-slate-200/90 rounded-xl p-2 space-y-1">
-                      <div class="flex flex-wrap gap-1">
-                        ${pocketGivenTags}
-                        ${staffPaidTags}
-                      </div>
-                      ${fundedAmt > 0 ? `
-                        <div class="text-[10px] font-bold text-slate-700 flex items-center justify-between">
-                          <span>${appLang === 'en' ? 'Pocket Given:' : appLang === 'hi' ? 'पॉकेट में दिया:' : 'પોકેટમાં આપેલ:'} <b>${fmtRs(fundedAmt)}</b></span>
-                          <span>${appLang === 'en' ? 'Left With Staff:' : appLang === 'hi' ? 'स्टाफ के पास बाकी:' : 'સ્ટાફ પાસે બાકી:'} <b class="${Math.max(0, fundedAmt - d.paidAmount) > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(Math.max(0, fundedAmt - d.paidAmount))}</b></span>
-                        </div>
-                      ` : ''}
-                    </div>
-                  ` : ''}`
-                  ${prodTags ? `<div class="flex flex-wrap gap-1">${prodTags}</div>` : ''}
-                  ${visibleItems.length > 0 ? `
-                    <div class="pt-1.5 border-t border-slate-200/80 space-y-1">
-                      ${visibleItems.slice(0, 6).map(it => `
-                        <div class="flex items-center justify-between text-[11px] bg-white rounded-xl px-2.5 py-1 border border-slate-200/60">
-                          <span class="font-bold text-slate-800 truncate">
-                            👩 ${escapeHtml(dispName(it.workerName))} • <span class="text-slate-600">${it.product.short}</span> ${it.bandha > 0 ? `(${fmtNum(it.bandha)} ${t('bandha')})` : ''}
-                          </span>
-                          <span class="font-extrabold text-indigo-700 shrink-0">
-                            ${it.wage > 0 ? fmtRs(it.wage) : ''}${it.paid > 0 ? (it.wage > 0 ? ' / ' : '') + t('paidShort') + ' ' + fmtRs(it.paid) : ''}
-                          </span>
-                        </div>
-                      `).join('')}
-                      ${visibleItems.length > 6 ? `<div class="text-[10px] font-bold text-slate-500 text-right">+${visibleItems.length - 6} ${t('moreEntries')}</div>` : ''}
-                    </div>
-                  ` : ''}
+                  ${pocketDetailHtml}
+                  ${prodTagsBlockHtml}
+                  ${visibleItemsBlockHtml}
                 </div>
               `;
             }).join('')}
