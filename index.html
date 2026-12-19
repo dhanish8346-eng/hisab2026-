@@ -3357,7 +3357,16 @@ function resolvePayerForCurrentSession(selectId) {
       const datePocketInfo = {};
       const staffPocketAllocByDate = {};
 
-      (db.transactions || []).forEach(tx => {
+      // Per-worker FIFO (Oldest-First) wage allocation so older dates settle before newer dates
+      const workerWageBuckets = {};
+      const workerPaidPool = {};
+      const workerPayerByDate = {};
+
+      const sortedAllTxs = (db.transactions || [])
+        .slice()
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+
+      sortedAllTxs.forEach(tx => {
         if (tx.type === 'staff_fund') {
           const dt = tx.date || '—';
           const amt = Number(tx.paidAmount) || 0;
@@ -3387,21 +3396,26 @@ function resolvePayerForCurrentSession(selectId) {
         const paid = Number(tx.paidAmount) || 0;
         const b = Number(tx.bandha) || 0;
         const w = db.workers.find(x => x.id === tx.workerId);
+        const wKey = tx.workerId || ('unknown_' + dt);
 
         dateMap[dt].wageEarned = Math.round((dateMap[dt].wageEarned + wage) * 100) / 100;
         if (wage > 0) {
           dateMap[dt].byProd[pid] = Math.round((dateMap[dt].byProd[pid] + wage) * 100) / 100;
+          if (!workerWageBuckets[wKey]) workerWageBuckets[wKey] = [];
+          workerWageBuckets[wKey].push({ dateKey: dt, wage: wage, settled: 0 });
         }
+
         if (paid > 0) {
-          dateMap[dt].paidAmount = Math.round((dateMap[dt].paidAmount + paid) * 100) / 100;
-          dateMap[dt].rawPaid = dateMap[dt].paidAmount;
+          dateMap[dt].rawPaid = Math.round((dateMap[dt].rawPaid + paid) * 100) / 100;
+          workerPaidPool[wKey] = Math.round(((workerPaidPool[wKey] || 0) + paid) * 100) / 100;
 
           const pName = (tx.paidByStaffId && tx.paidByStaffId !== ADMIN_POCKET_ID)
             ? dispName(tx.paidByStaffName || (staffUsersArr.find(u => u.id === tx.paidByStaffId)?.name) || 'સ્ટાફ')
             : (tx.paidByStaffName ? dispName(tx.paidByStaffName) : (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન'));
-          if (!staffPocketAllocByDate[dt]) staffPocketAllocByDate[dt] = {};
-          staffPocketAllocByDate[dt][pName] = Math.round(((staffPocketAllocByDate[dt][pName] || 0) + paid) * 100) / 100;
+          if (!workerPayerByDate[wKey]) workerPayerByDate[wKey] = {};
+          workerPayerByDate[wKey][dt] = pName;
         }
+
         if (wage > 0 || paid > 0 || b > 0) {
           dateMap[dt].items.push({
             workerName: w ? w.name : 'કારીગર',
@@ -3412,6 +3426,39 @@ function resolvePayerForCurrentSession(selectId) {
             paid: paid
           });
         }
+      });
+
+      const settledByDate = {};
+      const settledByWorkerDate = {};
+
+      Object.keys(workerWageBuckets).forEach(wKey => {
+        let pool = workerPaidPool[wKey] || 0;
+        const buckets = workerWageBuckets[wKey];
+        buckets.forEach(bk => {
+          if (pool <= 0) return;
+          const take = Math.min(bk.wage, pool);
+          bk.settled = Math.round(take * 100) / 100;
+          pool = Math.round((pool - take) * 100) / 100;
+          settledByDate[bk.dateKey] = Math.round(((settledByDate[bk.dateKey] || 0) + take) * 100) / 100;
+
+          const payerMap = workerPayerByDate[wKey] || {};
+          const payerDates = Object.keys(payerMap).sort();
+          const pName = payerMap[bk.dateKey] || (payerDates.length > 0 ? payerMap[payerDates[payerDates.length - 1]] : (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન'));
+
+          if (!settledByWorkerDate[bk.dateKey]) settledByWorkerDate[bk.dateKey] = {};
+          settledByWorkerDate[bk.dateKey][pName] = Math.round(((settledByWorkerDate[bk.dateKey][pName] || 0) + take) * 100) / 100;
+        });
+
+        // If a worker was paid more than total earned wage (advance), keep excess on their latest date
+        if (pool > 0 && buckets.length > 0) {
+          const lastDt = buckets[buckets.length - 1].dateKey;
+          settledByDate[lastDt] = Math.round(((settledByDate[lastDt] || 0) + pool) * 100) / 100;
+        }
+      });
+
+      Object.keys(dateMap).forEach(dt => {
+        dateMap[dt].paidAmount = settledByDate[dt] || 0;
+        staffPocketAllocByDate[dt] = settledByWorkerDate[dt] || {};
       });
 
       const dateList = Object.values(dateMap).sort((a, b) => b.date.localeCompare(a.date));
