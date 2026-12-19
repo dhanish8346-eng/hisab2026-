@@ -3711,17 +3711,31 @@ function resolvePayerForCurrentSession(selectId) {
                     </div>
                   </div>
                   ${(() => {
-                    const seenW = {};
-                    (d.items || []).forEach(it => {
-                      const wObj = db.workers.find(x => x.name === it.workerName);
-                      const wKey = wObj ? wObj.id : ('nm_' + it.workerName);
-                      if (!seenW[wKey]) {
-                        seenW[wKey] = { workerId: wObj ? wObj.id : '', name: it.workerName, wage: 0 };
+                    const dateBucketMap = {};
+                    (db.transactions || []).forEach(tx => {
+                      if (tx.type === 'staff_fund' || tx.date !== d.date) return;
+                      const wAmt = Number(tx.wageAmount) || 0;
+                      if (wAmt <= 0) return;
+                      const wObj = db.workers.find(x => x.id === tx.workerId);
+                      const wKey = tx.workerId || ('nm_' + tx.id);
+                      if (!dateBucketMap[wKey]) {
+                        dateBucketMap[wKey] = {
+                          workerId: wObj ? wObj.id : '',
+                          name: wObj ? wObj.name : 'કારીગર',
+                          wage: 0,
+                          directPaid: 0
+                        };
                       }
-                      seenW[wKey].wage = Math.round((seenW[wKey].wage + (Number(it.wage) || 0)) * 100) / 100;
+                      dateBucketMap[wKey].wage = Math.round((dateBucketMap[wKey].wage + wAmt) * 100) / 100;
+                      dateBucketMap[wKey].directPaid = Math.round((dateBucketMap[wKey].directPaid + (Number(tx.paidAmount) || 0)) * 100) / 100;
                     });
-                    const chips = Object.values(seenW).filter(x => x.wage > 0);
+                    const chips = Object.values(dateBucketMap).filter(x => x.wage > 0);
                     if (chips.length === 0) return '';
+
+                    const remDatePool = Math.max(0, Number(d.paidAmount) || 0);
+                    let fifoRemaining = remDatePool;
+                    const sortedChips = chips.slice().sort((a, b) => a.name.localeCompare(b.name));
+
                     const advChips = Object.entries(workerAdvanceInfo)
                       .filter(([wKey, adv]) => adv > 0 && (workerWageBuckets[wKey] || []).some(bk => bk.dateKey === d.date))
                       .map(([wKey, adv]) => {
@@ -3732,6 +3746,7 @@ function resolvePayerForCurrentSession(selectId) {
                           💎 ${escapeHtml(dispName(nm))}: +${fmtRs(adv)} ${appLang === 'en' ? 'Adv' : appLang === 'hi' ? 'एडवांस' : 'એડવાન્સ'}
                         </button>`;
                       });
+
                     return `
                       <div class="pt-1.5 border-t border-amber-200/80 space-y-1">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -3743,17 +3758,35 @@ function resolvePayerForCurrentSession(selectId) {
                           </span>
                         </div>
                         <div class="flex flex-wrap gap-1">
-                          ${chips.map(ch => {
-                            const st = (workerDateStatusMap[ch.workerId] && workerDateStatusMap[ch.workerId][d.date]) || 'unpaid';
-                            const remDue = (unpaidByDateWorkers[d.date] && unpaidByDateWorkers[d.date][ch.workerId]) ? unpaidByDateWorkers[d.date][ch.workerId].due : 0;
+                          ${sortedChips.map(ch => {
+                            const ws = ch.workerId ? getWorkerSummary(ch.workerId) : null;
+                            const bkForDate = (workerWageBuckets[ch.workerId] || []).find(bk => bk.dateKey === d.date);
+                            const bkSettled = bkForDate ? (Number(bkForDate.settled) || 0) : 0;
+                            const bkWage = bkForDate ? (Number(bkForDate.wage) || ch.wage) : ch.wage;
+                            const remForChip = Math.max(0, Math.round((bkWage - bkSettled) * 100) / 100);
+
+                            // Strict per-worker, per-date accounting check:
+                            // 1) If this worker's overall account balance is 0 (and no advance), green.
+                            // 2) If FIFO settled for this date's wage bucket covers it (remForChip <= 0.01), green.
+                            // 3) If partially settled on this date, orange.
+                            // 4) Otherwise red (unpaid) — never force-green a worker just because the day total happened to match.
+                            let st = 'unpaid';
+                            if (ws && ws.dueWage <= 0 && ws.advanceCredit <= 0) {
+                              st = 'paid';
+                            } else if (remForChip <= 0.01) {
+                              st = 'paid';
+                            } else if (bkSettled > 0.01) {
+                              st = 'partial';
+                            }
+
                             let cls = 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300';
-                            let lbl = `${escapeHtml(dispName(ch.name))}: ${fmtRs(remDue > 0 ? remDue : ch.wage)}`;
+                            let lbl = `${escapeHtml(dispName(ch.name))}: ${fmtRs(remForChip > 0 ? remForChip : ch.wage)}`;
                             if (st === 'paid') {
                               cls = 'bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border-emerald-400';
                               lbl = `✓ ${escapeHtml(dispName(ch.name))}: ${fmtRs(ch.wage)}`;
                             } else if (st === 'partial') {
                               cls = 'bg-orange-100 hover:bg-orange-200 text-orange-950 border-orange-400';
-                              lbl = `◐ ${escapeHtml(dispName(ch.name))}: ${fmtRs(remDue)}`;
+                              lbl = `◐ ${escapeHtml(dispName(ch.name))}: ${fmtRs(remForChip)}`;
                             }
                             return `
                               <button type="button" onclick="closeModal(); ${ch.workerId ? `openWorkerProfile('${ch.workerId}');` : ''}"
