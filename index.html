@@ -3473,17 +3473,19 @@ function resolvePayerForCurrentSession(selectId) {
       const workerAdvanceInfo = {};
       Object.keys(workerWageBuckets).forEach(wKey => {
         const buckets = workerWageBuckets[wKey] || [];
-        const poolTotal = workerPaidPool[wKey] || 0;
-        const totalWageW = buckets.reduce((s, b) => s + (Number(b.wage) || 0), 0);
-        if (poolTotal > totalWageW + 0.01) {
-          workerAdvanceInfo[wKey] = Math.round((poolTotal - totalWageW) * 100) / 100;
+        const wObj = db.workers.find(x => x.id === wKey);
+        const ws = wObj ? getWorkerSummary(wObj.id) : null;
+        if (ws && ws.advanceCredit > 0) {
+          workerAdvanceInfo[wKey] = ws.advanceCredit;
         }
         workerDateStatusMap[wKey] = {};
         buckets.forEach(bk => {
           const wAmt = Number(bk.wage) || 0;
           const sAmt = Number(bk.settled) || 0;
           if (wAmt <= 0) return;
-          if (sAmt >= wAmt - 0.01) {
+          if (ws && ws.dueWage <= 0) {
+            workerDateStatusMap[wKey][bk.dateKey] = 'paid';
+          } else if (sAmt >= wAmt - 0.01) {
             workerDateStatusMap[wKey][bk.dateKey] = 'paid';
           } else if (sAmt > 0.01) {
             workerDateStatusMap[wKey][bk.dateKey] = 'partial';
@@ -3493,15 +3495,22 @@ function resolvePayerForCurrentSession(selectId) {
         });
       });
 
+      const workerNetDueMap = {};
+      db.workers.forEach(w => {
+        const ws = getWorkerSummary(w.id);
+        workerNetDueMap[w.id] = ws.dueWage;
+      });
+
       const unpaidByWorkerAndDate = {};
       const unpaidByDateWorkers = {};
       Object.keys(workerWageBuckets).forEach(wKey => {
         const buckets = workerWageBuckets[wKey] || [];
         const wObj = db.workers.find(x => x.id === wKey);
         const wName = wObj ? wObj.name : 'કારીગર';
+        const wNetDue = workerNetDueMap[wKey] || 0;
         buckets.forEach(bk => {
           const remW = Math.max(0, Math.round(((Number(bk.wage) || 0) - (Number(bk.settled) || 0)) * 100) / 100);
-          if (remW <= 0) return;
+          if (remW <= 0 || wNetDue <= 0) return;
           if (!unpaidByWorkerAndDate[wKey]) unpaidByWorkerAndDate[wKey] = [];
           unpaidByWorkerAndDate[wKey].push({ date: bk.dateKey, due: remW });
 
@@ -3577,6 +3586,23 @@ function resolvePayerForCurrentSession(selectId) {
         `;
       } else if (currentDueModalTab === 'by_date') {
         const selProdObj = currentDueDateProdFilter !== 'all' ? getProduct(currentDueDateProdFilter) : null;
+        const advanceWorkersList = db.workers
+          .map(w => ({ w, ws: getWorkerSummary(w.id) }))
+          .filter(x => x.ws.advanceCredit > 0);
+        const advanceStripHtml = advanceWorkersList.length > 0 ? `
+          <div class="bg-sky-50 border-2 border-sky-300 rounded-2xl p-2.5 mb-2 space-y-1.5 text-[11px]">
+            <div class="text-[10px] font-extrabold text-sky-950">💎 ${appLang === 'en' ? 'Advance Paid Workers (Tap to Open):' : appLang === 'hi' ? 'एडवांस भुगतान वाले नाम (टच करें):' : 'એડવાન્સ મજૂરી ચૂકવાયેલ નામો (ટચ કરો):'}</div>
+            <div class="flex flex-wrap gap-1">
+              ${advanceWorkersList.map(x => `
+                <button type="button" onclick="closeModal(); openWorkerProfile('${x.w.id}');"
+                  class="text-[10px] font-extrabold bg-white hover:bg-sky-100 text-sky-950 border border-sky-400 rounded-lg px-2 py-0.5 transition">
+                  💎 ${escapeHtml(dispName(x.w.name))}: +${fmtRs(x.ws.advanceCredit)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : '';
+
         const pocketStripHtml = activeStaffPocketCards.length > 0 ? `
           <div class="bg-indigo-950 text-white rounded-2xl p-2.5 mb-2 space-y-1.5 text-[11px]">
             <div class="text-[10px] font-extrabold text-amber-300">💼 ${appLang === 'en' ? 'Staff Pocket Summary (Given → Paid to Ladies → Left)' : appLang === 'hi' ? 'स्टाफ पॉकेट सारांश (दिया → लेडीज़ को दिया → बाकी)' : 'સ્ટાફ પોકેટ સ્થિતિ (આપેલ → લેડીઝને ચૂકવેલ → બાકી)'}</div>
@@ -3597,6 +3623,7 @@ function resolvePayerForCurrentSession(selectId) {
           : dateList.filter(d => (d.byProd[currentDueDateProdFilter] || 0) > 0 || d.items.some(it => it.product && it.product.id === currentDueDateProdFilter));
 
         bodyHtml = `
+          ${advanceStripHtml}
           ${pocketStripHtml}
           <div class="flex gap-1 overflow-x-auto no-scrollbar pb-2 mb-2">
             <button type="button" onclick="currentDueDateProdFilter='all'; openDueWageBreakdownModal('by_date');"
@@ -12531,6 +12558,47 @@ function splitBandhaPackets(rawPackets) {
     }
 
 
+    function refreshPartnerTransferBalances(mode) {
+      const cb = getCashBankSummary();
+      const byBank = (cb && cb.byBank) || {};
+      const cashByHolder = (cb && cb.cashByHolder) || {};
+
+      const setText = (id, htmlStr) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = htmlStr;
+      };
+
+      if (mode === 'bank') {
+        const fromId = document.getElementById('ptBankFromSel')?.value || '';
+        const toId = document.getElementById('ptBankToSel')?.value || '';
+        const fBal = (byBank[fromId] && typeof byBank[fromId].balance === 'number') ? byBank[fromId].balance : 0;
+        const tBal = (byBank[toId] && typeof byBank[toId].balance === 'number') ? byBank[toId].balance : 0;
+        setText('ptFromBalBadge', `🏦 ${appLang === 'en' ? 'Balance:' : appLang === 'hi' ? 'बैलेंस:' : 'હાલ બેલેન્સ:'} <b class="${fBal >= 0 ? 'text-rose-800' : 'text-red-700'}">${fmtRs(fBal)}</b>`);
+        setText('ptToBalBadge', `🏦 ${appLang === 'en' ? 'Balance:' : appLang === 'hi' ? 'बैलेंस:' : 'હાલ બેલેન્સ:'} <b class="${tBal >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${fmtRs(tBal)}</b>`);
+      } else if (mode === 'cash') {
+        const fromId = document.getElementById('ptCashFromSel')?.value || 'admin';
+        const toId = document.getElementById('ptCashToSel')?.value || 'admin';
+        const fBal = Number(cashByHolder[fromId]) || 0;
+        const tBal = Number(cashByHolder[toId]) || 0;
+        setText('ptFromBalBadge', `💵 ${appLang === 'en' ? 'Cash Bal:' : appLang === 'hi' ? 'कैश:' : 'હાલ કેશ:'} <b>${fmtRs(fBal)}</b>`);
+        setText('ptToBalBadge', `💵 ${appLang === 'en' ? 'Cash Bal:' : appLang === 'hi' ? 'कैश:' : 'હાલ કેશ:'} <b>${fmtRs(tBal)}</b>`);
+      } else if (mode === 'cash_to_bank') {
+        const fromId = document.getElementById('ptCashFromSel')?.value || 'admin';
+        const toId = document.getElementById('ptBankToSel')?.value || '';
+        const fBal = Number(cashByHolder[fromId]) || 0;
+        const tBal = (byBank[toId] && typeof byBank[toId].balance === 'number') ? byBank[toId].balance : 0;
+        setText('ptFromBalBadge', `💵 ${appLang === 'en' ? 'Cash Bal:' : appLang === 'hi' ? 'कैश:' : 'હાલ કેશ:'} <b>${fmtRs(fBal)}</b>`);
+        setText('ptToBalBadge', `🏦 ${appLang === 'en' ? 'Balance:' : appLang === 'hi' ? 'बैलेंस:' : 'હાલ બેલેન્સ:'} <b>${fmtRs(tBal)}</b>`);
+      } else if (mode === 'bank_to_cash') {
+        const fromId = document.getElementById('ptBankFromSel')?.value || '';
+        const toId = document.getElementById('ptCashToSel')?.value || 'admin';
+        const fBal = (byBank[fromId] && typeof byBank[fromId].balance === 'number') ? byBank[fromId].balance : 0;
+        const tBal = Number(cashByHolder[toId]) || 0;
+        setText('ptFromBalBadge', `🏦 ${appLang === 'en' ? 'Balance:' : appLang === 'hi' ? 'बैलेंस:' : 'હાલ બેલેન્સ:'} <b>${fmtRs(fBal)}</b>`);
+        setText('ptToBalBadge', `💵 ${appLang === 'en' ? 'Cash Bal:' : appLang === 'hi' ? 'कैश:' : 'હાલ કેશ:'} <b>${fmtRs(tBal)}</b>`);
+      }
+    }
+
     function openPartnerTransferModal(initialMode) {
       if (!canUserAccessAccounts() || canUserReadOnlyAccounts()) return;
       const validModes = ['cash', 'bank', 'cash_to_bank', 'bank_to_cash'];
@@ -12539,37 +12607,54 @@ function splitBandhaPackets(rawPackets) {
       const banks = Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0
         ? db.bankAccounts
         : [{ id: 'bnk_company', name: 'Company Bank', holderId: 'company' }];
+      const cb = getCashBankSummary();
+      const byBank = (cb && cb.byBank) || {};
+      const cashByHolder = (cb && cb.cashByHolder) || {};
 
-      const bankOptionsHtml = (selectedIdx) => banks.map((b, i) =>
-        `<option value="${b.id}" ${i === selectedIdx ? 'selected' : ''}>${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))})</option>`
-      ).join('');
+      const bankOptionsHtml = (selectedIdx) => banks.map((b, i) => {
+        const bBal = (byBank[b.id] && typeof byBank[b.id].balance === 'number') ? byBank[b.id].balance : 0;
+        return `<option value="${b.id}" ${i === selectedIdx ? 'selected' : ''}>${escapeHtml(dispName(b.name))} (${escapeHtml(getHolderDisplayName(b.holderId))}) — ${fmtRs(bBal)}</option>`;
+      }).join('');
 
-      const holderOptionsHtml = (selectedIdx) => holders.map((h, i) =>
-        `<option value="${h.id}" ${i === selectedIdx ? 'selected' : ''}>${escapeHtml(h.name)}</option>`
-      ).join('');
+      const holderOptionsHtml = (selectedIdx) => holders.map((h, i) => {
+        const cBal = Number(cashByHolder[h.id]) || 0;
+        return `<option value="${h.id}" ${i === selectedIdx ? 'selected' : ''}>${escapeHtml(h.name)} — ${fmtRs(cBal)}</option>`;
+      }).join('');
 
       let fieldsHtml = '';
       if (mode === 'cash') {
         fieldsHtml = `
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Debit: Cash From (Deduct)' : appLang === 'hi' ? 'डेबिट: किसके कैश से कटेगा?' : 'ડેબિટ: કોની કેશમાંથી બાદ થશે? (આપનાર)'} *</label>
-          <select id="ptCashFromSel" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Debit: Cash From (Deduct)' : appLang === 'hi' ? 'डेबिट: किसके कैश से कटेगा?' : 'ડેબિટ: કોની કેશમાંથી બાદ થશે? (આપનાર)'} *</label>
+            <span id="ptFromBalBadge" class="text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptCashFromSel" onchange="refreshPartnerTransferBalances('cash')" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
             ${holderOptionsHtml(0)}
           </select>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Credit: Cash To (Add)' : appLang === 'hi' ? 'क्रेडिट: किसके कैश में जुड़ेगा?' : 'ક્રેડિટ: કોની કેશમાં ઉમેરાશે? (લેનાર / પાર્ટનર)'} *</label>
-          <select id="ptCashToSel" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Credit: Cash To (Add)' : appLang === 'hi' ? 'क्रेडिट: किसके कैश में जुड़ेगा?' : 'ક્રેડિટ: કોની કેશમાં ઉમેરાશે? (લેનાર / પાર્ટનર)'} *</label>
+            <span id="ptToBalBadge" class="text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptCashToSel" onchange="refreshPartnerTransferBalances('cash')" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
             ${holderOptionsHtml(holders.length > 1 ? 1 : 0)}
           </select>
         `;
       } else if (mode === 'bank') {
         fieldsHtml = `
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Debit: From Bank Account (Deduct)' : appLang === 'hi' ? 'डेबिट: किस बैंक खाते से कटेगा?' : 'ડેબિટ: કયા બેંક ખાતામાંથી બાદ થશે?'} *</label>
-          <select id="ptBankFromSel" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Debit: From Bank Account (Deduct)' : appLang === 'hi' ? 'डेबिट: किस बैंक खाते से कटेगा?' : 'ડેબિટ: કયા બેંક ખાતામાંથી બાદ થશે?'} *</label>
+            <span id="ptFromBalBadge" class="text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptBankFromSel" onchange="refreshPartnerTransferBalances('bank')" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
             ${bankOptionsHtml(0)}
           </select>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Credit: To Bank Account (Add — Company / Self / Partner)' : appLang === 'hi' ? 'क्रेडिट: किस बैंक खाते में जुड़ेगा?' : 'ક્રેડિટ: કયા બેંક ખાતામાં જમા થશે? (કંપની / પોતાનું / પાર્ટનર)'} *</label>
-          <select id="ptBankToSel" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Credit: To Bank Account (Add — Company / Self / Partner)' : appLang === 'hi' ? 'क्रेडिट: किस बैंक खाते में जुड़ेगा?' : 'ક્રેડિટ: કયા બેંક ખાતામાં જમા થશે? (કંપની / પોતાનું / પાર્ટનર)'} *</label>
+            <span id="ptToBalBadge" class="text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptBankToSel" onchange="refreshPartnerTransferBalances('bank')" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
             ${bankOptionsHtml(banks.length > 1 ? 1 : 0)}
           </select>
 
@@ -12580,31 +12665,48 @@ function splitBandhaPackets(rawPackets) {
         `;
       } else if (mode === 'cash_to_bank') {
         fieldsHtml = `
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Debit: Cash From (Deduct)' : appLang === 'hi' ? 'डेबिट: किसके कैश से कटेगा?' : 'ડેબિટ: કોની કેશમાંથી લઈને ભરવું છે?'} *</label>
-          <select id="ptCashFromSel" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Debit: Cash From (Deduct)' : appLang === 'hi' ? 'डेबिट: किसके कैश से कटेगा?' : 'ડેબિટ: કોની કેશમાંથી લઈને ભરવું છે?'} *</label>
+            <span id="ptFromBalBadge" class="text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptCashFromSel" onchange="refreshPartnerTransferBalances('cash_to_bank')" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
             ${holderOptionsHtml(0)}
           </select>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Credit: Deposit Into Bank Account (Company / Self / Partner)' : appLang === 'hi' ? 'क्रेडिट: किस बैंक खाते में जमा करें?' : 'ક્રેડિટ: કયા બેંક ખાતામાં નાખવું છે? (કંપની / પોતાનું / પાર્ટનર)'} *</label>
-          <select id="ptBankToSel" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Credit: Deposit Into Bank Account (Company / Self / Partner)' : appLang === 'hi' ? 'क्रेडिट: किस बैंक खाते में जमा करें?' : 'ક્રેડિટ: કયા બેંક ખાતામાં નાખવું છે? (કંપની / પોતાનું / પાર્ટનર)'} *</label>
+            <span id="ptToBalBadge" class="text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptBankToSel" onchange="refreshPartnerTransferBalances('cash_to_bank')" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
             ${bankOptionsHtml(0)}
           </select>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">📲 ${appLang === 'en' ? 'Deposit / Transfer Mode' : appLang === 'hi' ? 'जमा माध्यम' : 'જમા માધ્યમ'}</label>
+          <label class="block text-xs font-bold text-slate-700 mb-1">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'ट्रांसफर माध्यम' : 'ટ્રાન્સફર માધ્યમ'}</label>
           <select id="ptBankModeSel" class="w-full py-2 px-3 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold mb-2.5">
             ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}">${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
           </select>
         `;
       } else {
         fieldsHtml = `
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Debit: Withdraw From Bank Account (Deduct)' : appLang === 'hi' ? 'डेबिट: किस बैंक खाते से निकालें?' : 'ડેબિટ: કયા બેંક ખાતામાંથી ઉપાડવું છે?'} *</label>
-          <select id="ptBankFromSel" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Debit: Withdraw From Bank Account' : appLang === 'hi' ? 'डेबिट: किस बैंक खाते से निकालें?' : 'ડેબિટ: કયા બેંક ખાતામાંથી ઉપાડવું છે?'} *</label>
+            <span id="ptFromBalBadge" class="text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptBankFromSel" onchange="refreshPartnerTransferBalances('bank_to_cash')" class="w-full py-2.5 px-3 rounded-xl border border-rose-300 bg-rose-50/30 text-xs font-extrabold mb-2.5">
             ${bankOptionsHtml(0)}
           </select>
 
-          <label class="block text-xs font-bold text-slate-700 mb-1">${appLang === 'en' ? 'Credit: Cash Received By (Self / Partner)' : appLang === 'hi' ? 'क्रेडिट: कैश किसके पास जाएगी?' : 'ક્રેડિટ: કેશ કોની પાસે આવશે? (પોતાની / પાર્ટનરની)'} *</label>
-          <select id="ptCashToSel" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="text-xs font-bold text-slate-700">${appLang === 'en' ? 'Credit: Cash To (Add)' : appLang === 'hi' ? 'क्रेडिट: किसके कैश में जोड़ें?' : 'ક્રેડિટ: કોની કેશમાં જમા કરવું છે?'} *</label>
+            <span id="ptToBalBadge" class="text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg"></span>
+          </div>
+          <select id="ptCashToSel" onchange="refreshPartnerTransferBalances('bank_to_cash')" class="w-full py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50/30 text-xs font-extrabold mb-2.5">
             ${holderOptionsHtml(0)}
+          </select>
+
+          <label class="block text-xs font-bold text-slate-700 mb-1">📲 ${appLang === 'en' ? 'Transfer Mode' : appLang === 'hi' ? 'ट्रांसफर माध्यम' : 'ટ્રાન્સફર માધ્યમ'}</label>
+          <select id="ptBankModeSel" class="w-full py-2 px-3 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold mb-2.5">
+            ${BANK_TRANSFER_MODES.map(m => `<option value="${m.id}">${escapeHtml(m[appLang] || m.gu)}</option>`).join('')}
           </select>
         `;
       }
@@ -12613,7 +12715,7 @@ function splitBandhaPackets(rawPackets) {
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <div>
             <h3 class="text-base font-extrabold text-slate-900">🔄 ${appLang === 'en' ? 'Cash & Bank Transfer' : appLang === 'hi' ? 'कैश और बैंक ट्रांसफर' : 'કેશ & બેંક ટ્રાન્સફર'}</h3>
-            <p class="text-[11px] font-bold text-slate-500">${appLang === 'en' ? 'Cash ↔ Cash, Bank ↔ Bank, Cash → Bank, Bank → Cash (Self / Company / Partner)' : appLang === 'hi' ? 'कैश ↔ कैश, बैंक ↔ बैंक, कैश → बैंक, बैंक → कैश' : 'કેશ ↔ કેશ, બેંક ↔ બેંક, કેશ → બેંક, બેંક → કેશ (પોતાનું / કંપની / પાર્ટનર)'}</p>
+            <p class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'Cash ↔ Cash, Bank ↔ Bank, Cash → Bank, Bank → Cash' : appLang === 'hi' ? 'कैश ↔ कैश, बैंक ↔ बैंक, कैश → बैंक, बैंक → कैश' : 'કેશ ↔ કેશ, બેંક ↔ બેંક, કેશ → બેંક, બેંક → કેશ (પોતાનું / કંપની / પાર્ટનર)'}</p>
           </div>
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
@@ -12640,15 +12742,19 @@ function splitBandhaPackets(rawPackets) {
         ${fieldsHtml}
 
         <label class="block text-xs font-bold text-slate-700 mb-1">₹ *</label>
-        <input id="ptAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0" class="w-full py-2.5 px-3 rounded-xl border-2 border-indigo-400 text-base font-extrabold mb-2.5" />
+        <input id="ptAmtInp" type="number" step="0.01" inputmode="decimal" placeholder="0"
+          class="w-full py-2.5 px-3 rounded-xl border-2 border-emerald-400 text-base font-extrabold mb-2.5" />
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
-        <input id="ptNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
+        <input id="ptNoteInp" type="text" placeholder="..."
+          class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
-        <button type="button" onclick="submitPartnerTransfer('${mode}')" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg">
-          ✅ ${appLang === 'en' ? 'Transfer Now' : appLang === 'hi' ? 'अभी ट्रांसफर करें' : 'ટ્રાન્સફર સેવ કરો'}
+        <button type="button" onclick="submitPartnerTransfer('${mode}')"
+          class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg">
+          ✅ ${appLang === 'en' ? 'Save Transfer' : appLang === 'hi' ? 'ट्रांसफर सेव करें' : 'ટ્રાન્સફર સેવ કરો'}
         </button>
       `);
+      refreshPartnerTransferBalances(mode);
     }
 
     async function submitPartnerTransfer(mode) {
