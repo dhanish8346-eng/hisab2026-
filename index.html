@@ -2161,7 +2161,7 @@ function toggleStaffPocketSourceUi() {
     }
 
         function getPendingWageDatesForStaff(staffId) {
-      // Per-worker FIFO (Oldest-First) so settled dates like 16/12 don't falsely reappear as due
+      // Per-worker FIFO (Oldest-First) + per-product breakdown per date
       const workerBuckets = {};
       const workerPaidPool = {};
 
@@ -2174,10 +2174,13 @@ function toggleStaffPocketSourceUi() {
         const wKey = tx.workerId;
         const wage = Number(tx.wageAmount) || 0;
         const paid = Number(tx.paidAmount) || 0;
+        const bandha = Number(tx.bandha) || 0;
         if (wage > 0) {
           if (!workerBuckets[wKey]) workerBuckets[wKey] = [];
           workerBuckets[wKey].push({
             date: tx.date || '',
+            product: tx.product || 'green',
+            bandha: bandha,
             wage: Math.round(wage * 100) / 100,
             settled: 0
           });
@@ -2206,19 +2209,27 @@ function toggleStaffPocketSourceUi() {
           const rem = Math.max(0, Math.round((bk.wage - bk.settled) * 100) / 100);
           if (rem <= 0.01) return;
           const dt = bk.date || '—';
+          const pid = bk.product || 'green';
           if (!byDate[dt]) {
             byDate[dt] = {
               date: dt,
               totalWage: 0,
               paidWage: 0,
               dueWage: 0,
-              workersCount: new Set()
+              workersCount: new Set(),
+              byProdDue: { green: 0, red: 0, redeagle: 0, blue: 0 },
+              byProdBandha: { green: 0, red: 0, redeagle: 0, blue: 0 }
             };
           }
+          const ratio = bk.wage > 0 ? (rem / bk.wage) : 0;
           byDate[dt].totalWage = Math.round((byDate[dt].totalWage + bk.wage) * 100) / 100;
           byDate[dt].paidWage = Math.round((byDate[dt].paidWage + bk.settled) * 100) / 100;
           byDate[dt].dueWage = Math.round((byDate[dt].dueWage + rem) * 100) / 100;
           byDate[dt].workersCount.add(wKey);
+          if (byDate[dt].byProdDue[pid] !== undefined) {
+            byDate[dt].byProdDue[pid] = Math.round((byDate[dt].byProdDue[pid] + rem) * 100) / 100;
+            byDate[dt].byProdBandha[pid] = Math.round((byDate[dt].byProdBandha[pid] + (bk.bandha * ratio)) * 100) / 100;
+          }
         });
       });
 
@@ -2232,10 +2243,59 @@ function toggleStaffPocketSourceUi() {
       return Math.max(0, Math.round((Number(ps.balance) || 0) * 100) / 100);
     }
 
+    function getSelectedPocketColors() {
+      return Array.from(document.querySelectorAll('.pocket-color-chk:checked')).map(el => el.dataset.prod).filter(Boolean);
+    }
+
+    function getPocketCheckboxDue(el, selectedColors) {
+      const baseDue = Number(el.dataset.due) || 0;
+      if (!selectedColors || selectedColors.length === 0) return baseDue;
+      try {
+        const map = JSON.parse(el.dataset.byProdDue || '{}');
+        return Math.round(selectedColors.reduce((s, pid) => s + (Number(map[pid]) || 0), 0) * 100) / 100;
+      } catch (e) {
+        return baseDue;
+      }
+    }
+
+    function onPocketColorFilterChange() {
+      const targetId = document.getElementById('staffPocketSel')?.value || ADMIN_POCKET_ID;
+      const selectedColors = getSelectedPocketColors();
+      document.querySelectorAll('.pocket-color-pill').forEach(lbl => {
+        const chk = lbl.querySelector('.pocket-color-chk');
+        const active = !!(chk && chk.checked);
+        lbl.classList.toggle('ring-2', active);
+        lbl.classList.toggle('ring-slate-900', active);
+        lbl.classList.toggle('opacity-60', selectedColors.length > 0 && !active);
+      });
+      const pendingDates = getPendingWageDatesForStaff(targetId);
+      const byDt = {};
+      pendingDates.forEach(pd => { byDt[pd.date] = pd; });
+
+      document.querySelectorAll('.pocket-date-chk').forEach(chk => {
+        const dt = chk.dataset.date || '';
+        const pd = byDt[dt];
+        const dueForColor = selectedColors.length === 0
+          ? (Number(chk.dataset.due) || 0)
+          : Math.round(selectedColors.reduce((s, pid) => s + (Number(pd?.byProdDue?.[pid]) || 0), 0) * 100) / 100;
+        const bForColor = selectedColors.length === 0
+          ? 0
+          : Math.round(selectedColors.reduce((s, pid) => s + (Number(pd?.byProdBandha?.[pid]) || 0), 0) * 100) / 100;
+        const lblSpan = chk.closest('label')?.querySelector('.pocket-date-due-lbl');
+        if (lblSpan) {
+          lblSpan.textContent = selectedColors.length > 0
+            ? `${t('pending')}: ${fmtRs(dueForColor)} (${fmtNum(bForColor)} ${t('bandha')})`
+            : `${t('pending')}: ${fmtRs(dueForColor)}`;
+        }
+      });
+      onPocketDateCheckChange();
+    }
+
     function onPocketDateCheckChange() {
       const targetId = document.getElementById('staffPocketSel')?.value || ADMIN_POCKET_ID;
+      const selectedColors = getSelectedPocketColors();
       const chks = Array.from(document.querySelectorAll('.pocket-date-chk:checked'));
-      const sumDue = Math.round(chks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0) * 100) / 100;
+      const sumDue = Math.round(chks.reduce((acc, el) => acc + getPocketCheckboxDue(el, selectedColors), 0) * 100) / 100;
       const amtInp = document.getElementById('staffPocketAmtInp');
       if (amtInp) {
         amtInp.value = chks.length > 0 ? String(sumDue) : '';
@@ -2268,6 +2328,7 @@ function toggleStaffPocketSourceUi() {
       if (!box) return;
       const targetId = document.getElementById('staffPocketSel')?.value || ADMIN_POCKET_ID;
       const pocketBal = getPocketAvailableBalance(targetId);
+      const selectedColors = getSelectedPocketColors();
       const amt = Math.max(0, Number(document.getElementById('staffPocketAmtInp')?.value) || 0);
       const allChks = Array.from(document.querySelectorAll('.pocket-date-chk'));
       const checkedChks = allChks.filter(el => el.checked);
@@ -2277,23 +2338,27 @@ function toggleStaffPocketSourceUi() {
         return;
       }
 
+      const colorTagText = selectedColors.length > 0
+        ? ' [' + selectedColors.map(pid => getProduct(pid).short).join(' + ') + ']'
+        : '';
+
       if (checkedChks.length === 0) {
-        box.innerHTML = `<div class="text-[10px] font-extrabold text-indigo-800 bg-white rounded-lg px-2.5 py-1.5 border border-indigo-200">${appLang === 'en' ? 'Direct Pocket Credit (no date ticked): ' : appLang === 'hi' ? 'सीधे पॉकेट में जमा (कोई तारीख टिक नहीं): ' : 'પોકેટમાં સીધા જમા (કોઈ તારીખ ટિક નથી): '}<b>${fmtRs(amt)}</b></div>`;
+        box.innerHTML = `<div class="text-[10px] font-extrabold text-indigo-800 bg-white rounded-lg px-2.5 py-1.5 border border-indigo-200">${appLang === 'en' ? 'Direct Pocket Credit (no date ticked): ' : appLang === 'hi' ? 'सीधे पॉकेट में जमा (कोई तारीख टिक नहीं): ' : 'પોકેટમાં સીધા જમા (કોઈ તારીખ ટિક નથી): '}<b>${fmtRs(amt)}</b>${escapeHtml(colorTagText)}</div>`;
         return;
       }
 
-      const checkedDueSum = Math.round(checkedChks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0) * 100) / 100;
+      const checkedDueSum = Math.round(checkedChks.reduce((acc, el) => acc + getPocketCheckboxDue(el, selectedColors), 0) * 100) / 100;
 
       let remAmt = amt;
       const lines = checkedChks.map(el => {
         const dt = el.dataset.date || '';
-        const due = Number(el.dataset.due) || 0;
+        const due = getPocketCheckboxDue(el, selectedColors);
         const applied = Math.min(due, remAmt);
         remAmt = Math.max(0, Math.round((remAmt - applied) * 100) / 100);
         const leftAfter = Math.max(0, Math.round((due - applied) * 100) / 100);
         return `
           <div class="flex items-center justify-between text-[10px] bg-white rounded-lg px-2 py-1 border border-indigo-200/80">
-            <span class="font-extrabold text-slate-800">📅 ${formatDisplayDate(dt)} (${appLang === 'en' ? 'Full Due:' : appLang === 'hi' ? 'पूरी बाकी:' : 'પૂરી બાકી:'} ${fmtRs(due)})</span>
+            <span class="font-extrabold text-slate-800">📅 ${formatDisplayDate(dt)}${escapeHtml(colorTagText)} (${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(due)})</span>
             <span class="font-extrabold text-emerald-700">→ ${fmtRs(applied)} ${leftAfter > 0 ? `<span class="text-amber-700">(${t('remShort')} ${fmtRs(leftAfter)})</span>` : `<span class="text-slate-400">✓</span>`}</span>
           </div>
         `;
@@ -2301,7 +2366,7 @@ function toggleStaffPocketSourceUi() {
 
       lines.unshift(`
         <div class="flex items-center justify-between text-[10px] bg-amber-50 rounded-lg px-2 py-1.5 border border-amber-300 font-extrabold text-amber-950">
-          <span>${appLang === 'en' ? 'Selected Date Wage:' : appLang === 'hi' ? 'चयनित तारीख की मज़दूरी:' : 'પસંદ કરેલ તારીખની પૂરી મજૂરી:'} <b>${fmtRs(checkedDueSum)}</b></span>
+          <span>${appLang === 'en' ? 'Selected Due:' : appLang === 'hi' ? 'चयनित बाकी:' : 'પસંદ કરેલ બાકી:'}${escapeHtml(colorTagText)} <b>${fmtRs(checkedDueSum)}</b></span>
           <span class="text-indigo-900">${appLang === 'en' ? 'Held in Pocket:' : appLang === 'hi' ? 'पॉकेट में जमा:' : 'પોકેટમાં પડેલા:'} <b>${fmtRs(pocketBal)}</b></span>
         </div>
       `);
@@ -2355,6 +2420,14 @@ function toggleStaffPocketSourceUi() {
         <div class="bg-indigo-50/80 border-2 border-indigo-200 rounded-2xl p-2.5 mb-3 space-y-2">
           <div class="text-[11px] font-extrabold text-indigo-950">
             ☑️ ${appLang === 'en' ? 'Link Pocket Money to Which Wage Date(s) (Oldest First):' : appLang === 'hi' ? 'किस तारीख की मज़दूरी के लिए पैसे दे रहे हैं? (पुराने पहले):' : 'કઈ તારીખની મજૂરી પેટે પૈસા આપો છો? (જૂની તારીખ પહેલાં):'}
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${PRODUCTS.map(p => `
+              <label class="pocket-color-pill inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-extrabold cursor-pointer transition ${p.cardBg} ${p.textCol}">
+                <input type="checkbox" class="pocket-color-chk w-3.5 h-3.5 accent-slate-900" data-prod="${p.id}" onchange="onPocketColorFilterChange()" />
+                <span>${p.short}</span>
+              </label>
+            `).join('')}
           </div>
           <div id="pocketPendingDatesChecklist" class="space-y-1.5 max-h-36 overflow-y-auto pr-0.5"></div>
           <div id="pocketLinkedAllocationBox" class="space-y-1 pt-1 border-t border-indigo-200"></div>
@@ -2455,10 +2528,11 @@ function toggleStaffPocketSourceUi() {
               <span class="flex items-center gap-2 font-extrabold text-slate-900">
                 <input type="checkbox" class="pocket-date-chk w-4 h-4 accent-indigo-600"
                   data-date="${escapeHtml(pd.date)}" data-due="${pd.dueWage}"
+                  data-by-prod-due="${escapeHtml(JSON.stringify(pd.byProdDue || {}))}"
                   ${i === 0 ? 'checked' : ''} onchange="onPocketDateCheckChange()" />
                 <span>📅 ${formatDisplayDate(pd.date)} <span class="text-[10px] font-semibold text-slate-500">(${pd.workersCount.size} ${t('workersWord')})</span></span>
               </span>
-              <span class="font-extrabold text-amber-700">${t('pending')}: ${fmtRs(pd.dueWage)}</span>
+              <span class="pocket-date-due-lbl font-extrabold text-amber-700">${t('pending')}: ${fmtRs(pd.dueWage)}</span>
             </label>
           `).join('');
         }
@@ -2508,12 +2582,17 @@ async function submitStaffPocketFund() {
       if (amt <= 0) return showToast('₹ > 0');
 
       const linkedDates = Array.from(document.querySelectorAll('.pocket-date-chk:checked')).map(el => el.dataset.date).filter(Boolean);
+      const linkedColors = getSelectedPocketColors();
+      const linkedColorText = linkedColors.length > 0
+        ? linkedColors.map(pid => getProduct(pid).short).join(' + ')
+        : '';
       const linkedDateText = linkedDates.length > 0
         ? linkedDates.map(d => formatDisplayDate(d)).join(', ')
         : '';
+      const tagParts = [linkedDateText ? `તારીખ ${linkedDateText}` : '', linkedColorText].filter(Boolean).join(' • ');
       const finalNote = rawNote
-        ? (linkedDateText && !rawNote.includes(linkedDateText) ? `${rawNote} (${linkedDateText})` : rawNote)
-        : (linkedDateText ? `તારીખ ${linkedDateText} મજૂરી પોકેટ` : 'પોકેટ બેલેન્સ');
+        ? (tagParts && !rawNote.includes(tagParts) ? `${rawNote} (${tagParts})` : rawNote)
+        : (tagParts ? `${tagParts} મજૂરી પોકેટ` : 'પોકેટ બેલેન્સ');
 
       let targetName = '👑 એડમિન પોકેટ';
       let targetPhone = '';
