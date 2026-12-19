@@ -6781,6 +6781,9 @@ function openReadyStockRatesModal() {
     }
 
     function openItemWiseStockReportModal(filterId) {
+      if (!canUserViewSalesAccountReport()) {
+        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન માટે');
+      }
       if (filterId) selectedItemStockId = filterId;
       const allRows = buildItemWiseStockRows();
       const visibleRows = selectedItemStockId === 'ALL'
