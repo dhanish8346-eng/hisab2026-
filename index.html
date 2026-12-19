@@ -2225,8 +2225,9 @@ function toggleStaffPocketSourceUi() {
       const chks = Array.from(document.querySelectorAll('.pocket-date-chk:checked'));
       const sumDue = chks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0);
       const amtInp = document.getElementById('staffPocketAmtInp');
-      if (amtInp && chks.length > 0) {
-        amtInp.value = Math.round(sumDue * 100) / 100;
+      if (amtInp) {
+        amtInp.value = chks.length > 0 ? String(Math.round(sumDue * 100) / 100) : '';
+        amtInp.dispatchEvent(new Event('input', { bubbles: true }));
       }
       const stmtEl = document.getElementById('pocketStatementListBox');
       if (stmtEl) {
@@ -2249,19 +2250,24 @@ function toggleStaffPocketSourceUi() {
       }
       updatePocketLinkedPreview();
     }
-
     function updatePocketLinkedPreview() {
       const box = document.getElementById('pocketLinkedAllocationBox');
       if (!box) return;
       const amt = Math.max(0, Number(document.getElementById('staffPocketAmtInp')?.value) || 0);
       const allChks = Array.from(document.querySelectorAll('.pocket-date-chk'));
       const checkedChks = allChks.filter(el => el.checked);
-      const activeChks = checkedChks.length > 0 ? checkedChks : allChks;
 
-      if (activeChks.length === 0) {
+      if (allChks.length === 0) {
         box.innerHTML = `<div class="text-[10px] font-bold text-slate-500">${appLang === 'en' ? 'No pending wage dates found.' : appLang === 'hi' ? 'कोई बाकी तारीख नहीं मिली।' : 'હાલ કોઈ તારીખની બાકી મજૂરી નથી.'}</div>`;
         return;
       }
+
+      if (checkedChks.length === 0) {
+        box.innerHTML = `<div class="text-[10px] font-extrabold text-indigo-800 bg-white rounded-lg px-2.5 py-1.5 border border-indigo-200">${appLang === 'en' ? 'Direct Pocket Credit (no date ticked): ' : appLang === 'hi' ? 'सीधे पॉकेट में जमा (कोई तारीख टिक नहीं): ' : 'પોકેટમાં સીધા જમા (કોઈ તારીખ ટિક નથી): '}<b>${fmtRs(amt)}</b></div>`;
+        return;
+      }
+
+      const activeChks = checkedChks;
 
       let remAmt = amt;
       const lines = activeChks.map(el => {
@@ -2436,8 +2442,8 @@ function toggleStaffPocketSourceUi() {
           `).join('');
         }
       }
-      if (amtInp && firstDue > 0) {
-        amtInp.value = firstDue;
+      if (amtInp) {
+        amtInp.value = firstDue > 0 ? String(firstDue) : '';
       }
 
       const stmtEl = document.getElementById('pocketStatementListBox');
