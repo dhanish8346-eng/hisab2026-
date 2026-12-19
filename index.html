@@ -3352,23 +3352,32 @@ function resolvePayerForCurrentSession(selectId) {
         });
       });
 
-      // FIFO (Oldest-First) wage payment allocation across transactions
-      const sortedAllTxs = db.transactions
-        .slice()
-        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
-
+      const staffUsersArr = Array.isArray(db.staffUsers) ? db.staffUsers : [];
       const dateMap = {};
-      const fifoWageSlots = [];
-      let fifoPaidPool = 0;
+      const datePocketInfo = {};
+      const staffPocketAllocByDate = {};
 
-      sortedAllTxs.forEach(tx => {
-        if (tx.type === 'staff_fund') return;
+      (db.transactions || []).forEach(tx => {
+        if (tx.type === 'staff_fund') {
+          const dt = tx.date || '—';
+          const amt = Number(tx.paidAmount) || 0;
+          const sid = tx.staffId || ADMIN_POCKET_ID;
+          const sName = sid === ADMIN_POCKET_ID
+            ? (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન')
+            : dispName(tx.staffName || (staffUsersArr.find(u => u.id === sid)?.name) || 'સ્ટાફ');
+          if (!datePocketInfo[dt]) datePocketInfo[dt] = { funded: 0, byStaff: {} };
+          datePocketInfo[dt].funded = Math.round((datePocketInfo[dt].funded + amt) * 100) / 100;
+          datePocketInfo[dt].byStaff[sName] = Math.round(((datePocketInfo[dt].byStaff[sName] || 0) + amt) * 100) / 100;
+          return;
+        }
+
         const dt = tx.date || '—';
         if (!dateMap[dt]) {
           dateMap[dt] = {
             date: dt,
             wageEarned: 0,
             paidAmount: 0,
+            rawPaid: 0,
             byProd: { green: 0, red: 0, redeagle: 0, blue: 0 },
             items: []
           };
@@ -3382,10 +3391,16 @@ function resolvePayerForCurrentSession(selectId) {
         dateMap[dt].wageEarned = Math.round((dateMap[dt].wageEarned + wage) * 100) / 100;
         if (wage > 0) {
           dateMap[dt].byProd[pid] = Math.round((dateMap[dt].byProd[pid] + wage) * 100) / 100;
-          fifoWageSlots.push({ dateKey: dt, wage: wage });
         }
         if (paid > 0) {
-          fifoPaidPool = Math.round((fifoPaidPool + paid) * 100) / 100;
+          dateMap[dt].paidAmount = Math.round((dateMap[dt].paidAmount + paid) * 100) / 100;
+          dateMap[dt].rawPaid = dateMap[dt].paidAmount;
+
+          const pName = (tx.paidByStaffId && tx.paidByStaffId !== ADMIN_POCKET_ID)
+            ? dispName(tx.paidByStaffName || (staffUsersArr.find(u => u.id === tx.paidByStaffId)?.name) || 'સ્ટાફ')
+            : (tx.paidByStaffName ? dispName(tx.paidByStaffName) : (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન'));
+          if (!staffPocketAllocByDate[dt]) staffPocketAllocByDate[dt] = {};
+          staffPocketAllocByDate[dt][pName] = Math.round(((staffPocketAllocByDate[dt][pName] || 0) + paid) * 100) / 100;
         }
         if (wage > 0 || paid > 0 || b > 0) {
           dateMap[dt].items.push({
@@ -3399,98 +3414,12 @@ function resolvePayerForCurrentSession(selectId) {
         }
       });
 
-      // Combine oldest-first (FIFO) allocation with exact per-date paidAmount so both are clear
-      let remFifoPool = fifoPaidPool;
-      const fifoByDate = {};
-      fifoWageSlots.forEach(slot => {
-        if (remFifoPool <= 0) return;
-        const alloc = Math.min(slot.wage, remFifoPool);
-        remFifoPool = Math.round((remFifoPool - alloc) * 100) / 100;
-        fifoByDate[slot.dateKey] = Math.round(((fifoByDate[slot.dateKey] || 0) + alloc) * 100) / 100;
-      });
-
-      // Also track raw per-date paidAmount from transactions
-      const rawPaidByDate = {};
-      const staffUsersArr = Array.isArray(db.staffUsers) ? db.staffUsers : [];
-
-      const resolvePayerLabel = (tx) => {
-        const pid = tx.paidByStaffId || '';
-        const pPhone = tx.paidByStaffPhone || '';
-        const rawNm = (tx.paidByStaffName || tx.createdBy || '').trim();
-        if (pid && pid !== ADMIN_POCKET_ID) {
-          const found = staffUsersArr.find(u => u.id === pid || (pPhone && u.phone === pPhone));
-          if (found) return dispName(found.name);
-        }
-        if (pPhone) {
-          const foundByPhone = staffUsersArr.find(u => u.phone === pPhone);
-          if (foundByPhone) return dispName(foundByPhone.name);
-        }
-        if (rawNm && !rawNm.includes('એડમિન') && !rawNm.toLowerCase().includes('admin')) {
-          return dispName(rawNm);
-        }
-        // If there is only one active staff member who has pocket funds/payouts, link to that staff member cleanly
-        const activeStaff = staffUsersArr.filter(u => u.status !== 'deactivated');
-        if (activeStaff.length === 1 && (tx.type === 'return' || tx.type === 'pay')) {
-          return dispName(activeStaff[0].name);
-        }
-        return (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન');
-      };
-
-      (db.transactions || []).forEach(tx => {
-        if (tx.type === 'staff_fund') return;
-        const p = Number(tx.paidAmount) || 0;
-        if (p > 0) {
-          const dt = tx.date || '—';
-          rawPaidByDate[dt] = Math.round(((rawPaidByDate[dt] || 0) + p) * 100) / 100;
-        }
-      });
-
-      Object.keys(dateMap).forEach(dt => {
-        const fifoVal = fifoByDate[dt] || 0;
-        const rawVal = rawPaidByDate[dt] || 0;
-        dateMap[dt].fifoPaid = fifoVal;
-        dateMap[dt].rawPaid = rawVal;
-        dateMap[dt].paidAmount = fifoVal;
-      });
-
       const dateList = Object.values(dateMap).sort((a, b) => b.date.localeCompare(a.date));
-
-      // Per-date pocket fund & staff payout tracking for clear visual badges in Date-wise Wage modal
-      const datePocketInfo = {};
-      const staffPocketAllocByDate = {};
-
-      (db.transactions || []).forEach(tx => {
-        if (tx.type === 'staff_fund') {
-          const linked = (Array.isArray(tx.linkedDates) && tx.linkedDates.length > 0 ? tx.linkedDates : [tx.date]).filter(Boolean);
-          const amt = Number(tx.paidAmount) || 0;
-          const sid = tx.staffId || ADMIN_POCKET_ID;
-          const sName = sid === ADMIN_POCKET_ID
-            ? (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન')
-            : dispName(tx.staffName || (staffUsersArr.find(u => u.id === sid)?.name) || 'સ્ટાફ');
-          const perDateShare = linked.length > 0 ? Math.round((amt / linked.length) * 100) / 100 : amt;
-          linked.forEach((dt, idx) => {
-            if (!dt) return;
-            const share = idx === linked.length - 1
-              ? Math.round((amt - perDateShare * (linked.length - 1)) * 100) / 100
-              : perDateShare;
-            if (!datePocketInfo[dt]) datePocketInfo[dt] = { funded: 0, byStaff: {} };
-            datePocketInfo[dt].funded = Math.round((datePocketInfo[dt].funded + share) * 100) / 100;
-            datePocketInfo[dt].byStaff[sName] = Math.round(((datePocketInfo[dt].byStaff[sName] || 0) + share) * 100) / 100;
-          });
-        } else if ((tx.type === 'return' || tx.type === 'pay') && (Number(tx.paidAmount) || 0) > 0) {
-          const dt = tx.date || '—';
-          const amt = Number(tx.paidAmount) || 0;
-          const pName = resolvePayerLabel(tx);
-          if (!staffPocketAllocByDate[dt]) staffPocketAllocByDate[dt] = {};
-          staffPocketAllocByDate[dt][pName] = Math.round(((staffPocketAllocByDate[dt][pName] || 0) + amt) * 100) / 100;
-        }
-      });
 
       const activeStaffPocketCards = [
         { id: ADMIN_POCKET_ID, name: appLang === 'en' ? 'Admin Pocket' : appLang === 'hi' ? 'एडमिन पॉकेट' : 'એડમિન પોકેટ' },
         ...staffUsersArr.filter(u => u.status !== 'deactivated').map(u => ({ id: u.id, name: '👷 ' + dispName(u.name) }))
       ].map(pk => ({ ...pk, sum: getStaffPocketSummary(pk.id) })).filter(pk => pk.sum.givenToStaff > 0 || pk.sum.spentByStaff > 0 || pk.sum.balance > 0);
-
 
       const workerDueList = db.workers
         .map(w => {
@@ -3606,43 +3535,21 @@ function resolvePayerForCurrentSession(selectId) {
                 : d.items.filter(it => it.product && it.product.id === currentDueDateProdFilter);
 
               const remDue = Math.max(0, dateNetWage);
-              const pInfo = datePocketInfo[d.date] || { funded: 0, byStaff: {} };
-              const fundedAmt = pInfo.funded;
-              const fundedNames = Object.keys(pInfo.byStaff);
               const isCleared = d.wageEarned > 0 && remDue <= 0;
-              const isPartialFunded = !isCleared && (fundedAmt > 0 || d.paidAmount > 0);
               const cardBorderCls = isCleared
                 ? 'border-emerald-400 bg-emerald-50/70'
-                : isPartialFunded
-                  ? 'border-amber-300 bg-amber-50/50'
-                  : 'border-slate-200 bg-slate-50/80';
+                : 'border-slate-200 bg-slate-50/80';
               const statusBadgeHtml = isCleared
-                ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm">✅ ${appLang === 'en' ? 'Paid / Settled' : appLang === 'hi' ? 'चुकाया गया' : 'ચૂકવાઈ ગઈ'}</span>`
-                : isPartialFunded
-                  ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">💼 ${appLang === 'en' ? 'In Pocket / Partial' : appLang === 'hi' ? 'पॉकेट में / बाकी' : 'પોકેટમાં / બાકી'}</span>`
-                  : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">⏳ ${t('pending')}</span>`;
+                ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm">✅ ${appLang === 'en' ? 'Paid' : appLang === 'hi' ? 'चुकाया' : 'ચૂકવાઈ ગઈ'}</span>`
+                : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">⏳ ${t('pending')}</span>`;
 
               const staffPaidObj = staffPocketAllocByDate[d.date] || {};
               const staffPaidTags = Object.entries(staffPaidObj).map(([nm, amt]) =>
-                `<span class="text-[10px] font-bold bg-white border border-emerald-200 text-emerald-800 px-2 py-0.5 rounded-lg">👩 ${escapeHtml(nm)}: ${fmtRs(amt)}</span>`
-              ).join('');
-              const pocketGivenTags = fundedNames.map(nm =>
-                `<span class="text-[10px] font-bold bg-indigo-50 border border-indigo-200 text-indigo-900 px-2 py-0.5 rounded-lg">💼 ${escapeHtml(nm)} પોકેટ: ${fmtRs(pInfo.byStaff[nm])}</span>`
+                `<span class="text-[10px] font-bold bg-white border border-emerald-200 text-emerald-800 px-2 py-0.5 rounded-lg">💵 ${escapeHtml(nm)}: ${fmtRs(amt)}</span>`
               ).join('');
 
-              const pocketDetailHtml = (fundedAmt > 0 || staffPaidTags) ? `
-                <div class="bg-white/90 border border-slate-200/90 rounded-xl p-2 space-y-1">
-                  <div class="flex flex-wrap gap-1">
-                    ${pocketGivenTags}
-                    ${staffPaidTags}
-                  </div>
-                  ${fundedAmt > 0 ? `
-                    <div class="text-[10px] font-bold text-slate-700 flex items-center justify-between">
-                      <span>${appLang === 'en' ? 'Pocket Given:' : appLang === 'hi' ? 'पॉकेट में दिया:' : 'પોકેટમાં આપેલ:'} <b>${fmtRs(fundedAmt)}</b></span>
-                      <span>${appLang === 'en' ? 'Left With Staff:' : appLang === 'hi' ? 'स्टाफ के पास बाकी:' : 'સ્ટાફ પાસે બાકી:'} <b class="${Math.max(0, fundedAmt - d.paidAmount) > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmtRs(Math.max(0, fundedAmt - d.paidAmount))}</b></span>
-                    </div>
-                  ` : ''}
-                </div>
+              const pocketDetailHtml = staffPaidTags ? `
+                <div class="flex flex-wrap gap-1">${staffPaidTags}</div>
               ` : '';
 
               const prodTagsBlockHtml = prodTags ? `<div class="flex flex-wrap gap-1">${prodTags}</div>` : '';
