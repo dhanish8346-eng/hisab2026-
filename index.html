@@ -6317,35 +6317,59 @@ function openReadyStockRatesModal() {
       const allowDelete = canUserDeleteTx();
       const isExtraWeightOnly = tx.type === 'give' && (Number(tx.bandha) || 0) === 0;
 
+      const wageAmt = Number(tx.wageAmount) || 0;
+      const paidAmt = Number(tx.paidAmount) || 0;
+      const isReturnPaid = tx.type === 'return' && (wageAmt <= 0 || paidAmt >= wageAmt - 0.01) && paidAmt > 0;
+      const isReturnUnpaid = tx.type === 'return' && !isReturnPaid;
+
       let badgeHtml = '';
-      let borderCol = 'border-slate-200 bg-slate-50/70';
+      let borderCol = 'border-slate-300 bg-white';
+      let cardStyle = 'border-left: 6px solid #2563eb;';
+      let statusTagHtml = '';
+
       if (isExtraWeightOnly) {
-        badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-purple-600 text-white">${t('badgeExtraWt')}</span>`;
-        borderCol = 'border-purple-200 bg-purple-50/40';
+        badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-purple-700 text-white">${t('badgeExtraWt')}</span>`;
+        borderCol = 'border-purple-400 bg-purple-50/90';
+        cardStyle = 'border-left: 6px solid #7e22ce;';
+        statusTagHtml = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-300">⚖️ ${appLang === 'en' ? 'Extra' : appLang === 'hi' ? 'एक्स्ट्रा' : 'એક્સ્ટ્રા'}</span>`;
       } else if (tx.type === 'give') {
         badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-blue-600 text-white">${t('badgeGive')}</span>`;
-        borderCol = 'border-blue-200 bg-blue-50/40';
+        borderCol = 'border-blue-400 bg-blue-50/85';
+        cardStyle = 'border-left: 6px solid #2563eb;';
+        statusTagHtml = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 border border-blue-300">📤 ${appLang === 'en' ? 'Given' : appLang === 'hi' ? 'दिया' : 'આપેલ'}</span>`;
       } else if (tx.type === 'return') {
-        badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-600 text-white">${t('badgeReturn')}</span>`;
-        borderCol = 'border-emerald-200 bg-emerald-50/40';
+        if (isReturnPaid) {
+          badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-600 text-white">${t('badgeReturn')}</span>`;
+          borderCol = 'border-emerald-400 bg-emerald-50/90';
+          cardStyle = 'border-left: 6px solid #059669;';
+          statusTagHtml = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white">✓ ${appLang === 'en' ? 'Wage Paid' : appLang === 'hi' ? 'मज़दूरी चुकता' : 'મજૂરી ચૂકવાઈ'}</span>`;
+        } else {
+          badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-rose-600 text-white">${t('badgeReturn')}</span>`;
+          borderCol = 'border-rose-400 bg-rose-50/90';
+          cardStyle = 'border-left: 6px solid #e11d48;';
+          statusTagHtml = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300">⏳ ${appLang === 'en' ? 'Wage Due' : appLang === 'hi' ? 'मज़दूरी बाकी' : 'મજૂરી બાકી'}</span>`;
+        }
       } else {
         const isStaffLockedPay = session && session.role === 'staff';
         badgeHtml = `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-500 text-slate-950">${t('badgePay')}${isStaffLockedPay ? ' • ' + t('lockedTag') : ''}</span>`;
-        borderCol = 'border-amber-200 bg-amber-50/40';
+        borderCol = 'border-amber-400 bg-amber-50/95';
+        cardStyle = 'border-left: 6px solid #d97706;';
+        statusTagHtml = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 border border-amber-400">💵 ${appLang === 'en' ? 'Wage Only' : appLang === 'hi' ? 'सिर्फ़ मज़दूरी' : 'ફક્ત મજૂરી'}</span>`;
       }
 
       return `
-        <div class="rounded-2xl p-3 border ${borderCol}">
+        <div style="${cardStyle}" class="rounded-2xl p-3 border-2 shadow-sm ${borderCol}">
           <div class="flex items-center justify-between gap-1.5 flex-wrap">
             <div class="flex items-center gap-1.5 flex-wrap">
               ${badgeHtml}
+              ${statusTagHtml}
               ${tx.type !== 'pay' ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${p.badgeBg}">${p.short}</span>` : ''}
             </div>
-            <span class="text-[11px] font-bold text-slate-500">📅 ${formatDisplayDate(tx.date)} | 🕒 ${formatDisplayTime(tx.time)}</span>
+            <span class="text-[11px] font-bold text-slate-600">📅 ${formatDisplayDate(tx.date)} | 🕒 ${formatDisplayTime(tx.time)}</span>
           </div>
 
           ${showWorkerName && w ? `
-            <div onclick="openWorkerProfile('${w.id}')" class="text-xs font-extrabold text-blue-800 mt-1.5 cursor-pointer">👩 ${escapeHtml(dispName(w.name))}</div>
+            <div onclick="openWorkerProfile('${w.id}')" class="text-xs font-extrabold text-slate-900 mt-1.5 cursor-pointer">👩 ${escapeHtml(dispName(w.name))}</div>
           ` : ''}
 
           <div class="mt-2 text-xs text-slate-800 space-y-1">
@@ -6355,11 +6379,11 @@ function openReadyStockRatesModal() {
                   ${t('bandha')}: <b class="text-sm text-slate-950">${fmtNum(tx.bandha)}</b> | kg: <b class="text-sm text-slate-950">${fmtNum(tx.weight)} kg</b>
                   ${Number(tx.shortageWeight) > 0 ? ` | <span class="text-rose-700 font-extrabold">${t('shortageTag')} ${fmtNum(tx.shortageWeight)} kg</span>` : ''}
                 </span>
-                ${Number(tx.wageAmount) > 0 ? `<span class="text-indigo-700 font-extrabold">${t('thWage')}: ${fmtRs(tx.wageAmount)} (@₹${tx.rate})</span>` : ''}
+                ${wageAmt > 0 ? `<span class="text-indigo-800 font-extrabold">${t('thWage')}: ${fmtRs(wageAmt)} (@₹${tx.rate})</span>` : ''}
               </div>
             ` : ''}
-            ${Number(tx.paidAmount) > 0 ? `<div class="font-extrabold text-emerald-700">${t('thPaid')}: ${fmtRs(tx.paidAmount)}${tx.paidByStaffName ? ` <span class="text-[11px] text-indigo-700 font-bold">(💼 ${escapeHtml(dispName(tx.paidByStaffName))} ${t('fromPocketTag')})</span>` : ''}</div>` : ''}
-            ${tx.note ? `<div class="text-[11px] text-slate-700 bg-white/85 px-2 py-1 rounded-lg border border-slate-200/80">📝 ${escapeHtml(dispName(tx.note))}</div>` : ''}
+            ${paidAmt > 0 ? `<div class="font-extrabold text-emerald-700">${t('thPaid')}: ${fmtRs(paidAmt)}${tx.paidByStaffName ? ` <span class="text-[11px] text-indigo-700 font-bold">(💼 ${escapeHtml(dispName(tx.paidByStaffName))} ${t('fromPocketTag')})</span>` : ''}</div>` : ''}
+            ${tx.note ? `<div class="text-[11px] text-slate-700 bg-white/90 px-2 py-1 rounded-lg border border-slate-200/80">📝 ${escapeHtml(dispName(tx.note))}</div>` : ''}
             ${(tx.type !== 'pay' && allowEdit) ? `
               <div class="pt-1 flex items-center gap-1 flex-wrap">
                 <span class="text-[10px] font-bold text-slate-500 mr-0.5">${t('changeColorLbl')}</span>
@@ -6376,8 +6400,8 @@ function openReadyStockRatesModal() {
             ` : ''}
           </div>
 
-          <div class="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between gap-1.5 flex-wrap">
-            <span class="text-[10px] font-bold text-slate-500">👤 ${escapeHtml(dispName(tx.createdBy || '👑 એડમિન'))}</span>
+          <div class="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-1.5 flex-wrap">
+            <span class="text-[10px] font-bold text-slate-600">👤 ${escapeHtml(dispName(tx.createdBy || '👑 એડમિન'))}</span>
             <div class="flex items-center gap-1.5 flex-wrap">
               ${tx.type === 'give' ? `
                 <button type="button" onclick="openAddExtraWeightModal('${tx.id}')" class="text-[11px] font-extrabold bg-purple-100 text-purple-900 border border-purple-300 px-2 py-1 rounded-lg">
@@ -6402,7 +6426,6 @@ function openReadyStockRatesModal() {
         </div>
       `;
     }
-
     function renderDateReport(container) {
       const dayTxs = db.transactions.filter(t => t.date === selectedReportDate && t.type !== 'staff_fund').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
