@@ -3156,11 +3156,8 @@ function resolvePayerForCurrentSession(selectId) {
           `).join('')}
         </div>
 
-        <div class="grid grid-cols-2 gap-2 mt-3">
-          <button type="button" onclick="openItemWiseStockReportModal('ALL')" class="py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">
-            📦 આઈટમ-વાઈઝ રિપોર્ટ
-          </button>
-          <button type="button" onclick="closeModal()" class="py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+        <div class="mt-3">
+          <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
             ${t('closeBtn')}
           </button>
         </div>
@@ -6781,9 +6778,6 @@ function openReadyStockRatesModal() {
     }
 
     function openItemWiseStockReportModal(filterId) {
-      if (!canUserViewSalesAccountReport()) {
-        return showToast(appLang === 'en' ? 'Admin only' : appLang === 'hi' ? 'सिर्फ एडमिन' : 'ફક્ત એડમિન માટે');
-      }
       if (filterId) selectedItemStockId = filterId;
       const allRows = buildItemWiseStockRows();
       const visibleRows = selectedItemStockId === 'ALL'
@@ -6922,9 +6916,9 @@ function openReadyStockRatesModal() {
 
 
     const BANDHA_WEIGHT_RANGES = {
-      green: { min: 8, max: 9.5 },
-      red: { min: 8, max: 9.5 },
-      blue: { min: 8, max: 9.5 },
+      green: { min: 8, max: 10 },
+      red: { min: 8, max: 10 },
+      blue: { min: 8, max: 10 },
       redeagle: { min: 9.5, max: 11.5 }
     };
 
