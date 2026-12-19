@@ -3399,14 +3399,58 @@ function resolvePayerForCurrentSession(selectId) {
         }
       });
 
+      // Combine oldest-first (FIFO) allocation with exact per-date paidAmount so both are clear
       let remFifoPool = fifoPaidPool;
+      const fifoByDate = {};
       fifoWageSlots.forEach(slot => {
         if (remFifoPool <= 0) return;
         const alloc = Math.min(slot.wage, remFifoPool);
         remFifoPool = Math.round((remFifoPool - alloc) * 100) / 100;
-        if (dateMap[slot.dateKey]) {
-          dateMap[slot.dateKey].paidAmount = Math.round((dateMap[slot.dateKey].paidAmount + alloc) * 100) / 100;
+        fifoByDate[slot.dateKey] = Math.round(((fifoByDate[slot.dateKey] || 0) + alloc) * 100) / 100;
+      });
+
+      // Also track raw per-date paidAmount from transactions
+      const rawPaidByDate = {};
+      const staffUsersArr = Array.isArray(db.staffUsers) ? db.staffUsers : [];
+
+      const resolvePayerLabel = (tx) => {
+        const pid = tx.paidByStaffId || '';
+        const pPhone = tx.paidByStaffPhone || '';
+        const rawNm = (tx.paidByStaffName || tx.createdBy || '').trim();
+        if (pid && pid !== ADMIN_POCKET_ID) {
+          const found = staffUsersArr.find(u => u.id === pid || (pPhone && u.phone === pPhone));
+          if (found) return dispName(found.name);
         }
+        if (pPhone) {
+          const foundByPhone = staffUsersArr.find(u => u.phone === pPhone);
+          if (foundByPhone) return dispName(foundByPhone.name);
+        }
+        if (rawNm && !rawNm.includes('એડમિન') && !rawNm.toLowerCase().includes('admin')) {
+          return dispName(rawNm);
+        }
+        // If there is only one active staff member who has pocket funds/payouts, link to that staff member cleanly
+        const activeStaff = staffUsersArr.filter(u => u.status !== 'deactivated');
+        if (activeStaff.length === 1 && (tx.type === 'return' || tx.type === 'pay')) {
+          return dispName(activeStaff[0].name);
+        }
+        return (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન');
+      };
+
+      (db.transactions || []).forEach(tx => {
+        if (tx.type === 'staff_fund') return;
+        const p = Number(tx.paidAmount) || 0;
+        if (p > 0) {
+          const dt = tx.date || '—';
+          rawPaidByDate[dt] = Math.round(((rawPaidByDate[dt] || 0) + p) * 100) / 100;
+        }
+      });
+
+      Object.keys(dateMap).forEach(dt => {
+        const fifoVal = fifoByDate[dt] || 0;
+        const rawVal = rawPaidByDate[dt] || 0;
+        dateMap[dt].fifoPaid = fifoVal;
+        dateMap[dt].rawPaid = rawVal;
+        dateMap[dt].paidAmount = fifoVal;
       });
 
       const dateList = Object.values(dateMap).sort((a, b) => b.date.localeCompare(a.date));
@@ -3414,7 +3458,6 @@ function resolvePayerForCurrentSession(selectId) {
       // Per-date pocket fund & staff payout tracking for clear visual badges in Date-wise Wage modal
       const datePocketInfo = {};
       const staffPocketAllocByDate = {};
-      const staffUsersArr = Array.isArray(db.staffUsers) ? db.staffUsers : [];
 
       (db.transactions || []).forEach(tx => {
         if (tx.type === 'staff_fund') {
@@ -3437,10 +3480,7 @@ function resolvePayerForCurrentSession(selectId) {
         } else if ((tx.type === 'return' || tx.type === 'pay') && (Number(tx.paidAmount) || 0) > 0) {
           const dt = tx.date || '—';
           const amt = Number(tx.paidAmount) || 0;
-          const pid = tx.paidByStaffId || ADMIN_POCKET_ID;
-          const pName = pid === ADMIN_POCKET_ID
-            ? (appLang === 'en' ? 'Admin' : appLang === 'hi' ? 'एडमिन' : 'એડમિન')
-            : dispName(tx.paidByStaffName || (staffUsersArr.find(u => u.id === pid)?.name) || 'સ્ટાફ');
+          const pName = resolvePayerLabel(tx);
           if (!staffPocketAllocByDate[dt]) staffPocketAllocByDate[dt] = {};
           staffPocketAllocByDate[dt][pName] = Math.round(((staffPocketAllocByDate[dt][pName] || 0) + amt) * 100) / 100;
         }
@@ -3631,7 +3671,7 @@ function resolvePayerForCurrentSession(selectId) {
                         ${statusBadgeHtml}
                       </div>
                       <div class="text-[10px] font-bold text-slate-600 mt-0.5">
-                        ${t('totalWageShort')} <b class="text-indigo-700">${fmtRs(d.wageEarned)}</b> • ${t('paidShort')} <b class="text-emerald-700">${fmtRs(d.paidAmount)}</b>
+                        ${t('totalWageShort')} <b class="text-indigo-700">${fmtRs(d.wageEarned)}</b> • ${t('paidShort')} <b class="text-emerald-700">${fmtRs(d.paidAmount)}</b>${(d.rawPaid && Math.abs(d.rawPaid - d.paidAmount) > 0.01) ? ` <span class="text-slate-500">(${appLang === 'en' ? 'Direct:' : appLang === 'hi' ? 'सीधा:' : 'સીધા:'} ${fmtRs(d.rawPaid)})</span>` : ''}
                       </div>
                     </div>
                     <div class="text-right shrink-0">
