@@ -2161,72 +2161,84 @@ function toggleStaffPocketSourceUi() {
     }
 
         function getPendingWageDatesForStaff(staffId) {
-      // Collect all wage-earning and payment transactions chronologically (oldest first)
-      const wageItems = [];
-      let totalPaidAll = 0;
+      // Per-worker FIFO (Oldest-First) so settled dates like 16/12 don't falsely reappear as due
+      const workerBuckets = {};
+      const workerPaidPool = {};
 
       const sortedTxs = (db.transactions || [])
         .slice()
         .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
 
       sortedTxs.forEach(tx => {
-        if (tx.type === 'staff_fund') return;
+        if (tx.type === 'staff_fund' || !tx.workerId) return;
+        const wKey = tx.workerId;
         const wage = Number(tx.wageAmount) || 0;
         const paid = Number(tx.paidAmount) || 0;
         if (wage > 0) {
-          wageItems.push({
-            id: tx.id,
+          if (!workerBuckets[wKey]) workerBuckets[wKey] = [];
+          workerBuckets[wKey].push({
             date: tx.date || '',
-            workerId: tx.workerId || '',
-            product: tx.product || 'green',
             wage: Math.round(wage * 100) / 100,
-            allocatedPaid: 0
+            settled: 0
           });
         }
         if (paid > 0) {
-          totalPaidAll = Math.round((totalPaidAll + paid) * 100) / 100;
+          workerPaidPool[wKey] = Math.round(((workerPaidPool[wKey] || 0) + paid) * 100) / 100;
         }
-      });
-
-      // FIFO (Oldest-First): oldest wage items get paid first; once closed, excess flows to newer items
-      let remPool = totalPaidAll;
-      wageItems.forEach(item => {
-        if (remPool <= 0) return;
-        const take = Math.min(item.wage, remPool);
-        item.allocatedPaid = Math.round(take * 100) / 100;
-        remPool = Math.round((remPool - take) * 100) / 100;
       });
 
       const byDate = {};
-      wageItems.forEach(item => {
-        const dt = item.date || '—';
-        if (!byDate[dt]) {
-          byDate[dt] = {
-            date: dt,
-            totalWage: 0,
-            paidWage: 0,
-            dueWage: 0,
-            workersCount: new Set()
-          };
-        }
-        byDate[dt].totalWage = Math.round((byDate[dt].totalWage + item.wage) * 100) / 100;
-        byDate[dt].paidWage = Math.round((byDate[dt].paidWage + item.allocatedPaid) * 100) / 100;
-        byDate[dt].dueWage = Math.max(0, Math.round((byDate[dt].totalWage - byDate[dt].paidWage) * 100) / 100);
-        if (item.workerId) byDate[dt].workersCount.add(item.workerId);
+
+      Object.keys(workerBuckets).forEach(wKey => {
+        const ws = getWorkerSummary(wKey);
+        if (ws.dueWage <= 0) return;
+
+        let pool = workerPaidPool[wKey] || 0;
+        const buckets = workerBuckets[wKey];
+        buckets.forEach(bk => {
+          if (pool <= 0) return;
+          const take = Math.min(bk.wage, pool);
+          bk.settled = Math.round(take * 100) / 100;
+          pool = Math.round((pool - take) * 100) / 100;
+        });
+
+        buckets.forEach(bk => {
+          const rem = Math.max(0, Math.round((bk.wage - bk.settled) * 100) / 100);
+          if (rem <= 0.01) return;
+          const dt = bk.date || '—';
+          if (!byDate[dt]) {
+            byDate[dt] = {
+              date: dt,
+              totalWage: 0,
+              paidWage: 0,
+              dueWage: 0,
+              workersCount: new Set()
+            };
+          }
+          byDate[dt].totalWage = Math.round((byDate[dt].totalWage + bk.wage) * 100) / 100;
+          byDate[dt].paidWage = Math.round((byDate[dt].paidWage + bk.settled) * 100) / 100;
+          byDate[dt].dueWage = Math.round((byDate[dt].dueWage + rem) * 100) / 100;
+          byDate[dt].workersCount.add(wKey);
+        });
       });
 
       return Object.values(byDate)
-        .filter(d => d.dueWage > 0)
+        .filter(d => d.dueWage > 0.01)
         .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }
+    function getPocketAvailableBalance(targetId) {
+      const id = targetId || (document.getElementById('staffPocketSel')?.value) || ADMIN_POCKET_ID;
+      const ps = getStaffPocketSummary(id);
+      return Math.max(0, Math.round((Number(ps.balance) || 0) * 100) / 100);
     }
 
     function onPocketDateCheckChange() {
       const targetId = document.getElementById('staffPocketSel')?.value || ADMIN_POCKET_ID;
       const chks = Array.from(document.querySelectorAll('.pocket-date-chk:checked'));
-      const sumDue = chks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0);
+      const sumDue = Math.round(chks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0) * 100) / 100;
       const amtInp = document.getElementById('staffPocketAmtInp');
       if (amtInp) {
-        amtInp.value = chks.length > 0 ? String(Math.round(sumDue * 100) / 100) : '';
+        amtInp.value = chks.length > 0 ? String(sumDue) : '';
         amtInp.dispatchEvent(new Event('input', { bubbles: true }));
       }
       const stmtEl = document.getElementById('pocketStatementListBox');
@@ -2250,9 +2262,12 @@ function toggleStaffPocketSourceUi() {
       }
       updatePocketLinkedPreview();
     }
+
     function updatePocketLinkedPreview() {
       const box = document.getElementById('pocketLinkedAllocationBox');
       if (!box) return;
+      const targetId = document.getElementById('staffPocketSel')?.value || ADMIN_POCKET_ID;
+      const pocketBal = getPocketAvailableBalance(targetId);
       const amt = Math.max(0, Number(document.getElementById('staffPocketAmtInp')?.value) || 0);
       const allChks = Array.from(document.querySelectorAll('.pocket-date-chk'));
       const checkedChks = allChks.filter(el => el.checked);
@@ -2267,10 +2282,10 @@ function toggleStaffPocketSourceUi() {
         return;
       }
 
-      const activeChks = checkedChks;
+      const checkedDueSum = Math.round(checkedChks.reduce((acc, el) => acc + (Number(el.dataset.due) || 0), 0) * 100) / 100;
 
       let remAmt = amt;
-      const lines = activeChks.map(el => {
+      const lines = checkedChks.map(el => {
         const dt = el.dataset.date || '';
         const due = Number(el.dataset.due) || 0;
         const applied = Math.min(due, remAmt);
@@ -2278,11 +2293,18 @@ function toggleStaffPocketSourceUi() {
         const leftAfter = Math.max(0, Math.round((due - applied) * 100) / 100);
         return `
           <div class="flex items-center justify-between text-[10px] bg-white rounded-lg px-2 py-1 border border-indigo-200/80">
-            <span class="font-extrabold text-slate-800">📅 ${formatDisplayDate(dt)} (${appLang === 'en' ? 'Due:' : appLang === 'hi' ? 'बाकी:' : 'બાકી:'} ${fmtRs(due)})</span>
+            <span class="font-extrabold text-slate-800">📅 ${formatDisplayDate(dt)} (${appLang === 'en' ? 'Full Due:' : appLang === 'hi' ? 'पूरी बाकी:' : 'પૂરી બાકી:'} ${fmtRs(due)})</span>
             <span class="font-extrabold text-emerald-700">→ ${fmtRs(applied)} ${leftAfter > 0 ? `<span class="text-amber-700">(${t('remShort')} ${fmtRs(leftAfter)})</span>` : `<span class="text-slate-400">✓</span>`}</span>
           </div>
         `;
       });
+
+      lines.unshift(`
+        <div class="flex items-center justify-between text-[10px] bg-amber-50 rounded-lg px-2 py-1.5 border border-amber-300 font-extrabold text-amber-950">
+          <span>${appLang === 'en' ? 'Selected Date Wage:' : appLang === 'hi' ? 'चयनित तारीख की मज़दूरी:' : 'પસંદ કરેલ તારીખની પૂરી મજૂરી:'} <b>${fmtRs(checkedDueSum)}</b></span>
+          <span class="text-indigo-900">${appLang === 'en' ? 'Held in Pocket:' : appLang === 'hi' ? 'पॉकेट में जमा:' : 'પોકેટમાં પડેલા:'} <b>${fmtRs(pocketBal)}</b></span>
+        </div>
+      `);
 
       if (remAmt > 0) {
         lines.push(`<div class="text-[10px] font-extrabold text-indigo-800 pt-0.5">+ ${fmtRs(remAmt)} ${appLang === 'en' ? 'extra in pocket' : appLang === 'hi' ? 'अतिरिक्त पॉकेट शेष' : 'વધારાના પોકેટમાં જમા'}</div>`);
@@ -2290,7 +2312,6 @@ function toggleStaffPocketSourceUi() {
 
       box.innerHTML = lines.join('');
     }
-
     function openGiveStaffPocketModal(preStaffId) {
       if (!session || session.role !== 'admin') return;
       const staffList = db.staffUsers.filter(u => u.status !== 'deactivated');
