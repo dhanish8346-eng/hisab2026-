@@ -6250,17 +6250,36 @@ function openReadyStockRatesModal() {
             `).join('')}
           </div>
 
+          ${(() => {
+            // Live / Open-only wage summary (ignores already settled old history)
+            const liveTxs = showSettledLedgerEntries ? allTxs : openTxs;
+            let liveEarned = 0;
+            let livePaid = 0;
+            liveTxs.forEach(tx => {
+              if (tx.type === 'give' || tx.type === 'return') {
+                liveEarned += Number(tx.wageAmount) || 0;
+                livePaid += Number(tx.paidAmount) || 0;
+              } else if (tx.type === 'pay') {
+                livePaid += Number(tx.paidAmount) || 0;
+              }
+            });
+            liveEarned = Math.round(liveEarned * 100) / 100;
+            livePaid = Math.round(livePaid * 100) / 100;
+            const showWage = showSettledLedgerEntries ? ws.totalEarned : (liveEarned > 0 ? liveEarned : ws.dueWage);
+            const showPaid = showSettledLedgerEntries ? ws.totalPaid : Math.max(0, Math.round((showWage - ws.dueWage) * 100) / 100);
+            return `
           <div class="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between text-xs">
             <div>
-              <span class="text-slate-300">${t('totalWageLbl')}</span> <b class="text-white">${fmtRs(ws.totalEarned)}</b>
+              <span class="text-slate-300">${showSettledLedgerEntries ? t('totalWageLbl') : (appLang === 'en' ? 'Current Wage:' : appLang === 'hi' ? 'चालू मज़दूरी:' : 'હાલ મજૂરી:')}</span> <b class="text-white">${fmtRs(showWage)}</b>
               <span class="mx-1 text-slate-400">|</span>
-              <span class="text-slate-300">${t('paidShort')}</span> <b class="text-emerald-300">${fmtRs(ws.totalPaid)}</b>
+              <span class="text-slate-300">${t('paidShort')}</span> <b class="text-emerald-300">${fmtRs(showPaid)}</b>
             </div>
             ${ws.advanceCredit > 0
               ? `<span class="bg-emerald-500 text-slate-950 font-extrabold px-2.5 py-1 rounded-lg">${t('advanceCredit')} ${fmtRs(ws.advanceCredit)}</span>`
               : `<span class="bg-amber-400 text-slate-950 font-extrabold px-2.5 py-1 rounded-lg">${t('pending')}: ${fmtRs(ws.dueWage)}</span>`
             }
-          </div>
+          </div>`;
+          })()}
 
           <div class="grid grid-cols-3 gap-2 mt-3">
             <button type="button" onclick="openGiveModal('${w.id}')" class="py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold shadow">${t('giveBtn')}</button>
