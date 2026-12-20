@@ -9699,23 +9699,41 @@ function getWorkerBlockReason(workerId) {
       let pocketBandhaIn = 0;
       let pocketBandhaOut = 0;
 
+      const isHit = (obj) => {
+        if (!obj) return false;
+        if (obj.staffId && matchIds.has(obj.staffId)) return true;
+        if (stf && stf.phone && obj.staffPhone === stf.phone) return true;
+        if (obj.partyName && matchNames.has(String(obj.partyName).trim().toLowerCase())) return true;
+        if (obj.staffName && matchNames.has(String(obj.staffName).trim().toLowerCase())) return true;
+        return false;
+      };
+
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
       accEntries.forEach(e => {
         if (!e) return;
         const amt = Number(e.amount) || 0;
         const b = Number(e.bandha ?? e.pocketBandha ?? 0) || 0;
-        const hit = matchIds.has(e.staffId)
-          || (stf && stf.phone && e.staffPhone === stf.phone)
-          || (e.partyName && matchNames.has(String(e.partyName).trim().toLowerCase()))
-          || (e.staffName && matchNames.has(String(e.staffName).trim().toLowerCase()));
+        if (!isHit(e)) return;
 
-        if ((e.kind === 'sales_pocket_in' || e.kind === 'sales_pocket_bandha_in') && hit) {
+        if (e.kind === 'sales_pocket_in' || e.kind === 'sales_pocket_bandha_in') {
           collectedIn = Math.round((collectedIn + amt) * 100) / 100;
           pocketBandhaIn = Math.round((pocketBandhaIn + b) * 100) / 100;
-        } else if ((e.kind === 'sales_pocket_settle' || e.kind === 'sales_pocket_bandha_settle') && hit) {
+        } else if (e.kind === 'sales_pocket_settle' || e.kind === 'sales_pocket_bandha_settle') {
           settledOut = Math.round((settledOut + amt) * 100) / 100;
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
-        } else if (e.kind === 'sales' && e.fromSalesPocket && hit) {
+        } else if (e.kind === 'sales' && e.fromSalesPocket) {
+          pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
+        }
+      });
+
+      // Also include staff_sell_bandha_in (added via "સ્ટાફ સેલિંગ બાંધા પોકેટ" modal) from db.transactions
+      const txs = Array.isArray(db.transactions) ? db.transactions : [];
+      txs.forEach(tx => {
+        if (!tx || !isHit(tx)) return;
+        const b = Number(tx.bandha) || 0;
+        if (tx.type === 'staff_sell_bandha_in') {
+          pocketBandhaIn = Math.round((pocketBandhaIn + b) * 100) / 100;
+        } else if (tx.type === 'staff_sell_bandha_out' || tx.type === 'staff_sell_bandha_settle') {
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
         }
       });
