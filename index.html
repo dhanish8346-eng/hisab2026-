@@ -2984,13 +2984,13 @@ function resolvePayerForCurrentSession(selectId) {
         const row = byProd[p.id];
         row.balBandha = row.takenBandha - row.givenToLadiesBandha - row.settledBandha;
         row.balWeight = Math.round((row.takenWeight - row.givenToLadiesWeight - row.settledWeight) * 1000) / 1000;
-        row.retBalBandha = row.retCollectedBandha - row.retSettledBandha;
-        row.retBalWeight = Math.round((row.retCollectedWeight - row.retSettledWeight) * 1000) / 1000;
+        row.retBalBandha = Math.max(0, row.retCollectedBandha - row.retSettledBandha);
+        row.retBalWeight = Math.max(0, Math.round((row.retCollectedWeight - row.retSettledWeight) * 1000) / 1000);
 
         totalBalBandha += row.balBandha;
         totalBalWeight = Math.round((totalBalWeight + row.balWeight) * 1000) / 1000;
-        totalRetBalBandha += row.retBalBandha;
-        totalRetBalWeight = Math.round((totalRetBalWeight + row.retBalWeight) * 1000) / 1000;
+        totalRetBalBandha = Math.max(0, totalRetBalBandha + row.retBalBandha);
+        totalRetBalWeight = Math.max(0, Math.round((totalRetBalWeight + row.retBalWeight) * 1000) / 1000);
       });
 
       if (productId && byProd[productId]) {
@@ -3039,12 +3039,12 @@ function resolvePayerForCurrentSession(selectId) {
           </div>
           <div onclick="openStaffBoraDetailModal('${selStaffId}', 'returned')" class="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition border-t border-white/15">
             <span class="text-emerald-300 font-bold">📥 ${appLang === 'en' ? 'Return Pocket 2x (Tap for Ladies):' : appLang === 'hi' ? 'रिटर्न पॉकेट 2x (लिस्ट देखें):' : 'રિટર્ન પોકેટ 2x (કોના લીધા →):'}</span>
-            <span class="text-base font-extrabold text-emerald-300">${fmtNum(sum.retBalBandha)} ${t('bandha')} (${fmtNum(sum.retBalWeight)} kg)</span>
+            <span class="text-base font-extrabold text-emerald-300">${fmtNum(Math.max(0, sum.retBalBandha))} ${t('bandha')} (${fmtNum(sum.retBalWeight)} kg)</span>
           </div>
           <div class="flex flex-wrap gap-1 pt-1 border-t border-white/10">
             ${PRODUCTS.map(p => {
               const pb = sum.byProd[p.id];
-              return `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb.balBandha)} | 📥 ${fmtNum(pb.retBalBandha)}</span>`;
+              return `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb.balBandha)} | 📥 ${fmtNum(Math.max(0, pb.retBalBandha))}</span>`;
             }).join('')}
           </div>
         </div>
@@ -3134,7 +3134,7 @@ function resolvePayerForCurrentSession(selectId) {
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
           <div>
             <h3 class="text-base font-extrabold text-emerald-900">📥 ${appLang === 'en' ? 'Settle Returned Bora From Staff' : appLang === 'hi' ? 'स्टाफ से रिटर्न बोरा सेटल करें' : 'સ્ટાફ પાસેથી રિટર્ન બાંધા સેટલ કરો'}</h3>
-            <p class="text-xs font-bold text-slate-600">👷 ${escapeHtml(dispName(stf.name))} • ${appLang === 'en' ? 'In Return Pocket:' : appLang === 'hi' ? 'रिटर्न पॉकेट में:' : 'રિટર્ન પોકેટમાં:'} <b>${fmtNum(sum.retBalBandha)} ${t('bandha')}</b></p>
+            <p class="text-xs font-bold text-slate-600">👷 ${escapeHtml(dispName(stf.name))} • ${appLang === 'en' ? 'In Return Pocket:' : appLang === 'hi' ? 'रिटर्न पॉकेट में:' : 'રિટર્ન પોકેટમાં:'} <b>${fmtNum(Math.max(0, sum.retBalBandha))} ${t('bandha')}</b></p>
           </div>
           <button type="button" onclick="openStaffBoraPocketModal('${staffId}')" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
         </div>
@@ -3143,7 +3143,7 @@ function resolvePayerForCurrentSession(selectId) {
         <select id="sbRetSettleProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
           ${PRODUCTS.map(p => {
             const pb = sum.byProd[p.id];
-            return `<option value="${p.id}">${getProdFullName(p)} (${appLang === 'en' ? 'Pocket:' : appLang === 'hi' ? 'पॉकेट:' : 'પોકેટ:'} ${fmtNum(pb.retBalBandha)} ${t('bandha')})</option>`;
+            return `<option value="${p.id}">${getProdFullName(p)} (${appLang === 'en' ? 'Pocket:' : appLang === 'hi' ? 'पॉकेट:' : 'પોકેટ:'} ${fmtNum(Math.max(0, pb.retBalBandha))} ${t('bandha')})</option>`;
           }).join('')}
         </select>
 
@@ -3208,11 +3208,7 @@ function resolvePayerForCurrentSession(selectId) {
       await cloudAutoPush();
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
-      showToast('✅');
-    }
-
-    
-    async function clearStaffReturnPocketGhost(staffId) {
+      showToasync function clearStaffReturnPocketGhost(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = (db.staffUsers || []).find(u => u.id === staffId);
       if (!stf) return;
@@ -3221,7 +3217,8 @@ function resolvePayerForCurrentSession(selectId) {
       let addedAny = false;
       PRODUCTS.forEach(p => {
         const rb = Math.round((Number(sum.byProd[p.id]?.retBalBandha) || 0) * 1000) / 1000;
-        if (rb !== 0) {
+        const rw = Math.round((Number(sum.byProd[p.id]?.retBalWeight) || 0) * 1000) / 1000;
+        if (rb !== 0 || rw !== 0) {
           db.transactions.push({
             id: 'tx_' + nowTs + '_clr_' + p.id + '_' + Math.random().toString(36).slice(2, 5),
             workerId: null,
@@ -3231,13 +3228,13 @@ function resolvePayerForCurrentSession(selectId) {
             type: 'staff_ret_settle',
             product: p.id,
             bandha: rb,
-            weight: 0,
+            weight: rw,
             rate: 0,
             wageAmount: 0,
             paidAmount: 0,
             date: getTodayISO(),
             time: getNowTime24(),
-            note: 'સ્ટોક ડબલ ન થાય તે માટે 2x રિટર્ન પોકેટ ઝીરો',
+            note: '2x રિટર્ન પોકેટ ઝીરો (ફક્ત ડિસ્પ્લે ક્લિયર)',
             createdAt: nowTs,
             createdBy: session.name || '👑 એડમિન'
           });
@@ -3248,7 +3245,10 @@ function resolvePayerForCurrentSession(selectId) {
       await cloudAutoPush();
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
-      showToast('✅ 2x Pocket Cleared');
+      showToast('✅ 2x Pocket Reset to 0');
+    }
+
+ Pocket Cleared');
     }
 
     function openStaffBoraSettleModal(staffId) {
@@ -4622,14 +4622,14 @@ function resolvePayerForCurrentSession(selectId) {
               </div>
               <div onclick="openStaffBoraDetailModal('${session.staffId}', 'returned')" class="bg-white/10 hover:bg-white/15 rounded-2xl p-2.5 border border-emerald-300/30 cursor-pointer transition text-right">
                 <div class="text-[10px] font-extrabold text-emerald-200">📥 ${appLang === 'en' ? 'Returned 2x (Tap)' : appLang === 'hi' ? 'रिटर्न 2x (टच)' : 'પરત લીધેલ 2x (કોના લીધા →)'}</div>
-                <div class="text-lg font-extrabold text-emerald-300 mt-0.5">${fmtNum(bs.retBalBandha)} ${t('bandha')}</div>
+                <div class="text-lg font-extrabold text-emerald-300 mt-0.5">${fmtNum(Math.max(0, bs.retBalBandha))} ${t('bandha')}</div>
               </div>
             </div>
             <div class="flex flex-wrap gap-1 pt-1 border-t border-white/15">
               ${PRODUCTS.map(p => {
                 const pb = bs.byProd[p.id];
                 if (pb.balBandha === 0 && pb.retBalBandha === 0 && pb.takenBandha === 0) return '';
-                return `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb.balBandha)} | 📥 ${fmtNum(pb.retBalBandha)}</span>`;
+                return `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb.balBandha)} | 📥 ${fmtNum(Math.max(0, pb.retBalBandha))}</span>`;
               }).join('')}
             </div>
           </div>
@@ -4672,7 +4672,7 @@ function resolvePayerForCurrentSession(selectId) {
                         <div class="text-[9px] font-extrabold text-blue-600">${appLang === 'en' ? 'Who got it →' : appLang === 'hi' ? 'किसको दिया →' : 'કોને-કોને દીધા →'}</div>
                       </div>
                       <div onclick="openStaffBoraDetailModal('${user.id}', 'returned')" class="bg-white hover:bg-emerald-50 rounded-xl px-2 py-1.5 border border-emerald-200 cursor-pointer transition text-right">
-                        <div class="text-[10px] font-bold text-emerald-800">📥 ${appLang === 'en' ? 'Return (2x):' : appLang === 'hi' ? 'रिटर्न (2x):' : 'પરત (2x):'} <b>${fmtNum(bs.retBalBandha)}</b></div>
+                        <div class="text-[10px] font-bold text-emerald-800">📥 ${appLang === 'en' ? 'Return (2x):' : appLang === 'hi' ? 'रिटर्न (2x):' : 'પરત (2x):'} <b>${fmtNum(Math.max(0, bs.retBalBandha))}</b></div>
                         <div class="text-[9px] font-extrabold text-emerald-600">${appLang === 'en' ? 'From whom →' : appLang === 'hi' ? 'किससे लिया →' : 'કોના-કોના લીધા →'}</div>
                       </div>
                     </div>
@@ -6148,7 +6148,42 @@ ${adminBoraPocketBoxHtml}
           });
         }
       });
+      
+      // Selling / Sales-staff pocket bandha (e.g. Vijaybhai's 255 bandha)
+      let sellingPocketBandha = 0;
+      let sellingPocketValue = 0;
+      const sellingPocketRows = [];
+      const spEntries = Array.isArray(db.accounts && db.accounts.entries) ? db.accounts.entries : [];
+      const byStaffSp = {};
+      spEntries.forEach(e => {
+        if (e && e.kind === 'sales_pocket_in') {
+          const sid = e.staffId || e.partyName || 'staff';
+          if (!byStaffSp[sid]) byStaffSp[sid] = { staffId: e.staffId || '', name: e.partyName || 'સ્ટાફ', bandha: 0, value: 0 };
+          const b = Number(e.bandha) || 0;
+          const v = Math.round((b * getSalesRate(e.product || 'green')) * 100) / 100;
+          byStaffSp[sid].bandha = Math.round((byStaffSp[sid].bandha + b) * 100) / 100;
+          byStaffSp[sid].value = Math.round((byStaffSp[sid].value + v) * 100) / 100;
+        } else if (e && e.kind === 'sales' && e.fromSalesPocket) {
+          const sid = e.staffId || e.partyName || 'staff';
+          if (!byStaffSp[sid]) byStaffSp[sid] = { staffId: e.staffId || '', name: e.partyName || 'સ્ટાફ', bandha: 0, value: 0 };
+          const b = Number(e.bandha) || 0;
+          const v = Math.round((b * getSalesRate(e.product || 'green')) * 100) / 100;
+          byStaffSp[sid].bandha = Math.round((byStaffSp[sid].bandha - b) * 100) / 100;
+          byStaffSp[sid].value = Math.round((byStaffSp[sid].value - v) * 100) / 100;
+        }
+      });
+      Object.values(byStaffSp).forEach(row => {
+        if (row.bandha > 0 || row.value > 0) {
+          sellingPocketBandha = Math.round((sellingPocketBandha + row.bandha) * 100) / 100;
+          sellingPocketValue = Math.round((sellingPocketValue + row.value) * 100) / 100;
+          sellingPocketRows.push(row);
+        }
+      });
       return {
+        warehouseStockValue: readyStockValue,
+        sellingPocketBandha,
+        sellingPocketValue,
+        sellingPocketRows,
         readyProdRows,
         readyStockValue,
         ladiesProdRows,
@@ -6227,7 +6262,17 @@ ${adminBoraPocketBoxHtml}
         })()}
 
         <div class="space-y-2.5 max-h-[52vh] overflow-y-auto pr-0.5 text-xs">
-          <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-2.5 space-y-1.5">
+          <div class="grid grid-cols-2 gap-2 mb-2 text-xs">
+              <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2.5">
+                <div class="text-[10px] font-extrabold text-emerald-900">🏭 ગોડાઉન સ્ટોક</div>
+                <div class="text-sm font-extrabold text-emerald-700 mt-0.5">${fmtRs(bs.warehouseStockValue ?? bs.readyStockValue)}</div>
+              </div>
+              <div class="bg-sky-50 border border-sky-300 rounded-2xl p-2.5">
+                <div class="text-[10px] font-extrabold text-sky-950">🧺 સ્ટાફ / સેલિંગ પોકેટ</div>
+                <div class="text-sm font-extrabold text-sky-800 mt-0.5">${fmtNum((bs.staffBoraPocketBandha || 0) + (bs.sellingPocketBandha || 0))} બાંધા</div>
+              </div>
+            </div>
+            <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-2.5 space-y-1.5">
             <div class="flex items-center justify-between gap-2 font-extrabold text-emerald-950">
               <span>🎨 ${appLang === 'en' ? 'Ready Stock Value (4 Main Colors)' : appLang === 'hi' ? 'रेडी स्टॉक वैल्यू (4 मुख्य कलर)' : 'રેડી માલ સ્ટોક વેલ્યુ (૪ મુખ્ય કલર)'}</span>
               <div class="flex items-center gap-1.5">
