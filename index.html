@@ -3167,6 +3167,10 @@ function resolvePayerForCurrentSession(selectId) {
           class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">
           ✅ ${appLang === 'en' ? 'Settle Return Bora Now' : appLang === 'hi' ? 'रिटर्न बोरा सेटल करें' : 'રિટર્ન બાંધા સેટલ કરો'}
         </button>
+        <button type="button" onclick="clearStaffReturnPocketGhost('${staffId}')"
+          class="mt-2 w-full py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 text-xs font-extrabold">
+          🧹 ${appLang === 'en' ? 'Clear Stale 2x Pocket Only (No Stock Change)' : appLang === 'hi' ? 'सिर्फ पुराना 2x पॉकेट शून्य करें (स्टॉक में बदलाव नहीं)' : 'ફક્ત અટકેલું 2x પોકેટ ઝીરો કરો (સ્ટોકમાં ફેરફાર નહીં)'}
+        </button>
       `);
     }
 
@@ -3205,6 +3209,46 @@ function resolvePayerForCurrentSession(selectId) {
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
       showToast('✅');
+    }
+
+    
+    async function clearStaffReturnPocketGhost(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const sum = getStaffBoraPocketSummary(staffId);
+      const nowTs = Date.now();
+      let addedAny = false;
+      PRODUCTS.forEach(p => {
+        const rb = Math.round((Number(sum.byProd[p.id]?.retBalBandha) || 0) * 1000) / 1000;
+        if (rb !== 0) {
+          db.transactions.push({
+            id: 'tx_' + nowTs + '_clr_' + p.id + '_' + Math.random().toString(36).slice(2, 5),
+            workerId: null,
+            staffId: stf.id,
+            staffName: stf.name,
+            staffPhone: stf.phone || '',
+            type: 'staff_ret_settle',
+            product: p.id,
+            bandha: rb,
+            weight: 0,
+            rate: 0,
+            wageAmount: 0,
+            paidAmount: 0,
+            date: getTodayISO(),
+            time: getNowTime24(),
+            note: 'સ્ટોક ડબલ ન થાય તે માટે 2x રિટર્ન પોકેટ ઝીરો',
+            createdAt: nowTs,
+            createdBy: session.name || '👑 એડમિન'
+          });
+          addedAny = true;
+        }
+      });
+      if (!addedAny) return showToast('0');
+      await cloudAutoPush();
+      openStaffBoraPocketModal(staffId);
+      renderCurrentView();
+      showToast('✅ 2x Pocket Cleared');
     }
 
     function openStaffBoraSettleModal(staffId) {
@@ -6240,7 +6284,7 @@ ${adminBoraPocketBoxHtml}
                 <span class="font-extrabold text-purple-800">${fmtRs(bs.staffRetPocketValue)}</span>
               </div>
             ` : bs.staffRetRows.map(sr => `
-              <div onclick="closeModal(); openStaffBoraPocketModal('${sr.staffId}');" class="flex items-center justify-between bg-white hover:bg-purple-50 rounded-xl px-2.5 py-1.5 border border-purple-200/80 text-[11px] cursor-pointer">
+              <div onclick="closeModal(); openStaffReturnSettleModal('${sr.staffId}');" class="flex items-center justify-between bg-white hover:bg-purple-50 rounded-xl px-2.5 py-1.5 border border-purple-200/80 text-[11px] cursor-pointer">
                 <span class="font-bold text-slate-800">👷 ${escapeHtml(dispName(sr.name))}: <b>${fmtNum(sr.bandha)}</b> ${t('bandha')} (2x)</span>
                 <span class="font-extrabold text-purple-800">${fmtRs(sr.value)}</span>
               </div>
