@@ -9698,6 +9698,7 @@ function getWorkerBlockReason(workerId) {
       let settledOut = 0;
       let pocketBandhaIn = 0;
       let pocketBandhaOut = 0;
+      let pocketFreePacketsOut = 0;
 
       const isHit = (obj) => {
         if (!obj) return false;
@@ -9724,6 +9725,8 @@ function getWorkerBlockReason(workerId) {
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
         } else if (e.kind === 'sales' && (e.fromSalesPocket || e.staffId || e.createdBy)) {
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
+          const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
+          pocketFreePacketsOut = Math.round((pocketFreePacketsOut + fp) * 100) / 100;
         }
       });
 
@@ -9739,14 +9742,19 @@ function getWorkerBlockReason(workerId) {
       });
 
       const balance = Math.max(0, Math.round((collectedIn - settledOut) * 100) / 100);
-      const pocketBandha = Math.max(0, Math.round((pocketBandhaIn - pocketBandhaOut) * 100) / 100);
+      const totalRemPkts = Math.max(0, Math.round(((pocketBandhaIn - pocketBandhaOut) * 17 - pocketFreePacketsOut) * 100) / 100);
+      const pocketBandha = Math.floor((totalRemPkts + 1e-6) / 17);
+      const pocketPackets = Math.round((totalRemPkts - pocketBandha * 17) * 100) / 100;
+
       return {
         collectedIn,
         settledOut,
         balance,
         pocketBandhaIn,
         pocketBandhaOut,
-        pocketBandha
+        pocketFreePacketsOut,
+        pocketBandha,
+        pocketPackets: pocketPackets >= 16.999 ? 0 : pocketPackets
       };
     }
 
@@ -10575,6 +10583,7 @@ function getWorkerBlockReason(workerId) {
       const opType = (prtObj && prtObj.openingType === 'payable') ? 'payable' : 'receivable';
 
       let soldBandha = 0;
+      let soldFreePackets = 0;
       let soldAmount = opType === 'receivable' ? opBal : 0;
       let totalSettledOnParty = opType === 'payable' ? opBal : 0;
 
@@ -10619,7 +10628,9 @@ function getWorkerBlockReason(workerId) {
 
         const amt = Math.max(0, Number(e.amount) || 0);
         const b = Number(e.bandha) || 0;
+        const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
         soldBandha += b;
+        soldFreePackets = Math.round((soldFreePackets + fp) * 100) / 100;
         soldAmount = Math.round((soldAmount + amt) * 100) / 100;
 
         const sCash = Math.max(0, Number(e.cashPart) || 0);
@@ -10685,6 +10696,7 @@ function getWorkerBlockReason(workerId) {
         openingBalance: opBal,
         openingType: opType,
         soldBandha,
+        soldFreePackets,
         soldAmount,
         totalReceived: totalSettledOnParty,
         dueAmount
@@ -12736,7 +12748,7 @@ function getRawMaterialStockSummary() {
       let freePackets = 0;
       const byProd = {};
       PRODUCTS.forEach(p => {
-        byProd[p.id] = { given: 0, sold: 0, free: 0, remaining: 0 };
+        byProd[p.id] = { given: 0, sold: 0, free: 0, remaining: 0, remWholeBandha: 0, remPackets: 0 };
       });
 
       (db.transactions || []).forEach(tx => {
@@ -12766,14 +12778,28 @@ function getRawMaterialStockSummary() {
         byProd[pid].free = Math.round((byProd[pid].free + fp) * 100) / 100;
       });
 
-      let remainingBandha = 0;
+      let remainingTotalPackets = 0;
       PRODUCTS.forEach(p => {
         const r = byProd[p.id];
-        r.remaining = r.given - r.sold;
-        remainingBandha += r.remaining;
+        const remPkts = Math.round(((r.given - r.sold) * 17 - r.free) * 100) / 100;
+        const sign = remPkts < 0 ? -1 : 1;
+        const absP = Math.abs(remPkts);
+        const wB = sign * Math.floor((absP + 1e-6) / 17);
+        const remRem = Math.round((absP - Math.abs(wB) * 17) * 100) / 100;
+        r.remWholeBandha = (remRem >= 16.999) ? (wB + sign) : wB;
+        r.remPackets = (remRem >= 16.999) ? 0 : (sign * remRem);
+        r.remaining = Math.round((remPkts / 17) * 1000) / 1000;
+        remainingTotalPackets = Math.round((remainingTotalPackets + remPkts) * 100) / 100;
       });
 
-      return { givenBandha, soldBandha, freePackets, remainingBandha, byProd };
+      const tSign = remainingTotalPackets < 0 ? -1 : 1;
+      const tAbs = Math.abs(remainingTotalPackets);
+      const tWB = tSign * Math.floor((tAbs + 1e-6) / 17);
+      const tRem = Math.round((tAbs - Math.abs(tWB) * 17) * 100) / 100;
+      const remainingBandha = (tRem >= 16.999) ? (tWB + tSign) : tWB;
+      const remainingPackets = (tRem >= 16.999) ? 0 : (tSign * tRem);
+
+      return { givenBandha, soldBandha, freePackets, remainingBandha, remainingPackets, byProd };
     }
 
     function openStaffSellingBandhaModal(preStaffId) {
@@ -12812,7 +12838,7 @@ function getRawMaterialStockSummary() {
           </div>
           <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5">
             <div class="text-[10px] font-bold text-amber-950">બચેલો સ્ટોક</div>
-            <div class="text-base font-extrabold text-amber-800 mt-0.5">${fmtNum(sb.remainingBandha)}</div>
+            <div class="text-base font-extrabold text-amber-800 mt-0.5">${fmtNum(sb.remainingBandha)} ${t('bandha')}${sb.remainingPackets > 0 ? ' • ' + fmtNum(sb.remainingPackets) + (appLang === 'en' ? ' Pkt' : appLang === 'hi' ? ' पैकेट' : ' પેકેટ') : ''}</div>
           </div>
         </div>
 
@@ -12895,7 +12921,7 @@ function getRawMaterialStockSummary() {
           </div>
           <div onclick="openStaffSellingBandhaModal('${staffId}')" class="bg-indigo-50 border border-indigo-300 rounded-2xl p-2.5 cursor-pointer">
             <div class="text-[10px] font-bold text-indigo-900">સેલિંગ બાંધા બાકી →</div>
-            <div class="text-lg font-extrabold text-indigo-700 mt-0.5">${fmtNum(sb.remainingBandha)} ${t('bandha')}</div>
+            <div class="text-lg font-extrabold text-indigo-700 mt-0.5">${fmtNum(sb.remainingBandha)} ${t('bandha')}${sb.remainingPackets > 0 ? ' • ' + fmtNum(sb.remainingPackets) + (appLang === 'en' ? ' Pkt' : appLang === 'hi' ? ' पैकेट' : ' પેકેટ') : ''}</div>
           </div>
         </div>
 
@@ -14509,12 +14535,12 @@ function splitBandhaPackets(rawPackets) {
               </div>
               <div class="text-right bg-white/10 px-3 py-1.5 rounded-2xl border border-amber-300/40">
                 <div class="text-[10px] text-amber-200 font-bold">💼 ${appLang === 'en' ? 'My Selling Pocket' : appLang === 'hi' ? 'मेरा सेलिंग पॉकेट' : 'મારું સેલિંગ પોકેટ'}</div>
-                <div class="text-base font-extrabold text-amber-300">${fmtRs(myPocket.balance)} <span class="text-[11px] text-sky-200">• ${fmtNum(myPocket.pocketBandha)} ${t('bandha')}</span></div>
+                <div class="text-base font-extrabold text-amber-300">${fmtRs(myPocket.balance)} <span class="text-[11px] text-sky-200">• ${fmtNum(myPocket.pocketBandha)} ${t('bandha')}${myPocket.pocketPackets > 0 ? ' • ' + fmtNum(myPocket.pocketPackets) + (appLang === 'en' ? ' Pkt' : appLang === 'hi' ? ' पैकेट' : ' પેકેટ') : ''}</span></div>
               </div>
             </div>
 
             <div class="flex items-center justify-between text-[11px] bg-white/10 rounded-xl px-3 py-1.5">
-              <span>${appLang === 'en' ? 'Collected:' : appLang === 'hi' ? 'जमा लिया:' : 'ઉઘરાવેલ:'} <b>${fmtRs(myPocket.collectedIn)}</b> • 📦 <b>${fmtNum(myPocket.pocketBandha)} ${t('bandha')}</b></span>
+              <span>${appLang === 'en' ? 'Collected:' : appLang === 'hi' ? 'जमा लिया:' : 'ઉઘરાવેલ:'} <b>${fmtRs(myPocket.collectedIn)}</b> • 📦 <b>${fmtNum(myPocket.pocketBandha)} ${t('bandha')}${myPocket.pocketPackets > 0 ? ' • ' + fmtNum(myPocket.pocketPackets) + (appLang === 'en' ? ' Pkt' : appLang === 'hi' ? ' पैकेट' : ' પેકેટ') : ''}</b></span>
               <span>${appLang === 'en' ? 'Handed Over:' : appLang === 'hi' ? 'जमा कराया:' : 'એડમિનને આપેલ:'} <b class="text-emerald-300">${fmtRs(myPocket.settledOut)}</b></span>
             </div>
 
@@ -14637,6 +14663,7 @@ function splitBandhaPackets(rawPackets) {
                       <div class="text-[10px] font-bold text-slate-600 flex flex-wrap gap-2">
                         <span>${appLang === 'en' ? 'Sold:' : appLang === 'hi' ? 'बेचा:' : 'વેચેલ:'} <b>${fmtNum(ps.soldBandha)} ${t('bandha')}</b> (${fmtRs(ps.soldAmount)})</span>
                         <span>• ${appLang === 'en' ? 'Received:' : appLang === 'hi' ? 'जमा:' : 'જમા:'} <b class="text-emerald-700">${fmtRs(ps.totalReceived)}</b></span>
+                        ${ps.soldFreePackets > 0 ? `<span class="w-full text-amber-700 font-extrabold">🎁 ${appLang === 'en' ? 'Free Packets:' : appLang === 'hi' ? 'फ्री पैकेट:' : 'ફ્રી પેકેટ:'} <b>+${fmtNum(ps.soldFreePackets)} ${appLang === 'en' ? 'Pkt' : appLang === 'hi' ? 'पैकेट' : 'પેકેટ'}</b></span>` : ''}
                       </div>
                       <div class="grid grid-cols-2 gap-2">
                         <button type="button" onclick="openPartySaleModal('${pt.id}', '${activeRoute ? activeRoute.id : ''}')"
@@ -14894,7 +14921,7 @@ function splitBandhaPackets(rawPackets) {
                   <div>
                     <span class="font-extrabold text-white">👷 ${escapeHtml(dispName(sp.name))}</span>
                     <span class="text-[10px] text-emerald-200 ml-1.5">${fmtRs(sp.balance)}</span>
-                    <span class="text-[10px] text-amber-200 ml-1.5">• 📦 ${fmtNum(getStaffSellingBandhaSummary(sp.staffId).remainingBandha)} ${t('bandha')}</span>
+                    <span class="text-[10px] text-amber-200 ml-1.5">• 📦 ${(() => { const _sb = getStaffSellingBandhaSummary(sp.staffId); return fmtNum(_sb.remainingBandha) + " " + t("bandha") + (_sb.remainingPackets > 0 ? " • " + fmtNum(_sb.remainingPackets) + (appLang === "en" ? " Pkt" : appLang === "hi" ? " पैकेट" : " પેકેટ") : ""); })()}</span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <button type="button" onclick="event.stopPropagation(); openStaffSellingBandhaModal('${sp.staffId}');"
