@@ -3182,12 +3182,19 @@ function resolvePayerForCurrentSession(selectId) {
         session && session.name ? dispName(session.name) : ''
       ].filter(Boolean).map(s => String(s).trim().toLowerCase()));
 
+      const normName = (s) => dispName(String(s || '')).replace(/\s+/g, '').toLowerCase();
+      const matchNormNames = new Set(Array.from(matchNames).map(normName).filter(Boolean));
+
       const matchesStaffTx = (tx, idFields, nameFields) => {
         for (const f of idFields) {
           if (tx[f] && matchIds.has(tx[f])) return true;
         }
         for (const f of nameFields) {
-          if (tx[f] && matchNames.has(String(tx[f]).trim().toLowerCase())) return true;
+          if (!tx[f]) continue;
+          const rawLow = String(tx[f]).trim().toLowerCase();
+          if (matchNames.has(rawLow)) return true;
+          const nLow = normName(tx[f]);
+          if (nLow && matchNormNames.has(nLow)) return true;
         }
         return false;
       };
@@ -3287,7 +3294,7 @@ function resolvePayerForCurrentSession(selectId) {
             <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Select Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
             ${availableDates.map(dt => {
               const ds = dateStatsMap[dt] || { bandha: 0, weight: 0 };
-              return `<option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(ds.bandha)} ${t('bandha')} • ${fmtNum(ds.weight)} kg)</option>`;
+              return `<option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(ds.bandha)} ${t('bandha')})</option>`;
             }).join('')}
           </select>
         </div>
