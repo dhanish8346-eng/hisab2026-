@@ -9705,6 +9705,7 @@ function getWorkerBlockReason(workerId) {
         if (stf && stf.phone && obj.staffPhone === stf.phone) return true;
         if (obj.partyName && matchNames.has(String(obj.partyName).trim().toLowerCase())) return true;
         if (obj.staffName && matchNames.has(String(obj.staffName).trim().toLowerCase())) return true;
+        if (obj.createdBy && matchNames.has(String(obj.createdBy).trim().toLowerCase())) return true;
         return false;
       };
 
@@ -9721,12 +9722,11 @@ function getWorkerBlockReason(workerId) {
         } else if (e.kind === 'sales_pocket_settle' || e.kind === 'sales_pocket_bandha_settle') {
           settledOut = Math.round((settledOut + amt) * 100) / 100;
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
-        } else if (e.kind === 'sales' && e.fromSalesPocket) {
+        } else if (e.kind === 'sales' && (e.fromSalesPocket || e.staffId || e.createdBy)) {
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
         }
       });
 
-      // Also include staff_sell_bandha_in (added via "સ્ટાફ સેલિંગ બાંધા પોકેટ" modal) from db.transactions
       const txs = Array.isArray(db.transactions) ? db.transactions : [];
       txs.forEach(tx => {
         if (!tx || !isHit(tx)) return;
