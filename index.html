@@ -16905,6 +16905,12 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (!Array.isArray(db.salaryPocketEntries)) db.salaryPocketEntries = [];
     }
 
+    let salAbsMode = 'absent';
+    let salAbsHalfDay = false;
+    function setSalAbsMode(mode, workerId, monthFilter) {
+      salAbsMode = mode === 'present' ? 'present' : 'absent';
+      openSalaryWorkerPocketModal(workerId, monthFilter);
+    }
     function ensureSalaryAbsencesStore() {
       if (!Array.isArray(db.salaryAbsences)) db.salaryAbsences = [];
     }
@@ -17040,28 +17046,78 @@ window.addEventListener('DOMContentLoaded', async () => {
             </div>
           </div>
 
-          <div class="bg-amber-50/90 border border-amber-300 rounded-2xl p-2.5 mb-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-extrabold text-amber-950">🚫 રજા / એબ્સેન્ટ નોંધો (૩૦ દિવસ મુજબ કપાત)</span>
-              <span class="text-[10px] font-bold text-amber-800">${fmtNum(activeSum.absentDays)} દિવસ (-${fmtRs(activeSum.absentDeduction)})</span>
+          <div class="grid grid-cols-2 gap-1.5 mb-3">
+            <button type="button" onclick="shareSalarySlipWhatsAppText('${activeId}', '${activeMonth}')"
+              class="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow flex items-center justify-center gap-1">
+              <span>📲</span><span>WhatsApp લખાણ</span>
+            </button>
+            <button type="button" onclick="shareSalarySlipPNG('${activeId}', '${activeMonth}')"
+              class="py-2 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow flex items-center justify-center gap-1">
+              <span>🖼️</span><span>PNG ઈમેજ મોકલો</span>
+            </button>
+          </div>
+
+          <div class="bg-amber-50/90 border border-amber-300 rounded-2xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-1.5 flex-wrap">
+              <span class="text-[11px] font-extrabold text-amber-950">🚫 રજા / એબ્સેન્ટ (૩૦ દિવસ મુજબ)</span>
+              <div class="inline-flex rounded-xl border border-amber-300 bg-white p-0.5 text-[10px] font-extrabold">
+                <button type="button" onclick="setSalAbsMode('absent', '${activeId}', '${activeMonth}')"
+                  class="px-2 py-0.5 rounded-lg transition ${salAbsMode === 'absent' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-600'}">
+                  🚫 એબ્સેન્ટ
+                </button>
+                <button type="button" onclick="setSalAbsMode('present', '${activeId}', '${activeMonth}')"
+                  class="px-2 py-0.5 rounded-lg transition ${salAbsMode === 'present' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'}">
+                  ✅ પ્રેઝન્ટ
+                </button>
+              </div>
             </div>
-            <div class="grid grid-cols-3 gap-1.5">
-              <input id="salAbsDateInp" type="date" value="${getTodayISO()}"
-                class="col-span-2 py-1.5 px-2 rounded-xl border border-amber-300 bg-white text-xs font-bold" />
-              <button type="button" onclick="addSalaryAbsentDay('${activeId}', '${activeMonth}')"
-                class="py-1.5 px-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold">
-                + એબ્સેન્ટ
-              </button>
+            <div class="flex items-center justify-between text-[10px] font-bold text-amber-800">
+              <span>${salAbsMode === 'present' ? '✅ ફક્ત પસંદ કરેલ તારીખો પ્રેઝન્ટ રહેશે, બાકીનો મહિનો એબ્સેન્ટ થશે' : '🚫 એક કે વધારે તારીખ (રેન્જ) માટે રજા નોંધો'}</span>
+              <span class="shrink-0 font-extrabold text-rose-700">${fmtNum(activeSum.absentDays)} દિવસ (-${fmtRs(activeSum.absentDeduction)})</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <div>
+                <label class="block text-[9px] font-bold text-slate-600 mb-0.5">તારીખથી (From)</label>
+                <input id="salAbsFromInp" type="date" value="${getTodayISO()}"
+                  class="w-full py-1.5 px-2 rounded-xl border border-amber-300 bg-white text-xs font-bold" />
+              </div>
+              <div>
+                <label class="block text-[9px] font-bold text-slate-600 mb-0.5">તારીખ સુધી (To)</label>
+                <input id="salAbsToInp" type="date" value="${getTodayISO()}"
+                  class="w-full py-1.5 px-2 rounded-xl border border-amber-300 bg-white text-xs font-bold" />
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 items-center">
+              ${salAbsMode === 'absent' ? `
+                <select id="salAbsDayTypeSel"
+                  class="col-span-2 py-1.5 px-2 rounded-xl border border-amber-300 bg-white text-xs font-extrabold text-slate-800">
+                  <option value="1" ${!salAbsHalfDay ? 'selected' : ''}>🔴 આખો દિવસ (1 દિવસ)</option>
+                  <option value="0.5" ${salAbsHalfDay ? 'selected' : ''}>🌓 અડધો દિવસ (0.5 દિવસ)</option>
+                </select>
+                <button type="button" onclick="addSalaryAbsentRange('${activeId}', '${activeMonth}')"
+                  class="py-1.5 px-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold">
+                  + એબ્સેન્ટ
+                </button>
+              ` : `
+                <button type="button" onclick="applySalaryPresentRange('${activeId}', '${activeMonth}')"
+                  class="col-span-3 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">
+                  ✅ આ તારીખો પ્રેઝન્ટ રાખી બાકીનો મહિનો એબ્સેન્ટ કરો
+                </button>
+              `}
             </div>
             ${(() => {
               const absList = getSalaryWorkerAbsences(activeId, activeMonth).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
               if (absList.length === 0) return '';
-              return `<div class="flex flex-wrap gap-1 pt-1">` + absList.map(a => `
-                <span class="inline-flex items-center gap-1 text-[10px] font-extrabold bg-white border border-amber-300 text-rose-800 px-2 py-0.5 rounded-lg">
-                  📅 ${formatDisplayDate(a.date)} (-${fmtRs(activeSum.perDayRate)})
+              return `<div class="flex flex-wrap gap-1 pt-1">` + absList.map(a => {
+                const dVal = Number(a.days) || 1;
+                const dedAmt = Math.round(dVal * activeSum.perDayRate * 100) / 100;
+                const halfBadge = dVal === 0.5 ? ' (અડધો)' : '';
+                return `
+                <span class="inline-flex items-center gap-1 text-[10px] font-extrabold bg-white border ${dVal === 0.5 ? 'border-orange-400 text-orange-800' : 'border-amber-300 text-rose-800'} px-2 py-0.5 rounded-lg">
+                  📅 ${formatDisplayDate(a.date)}${halfBadge} (-${fmtRs(dedAmt)})
                   <button type="button" onclick="removeSalaryAbsentDay('${a.id}', '${activeId}', '${activeMonth}')" class="text-slate-500 hover:text-rose-700 font-bold">✕</button>
-                </span>
-              `).join('') + `</div>`;
+                </span>`;
+              }).join('') + `</div>`;
             })()}
           </div>
 
@@ -17191,22 +17247,92 @@ window.addEventListener('DOMContentLoaded', async () => {
       renderCurrentView();
       showToast('✅ સેવ થઈ ગયું');
     }
-    async function addSalaryAbsentDay(workerId, monthFilter) {
+    function expandIsoDateRange(fromIso, toIso) {
+      if (!fromIso) return [];
+      let start = fromIso;
+      let end = toIso || fromIso;
+      if (end < start) { const tmp = start; start = end; end = tmp; }
+      const dates = [];
+      const [sy, sm, sd] = start.split('-').map(Number);
+      const [ey, em, ed] = end.split('-').map(Number);
+      let cur = new Date(sy, sm - 1, sd);
+      const last = new Date(ey, em - 1, ed);
+      let guard = 0;
+      while (cur <= last && guard < 62) {
+        const iso = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0') + '-' + String(cur.getDate()).padStart(2, '0');
+        dates.push(iso);
+        cur.setDate(cur.getDate() + 1);
+        guard++;
+      }
+      return dates;
+    }
+
+    async function addSalaryAbsentRange(workerId, monthFilter) {
       ensureSalaryAbsencesStore();
-      const date = document.getElementById('salAbsDateInp')?.value || getTodayISO();
-      if (!workerId || !date) return;
-      const exists = db.salaryAbsences.some(a => a.workerId === workerId && a.date === date);
-      if (exists) return showToast('આ તારીખની રજા પહેલેથી નોંધાયેલી છે!');
-      db.salaryAbsences.push({
-        id: 'salabs_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-        workerId,
-        date,
-        days: 1,
-        createdAt: Date.now()
+      const fromD = document.getElementById('salAbsFromInp')?.value || getTodayISO();
+      const toD = document.getElementById('salAbsToInp')?.value || fromD;
+      const dayType = Number(document.getElementById('salAbsDayTypeSel')?.value) || 1;
+      salAbsHalfDay = (dayType === 0.5);
+      if (!workerId || !fromD) return;
+      const rangeDates = expandIsoDateRange(fromD, toD);
+      let added = 0;
+      let updated = 0;
+      rangeDates.forEach(dt => {
+        const existing = db.salaryAbsences.find(a => a.workerId === workerId && a.date === dt);
+        if (existing) {
+          if (Number(existing.days) !== dayType) {
+            existing.days = dayType;
+            updated++;
+          }
+        } else {
+          db.salaryAbsences.push({
+            id: 'salabs_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            workerId,
+            date: dt,
+            days: dayType,
+            createdAt: Date.now()
+          });
+          added++;
+        }
       });
       await cloudAutoPush();
-      openSalaryWorkerPocketModal(workerId, monthFilter || date.slice(0, 7));
-      showToast('🚫 રજા નોંધાઈ ગઈ');
+      openSalaryWorkerPocketModal(workerId, monthFilter || fromD.slice(0, 7));
+      showToast(dayType === 0.5 ? `🌓 ${added + updated} અડધો દિવસ રજા નોંધાઈ ગઈ` : `🚫 ${added + updated} દિવસ રજા નોંધાઈ ગઈ`);
+    }
+
+    async function applySalaryPresentRange(workerId, monthFilter) {
+      ensureSalaryAbsencesStore();
+      const fromD = document.getElementById('salAbsFromInp')?.value || getTodayISO();
+      const toD = document.getElementById('salAbsToInp')?.value || fromD;
+      if (!workerId || !fromD) return;
+      const targetMonth = (monthFilter && monthFilter !== 'ALL') ? monthFilter : fromD.slice(0, 7);
+      const [yy, mm] = targetMonth.split('-').map(Number);
+      const daysInMonth = Math.min(30, new Date(yy, mm, 0).getDate());
+      const presentSet = new Set(expandIsoDateRange(fromD, toD));
+
+      db.salaryAbsences = db.salaryAbsences.filter(a => !(a.workerId === workerId && String(a.date || '').slice(0, 7) === targetMonth));
+
+      let absCount = 0;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${yy}-${String(mm).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        if (!presentSet.has(iso)) {
+          db.salaryAbsences.push({
+            id: 'salabs_' + Date.now() + '_' + d + '_' + Math.random().toString(36).slice(2, 5),
+            workerId,
+            date: iso,
+            days: 1,
+            createdAt: Date.now()
+          });
+          absCount++;
+        }
+      }
+      await cloudAutoPush();
+      openSalaryWorkerPocketModal(workerId, targetMonth);
+      showToast(`✅ ${presentSet.size} દિવસ પ્રેઝન્ટ • ${absCount} દિવસ એબ્સેન્ટ સેટ થઈ ગયું`);
+    }
+
+    async function addSalaryAbsentDay(workerId, monthFilter) {
+      return addSalaryAbsentRange(workerId, monthFilter);
     }
 
     async function removeSalaryAbsentDay(absId, workerId, monthFilter) {
@@ -17215,6 +17341,258 @@ window.addEventListener('DOMContentLoaded', async () => {
       await cloudAutoPush();
       openSalaryWorkerPocketModal(workerId, monthFilter);
       showToast('🗑️ રજા દૂર થઈ');
+    }
+
+    function buildSalarySlipData(workerId, monthFilter) {
+      ensureSalaryWorkersStore();
+      ensureSalaryAbsencesStore();
+      const w = db.salaryWorkers.find(x => x.id === workerId);
+      const wName = w ? dispName(w.name) : 'કારીગર';
+      const activeMonth = monthFilter || getTodayISO().slice(0, 7);
+      const sum = getSalaryWorkerPocketSummary(workerId, activeMonth);
+
+      const entries = (db.salaryPocketEntries || [])
+        .filter(e => e.workerId === workerId && (activeMonth === 'ALL' || String(e.date || '').slice(0, 7) === activeMonth))
+        .slice()
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.createdAt || 0) - (b.createdAt || 0)));
+
+      const absList = getSalaryWorkerAbsences(workerId, activeMonth)
+        .slice()
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+      const isSettled = sum.balance === 0 && (sum.totalSalaryCredited > 0 || sum.totalAdvance > 0 || sum.totalSettled > 0);
+      const statusText = isSettled
+        ? '✅ હિસાબ પૂર્ણ / ચૂકતે (Settled)'
+        : (sum.balance > 0 ? '⏳ પગાર ચૂકવવાનો બાકી' : '💎 એડવાન્સ જમા');
+
+      return {
+        workerName: wName,
+        periodLabel: activeMonth === 'ALL' ? 'બધા મહિના (કુલ હિસાબ)' : activeMonth,
+        sum,
+        entries,
+        absList,
+        statusText,
+        isSettled
+      };
+    }
+
+    function shareSalarySlipWhatsAppText(workerId, monthFilter) {
+      const d = buildSalarySlipData(workerId, monthFilter);
+      const s = d.sum;
+      const lines = [
+        `👷 *પગાર & લેતી-દેતી હિસાબ સ્લિપ*`,
+        `👤 કારીગર: *${d.workerName}*`,
+        `🗓️ સમયગાળો: *${d.periodLabel}*`,
+        `📌 સ્થિતિ: *${d.statusText}*`,
+        `------------------------`,
+        `💰 કુલ પગાર (Salary): *${fmtRs(s.totalSalaryCredited)}*`,
+        `📅 રોજનો દર (÷30): ${fmtRs(s.perDayRate)}`,
+        `🚫 રજા / એબ્સેન્ટ (${fmtNum(s.absentDays)} દિવસ): *-${fmtRs(s.absentDeduction)}*`,
+        `📤 ઉપાડ (Advance): *-${fmtRs(s.totalAdvance)}*`,
+        `🤝 સેટલ / ચૂકવેલ (Settled): *-${fmtRs(s.totalSettled)}*`,
+        `------------------------`,
+        `✅ *બાકી પગાર: ${fmtRs(s.balance)}*`
+      ];
+
+      if (d.absList.length > 0) {
+        lines.push(``, `🚫 *રજાની તારીખો:*`);
+        d.absList.forEach(a => {
+          const dv = Number(a.days) || 1;
+          const ded = Math.round(dv * s.perDayRate * 100) / 100;
+          lines.push(`• ${formatDisplayDate(a.date)}${dv === 0.5 ? ' (અડધો દિવસ)' : ''} : -${fmtRs(ded)}`);
+        });
+      }
+
+      if (d.entries.length > 0) {
+        lines.push(``, `📒 *તારીખ-વાઈઝ લેતી-દેતી વિગત:*`);
+        d.entries.forEach(e => {
+          const kindLbl = e.kind === 'salary' ? 'પગાર જમા' : (e.kind === 'settle' ? 'સેટલ ચૂકવેલ' : 'ઉપાડ');
+          const noteStr = e.note ? ` (${dispName(e.note)})` : '';
+          lines.push(`• ${formatDisplayDate(e.date)} | ${kindLbl}: *${fmtRs(e.amount)}*${noteStr}`);
+        });
+      }
+
+      const url = `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+      window.open(url, '_blank');
+    }
+
+    async function shareSalarySlipPNG(workerId, monthFilter) {
+      const d = buildSalarySlipData(workerId, monthFilter);
+      const s = d.sum;
+
+      // Build clean slip rows
+      const detailLines = [];
+      d.entries.forEach(e => {
+        const kindLbl = e.kind === 'salary' ? '💰 પગાર જમા' : (e.kind === 'settle' ? '🤝 સેટલ ચૂકવેલ' : '📤 ઉપાડ (Advance)');
+        const noteStr = e.note ? ` • ${dispName(e.note)}` : '';
+        detailLines.push({
+          left: `${formatDisplayDate(e.date)}  ${kindLbl}${noteStr}`,
+          right: fmtRs(e.amount),
+          color: e.kind === 'salary' ? '#047857' : '#b45309'
+        });
+      });
+      d.absList.forEach(a => {
+        const dv = Number(a.days) || 1;
+        const ded = Math.round(dv * s.perDayRate * 100) / 100;
+        detailLines.push({
+          left: `${formatDisplayDate(a.date)}  🚫 રજા${dv === 0.5 ? ' (અડધો દિવસ)' : ''}`,
+          right: `-${fmtRs(ded)}`,
+          color: '#be123c'
+        });
+      });
+
+      const W = 760;
+      const rowH = 38;
+      const baseH = 490;
+      const extraH = detailLines.length > 0 ? (64 + detailLines.length * rowH) : 30;
+      const H = baseH + extraH;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      // Background
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, W, H);
+
+      // Outer white card
+      const pad = 24;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 24);
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Header Banner
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, W - pad * 2, 118, [24, 24, 0, 0]);
+      ctx.fill();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 20px "Noto Sans Gujarati", sans-serif';
+      ctx.fillText('👷 પગાર & લેતી-દેતી હિસાબ સ્લિપ', pad + 26, pad + 42);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 28px "Noto Sans Gujarati", sans-serif';
+      ctx.fillText(d.workerName, pad + 26, pad + 82);
+
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = 'bold 18px "Noto Sans Gujarati", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`મહિનો: ${d.periodLabel}`, W - pad - 26, pad + 42);
+
+      ctx.fillStyle = d.isSettled ? '#34d399' : '#fde68a';
+      ctx.font = 'bold 18px "Noto Sans Gujarati", sans-serif';
+      ctx.fillText(d.statusText, W - pad - 26, pad + 82);
+      ctx.textAlign = 'left';
+
+      // Summary Rows
+      let y = pad + 158;
+      const sumRows = [
+        { lbl: 'કુલ પગાર (Salary):', val: fmtRs(s.totalSalaryCredited), col: '#0f172a' },
+        { lbl: `રોજનો દર (÷30):`, val: fmtRs(s.perDayRate), col: '#475569' },
+        { lbl: `રજા / એબ્સેન્ટ (${fmtNum(s.absentDays)} દિવસ):`, val: `-${fmtRs(s.absentDeduction)}`, col: '#be123c' },
+        { lbl: 'ઉપાડ (Advance):', val: `-${fmtRs(s.totalAdvance)}`, col: '#b45309' },
+        { lbl: 'સેટલ / ચૂકવેલ (Settled):', val: `-${fmtRs(s.totalSettled)}`, col: '#0369a1' }
+      ];
+
+      sumRows.forEach(r => {
+        ctx.fillStyle = '#334155';
+        ctx.font = '600 20px "Noto Sans Gujarati", sans-serif';
+        ctx.fillText(r.lbl, pad + 28, y);
+
+        ctx.fillStyle = r.col;
+        ctx.font = 'bold 21px "Noto Sans Gujarati", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(r.val, W - pad - 28, y);
+        ctx.textAlign = 'left';
+        y += 40;
+      });
+
+      // Highlight Net Balance Bar
+      y += 6;
+      ctx.fillStyle = d.isSettled ? '#ecfdf5' : '#fffbeb';
+      ctx.beginPath();
+      ctx.roundRect(pad + 20, y - 30, W - (pad + 20) * 2, 54, 14);
+      ctx.fill();
+      ctx.strokeStyle = d.isSettled ? '#10b981' : '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 22px "Noto Sans Gujarati", sans-serif';
+      ctx.fillText('બાકી પગાર (Net Payable):', pad + 36, y + 4);
+
+      ctx.fillStyle = d.isSettled ? '#047857' : '#b45309';
+      ctx.font = 'bold 26px "Noto Sans Gujarati", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtRs(s.balance), W - pad - 36, y + 5);
+      ctx.textAlign = 'left';
+      y += 48;
+
+      // Detailed Entries
+      if (detailLines.length > 0) {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(pad + 26, y);
+        ctx.lineTo(W - pad - 26, y);
+        ctx.stroke();
+        y += 30;
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 19px "Noto Sans Gujarati", sans-serif';
+        ctx.fillText('📒 તારીખ-વાઈઝ વિગત (પગાર / ઉપાડ / સેટલ / રજા):', pad + 26, y);
+        y += 32;
+
+        detailLines.forEach(dl => {
+          ctx.fillStyle = '#1e293b';
+          ctx.font = '600 17px "Noto Sans Gujarati", sans-serif';
+          const shortLeft = dl.left.length > 44 ? dl.left.slice(0, 43) + '…' : dl.left;
+          ctx.fillText(shortLeft, pad + 28, y);
+
+          ctx.fillStyle = dl.color;
+          ctx.font = 'bold 18px "Noto Sans Gujarati", sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(dl.right, W - pad - 28, y);
+          ctx.textAlign = 'left';
+          y += rowH;
+        });
+      }
+
+      const fileName = `salary_slip_${d.workerName.replace(/\s+/g, '_')}_${d.periodLabel}.png`;
+
+      canvas.toBlob(async (blob) => {
+        if (!blob) return showToast('PNG Error');
+        const file = new File([blob], fileName, { type: 'image/png' });
+
+        // Try native Web Share API (sends PNG directly into WhatsApp on mobile!)
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: `${d.workerName} - પગાર હિસાબ`,
+              text: `${d.workerName} (${d.periodLabel}) - બાકી પગાર: ${fmtRs(s.balance)}`
+            });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+
+        // Fallback: download PNG automatically and inform user
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('🖼️ PNG સ્લિપ ડાઉનલોડ થઈ ગઈ — હવે WhatsApp માં શેર કરો!');
+      }, 'image/png');
     }
     async function deleteSalaryPocketEntry(entryId, workerId, monthFilter) {
       ensureSalaryWorkersStore();
