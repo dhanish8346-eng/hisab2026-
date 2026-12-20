@@ -1665,8 +1665,10 @@
       const rTime = Number(remote.updatedAt) || 0;
       const lTime = Number(db.updatedAt) || 0;
 
-      if (rTime <= lTime) return false;
+      const pendingQ = loadPendingQueue(db.companyCode || remote.companyCode || 'JW-7731');
+      if (rTime <= lTime && pendingQ.length === 0) return false;
 
+      const merged = smartMergeDb(remote, db);
       const cleanCode = normalizeCode(db.companyCode || remote.companyCode || 'JW-7731');
       db = {
         companyCode: cleanCode,
@@ -1713,6 +1715,106 @@
       return true;
     }
 
+    const PENDING_QUEUE_PREFIX = 'guj_jw_pending_sync_v1_';
+
+    function getPendingQueueKey(code) {
+      return PENDING_QUEUE_PREFIX + normalizeCode(code || (db && db.companyCode) || 'JW-7731');
+    }
+
+    function loadPendingQueue(code) {
+      try {
+        const raw = localStorage.getItem(getPendingQueueKey(code));
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function savePendingQueue(code, arr) {
+      try {
+        localStorage.setItem(getPendingQueueKey(code), JSON.stringify((arr || []).slice(-500)));
+      } catch (e) {}
+    }
+
+    function queueLocalSnapshotChange(reason) {
+      const code = normalizeCode((db && db.companyCode) || (session && session.companyCode) || 'JW-7731');
+      const nowTs = Date.now();
+      db.updatedAt = nowTs;
+      pruneDeletedRecords();
+      saveLocalDbOnly();
+
+      const q = loadPendingQueue(code);
+      q.push({
+        ts: nowTs,
+        reason: reason || 'local_edit',
+        txs: (db.transactions || []).filter(tx => tx && (Number(tx.createdAt) || 0) >= nowTs - 60000 || tx.offlinePending),
+        accEntries: (db.accounts && Array.isArray(db.accounts.entries))
+          ? db.accounts.entries.filter(e => e && (Number(e.createdAt) || 0) >= nowTs - 60000 || e.offlinePending)
+          : []
+      });
+      savePendingQueue(code, q);
+    }
+
+    function mergeArraysById(remoteArr, localArr, deletedSet) {
+      const map = new Map();
+      (Array.isArray(remoteArr) ? remoteArr : []).forEach(item => {
+        if (!item || !item.id) return;
+        if (deletedSet && deletedSet.has(String(item.id))) return;
+        map.set(String(item.id), item);
+      });
+      (Array.isArray(localArr) ? localArr : []).forEach(item => {
+        if (!item || !item.id) return;
+        const id = String(item.id);
+        if (deletedSet && deletedSet.has(id)) return;
+        const prev = map.get(id);
+        if (!prev || item.offlinePending || (Number(item.createdAt) || 0) > (Number(prev.createdAt) || 0)) {
+          map.set(id, item);
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    function smartMergeDb(remote, local) {
+      const cleanCode = normalizeCode((local && local.companyCode) || (remote && remote.companyCode) || 'JW-7731');
+      const delTx = new Set([
+        ...(Array.isArray(local && local.deletedTxIds) ? local.deletedTxIds : []),
+        ...(Array.isArray(remote && remote.deletedTxIds) ? remote.deletedTxIds : [])
+      ].map(String));
+      const delEnt = new Set([
+        ...(Array.isArray(local && local.deletedEntryIds) ? local.deletedEntryIds : []),
+        ...(Array.isArray(remote && remote.deletedEntryIds) ? remote.deletedEntryIds : [])
+      ].map(String));
+
+      const mergedTxs = mergeArraysById(remote && remote.transactions, local && local.transactions, delTx);
+      const mergedAcc = mergeArraysById(
+        remote && remote.accounts && remote.accounts.entries,
+        local && local.accounts && local.accounts.entries,
+        delEnt
+      );
+      const mergedWorkers = mergeArraysById(remote && remote.workers, local && local.workers, null);
+      const mergedSocieties = mergeArraysById(remote && remote.societies, local && local.societies, null);
+      const mergedStaff = mergeArraysById(remote && remote.staffUsers, local && local.staffUsers, null);
+
+      const base = (Number(remote && remote.updatedAt) || 0) >= (Number(local && local.updatedAt) || 0) ? remote : local;
+      return {
+        ...(base || {}),
+        companyCode: cleanCode,
+        updatedAt: Math.max(Number(remote && remote.updatedAt) || 0, Number(local && local.updatedAt) || 0),
+        activeProduct: (base && base.activeProduct) || (local && local.activeProduct) || 'green',
+        rates: { green: 125, red: 125, redeagle: 140, blue: 125, ...((remote && remote.rates) || {}), ...((local && local.rates) || {}) },
+        salesRates: { green: 1000, red: 1000, redeagle: 1000, blue: 1000, ...((remote && remote.salesRates) || {}), ...((local && local.salesRates) || {}) },
+        routeFreePerBandha: { rt_surat: 1, ...((remote && remote.routeFreePerBandha) || {}), ...((local && local.routeFreePerBandha) || {}) },
+        societies: mergedSocieties,
+        workers: mergedWorkers,
+        transactions: mergedTxs,
+        staffUsers: mergedStaff,
+        accounts: { entries: mergedAcc },
+        deletedEntryIds: Array.from(delEnt).slice(-2000),
+        deletedTxIds: Array.from(delTx).slice(-2000)
+      };
+    }
+
     async function cloudAutoPush() {
       isPushing = true;
       pruneDeletedRecords();
@@ -1723,15 +1825,39 @@
       const url = `${FIREBASE_DB_URL}/companies/${encodeURIComponent(cleanCode)}.json`;
 
       try {
+        // First pull latest remote snapshot so offline entries from staff/admin merge without wiping
+        const getRes = await fetch(url + `?t=${Date.now()}`, { cache: 'no-store' });
+        let payload = db;
+        if (getRes.ok) {
+          const remote = await getRes.json();
+          if (remote && typeof remote === 'object') {
+            payload = smartMergeDb(remote, db);
+            payload.updatedAt = Date.now();
+            (payload.transactions || []).forEach(tx => { delete tx.offlinePending; });
+            if (payload.accounts && Array.isArray(payload.accounts.entries)) {
+              payload.accounts.entries.forEach(e => { delete e.offlinePending; });
+            }
+            db = payload;
+            saveLocalDbOnly();
+          }
+        }
+
         const res = await fetch(url, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(db)
+          body: JSON.stringify(payload)
         });
-        setLivePillStatus(res.ok ? 'online' : 'offline');
+        if (res.ok) {
+          savePendingQueue(cleanCode, []);
+          setLivePillStatus('online');
+        } else {
+          queueLocalSnapshotChange('push_failed');
+          setLivePillStatus('offline');
+        }
         isPushing = false;
         return res.ok;
       } catch (e) {
+        queueLocalSnapshotChange('offline');
         setLivePillStatus('offline');
         isPushing = false;
         return false;
@@ -1755,6 +1881,13 @@
         const remote = await res.json();
         setLivePillStatus('online');
 
+        const pendingQ = loadPendingQueue(cleanCode);
+        if (pendingQ.length > 0) {
+          isPulling = false;
+          await cloudAutoPush();
+          return true;
+        }
+
         if (!remote && pushIfEmpty && session.role === 'admin') {
           isPulling = false;
           await cloudAutoPush();
@@ -1774,6 +1907,13 @@
         return false;
       }
     }
+
+
+    window.addEventListener('online', () => {
+      if (session && session.companyCode) {
+        cloudAutoPush().then(() => renderCurrentView());
+      }
+    });
 
     function setLivePillStatus(state) {
       const pill = document.getElementById('liveSyncPill');
