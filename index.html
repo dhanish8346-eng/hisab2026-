@@ -1695,7 +1695,7 @@
         societies: Array.isArray(remote.societies) ? remote.societies : [],
         workers: Array.isArray(remote.workers) ? remote.workers : [],
         transactions: Array.isArray(remote.transactions) ? remote.transactions : [],
-        staffUsers: Array.isArray(remote.staffUsers) ? remote.staffUsers : [],
+        staffUsers: Array.isArray(merged.staffUsers) ? merged.staffUsers : (Array.isArray(remote.staffUsers) ? remote.staffUsers : []),
         accounts: (remote.accounts && Array.isArray(remote.accounts.entries) && remote.accounts.entries.length > 0)
           ? { entries: remote.accounts.entries }
           : ((db.accounts && Array.isArray(db.accounts.entries) && db.accounts.entries.length > 0) ? db.accounts : (remote.accounts && Array.isArray(remote.accounts.entries) ? { entries: remote.accounts.entries } : { entries: [] })),
@@ -1784,7 +1784,9 @@
         const id = String(item.id);
         if (deletedSet && deletedSet.has(id)) return;
         const prev = map.get(id);
-        if (!prev || item.offlinePending || (Number(item.createdAt) || 0) > (Number(prev.createdAt) || 0)) {
+        const lUpd = Number(item.updatedAt) || 0;
+        const rUpd = Number(prev && prev.updatedAt) || 0;
+        if (!prev || item.offlinePending || lUpd >= rUpd || (Number(item.createdAt) || 0) > (Number(prev.createdAt) || 0)) {
           map.set(id, item);
         }
       });
@@ -9878,28 +9880,27 @@ function getWorkerBlockReason(workerId) {
 
     async function toggleStaffSalesOnlyPerm(staffId) {
       if (!session || session.role !== 'admin') return;
-      const u = db.staffUsers.find(x => x.id === staffId);
+      const u = db.staffUsers.find(x => x.id === staffId || x.phone === staffId);
       if (!u) return;
       u.canSalesOnly = !u.canSalesOnly;
       if (u.canSalesOnly) {
         u.canFullAccount = false;
         u.canAccount = false;
+        u.canPartnerReadOnly = false;
         if (!Array.isArray(u.assignedRouteIds) || u.assignedRouteIds.length === 0) {
-          if (Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) {
-            u.assignedRouteIds = [db.salesRoutes[0].id];
-          } else {
-            u.assignedRouteIds = [];
-          }
+          u.assignedRouteIds = (Array.isArray(db.salesRoutes) && db.salesRoutes.length > 0) ? [db.salesRoutes[0].id] : [];
         }
       }
-      await cloudAutoPush();
+      u.updatedAt = Date.now();
+      saveLocalDbOnly();
       renderCurrentView();
       showToast(`${dispName(u.name)} — સેલ્સ & કેશ: ${u.canSalesOnly ? 'ચાલુ ✅' : 'બંધ ❌'}`);
+      try { await cloudAutoPush(); } catch (e) { queueLocalSnapshotChange('staff_perm'); }
     }
 
     async function toggleStaffAccountPerm(staffId) {
       if (!session || session.role !== 'admin') return;
-      const u = db.staffUsers.find(x => x.id === staffId);
+      const u = db.staffUsers.find(x => x.id === staffId || x.phone === staffId);
       if (!u) return;
       const nextVal = !(u.canFullAccount === true || u.canAccount === true);
       u.canFullAccount = nextVal;
@@ -9908,14 +9909,16 @@ function getWorkerBlockReason(workerId) {
         u.canSalesOnly = false;
         u.canPartnerReadOnly = false;
       }
-      await cloudAutoPush();
+      u.updatedAt = Date.now();
+      saveLocalDbOnly();
       renderCurrentView();
       showToast(`${dispName(u.name)} — કુલ એકાઉન્ટ: ${nextVal ? 'ચાલુ ✅' : 'બંધ ❌'}`);
+      try { await cloudAutoPush(); } catch (e) { queueLocalSnapshotChange('staff_perm'); }
     }
 
     async function togglePartnerReadOnlyPerm(staffId) {
       if (!session || session.role !== 'admin') return;
-      const u = db.staffUsers.find(x => x.id === staffId);
+      const u = db.staffUsers.find(x => x.id === staffId || x.phone === staffId);
       if (!u) return;
       const nextVal = !(u.canPartnerReadOnly === true);
       u.canPartnerReadOnly = nextVal;
@@ -9924,9 +9927,11 @@ function getWorkerBlockReason(workerId) {
         u.canFullAccount = false;
         u.canAccount = false;
       }
-      await cloudAutoPush();
+      u.updatedAt = Date.now();
+      saveLocalDbOnly();
       renderCurrentView();
       showToast(`${dispName(u.name)} — પાર્ટનર: ${nextVal ? 'ચાલુ ✅' : 'બંધ ❌'}`);
+      try { await cloudAutoPush(); } catch (e) { queueLocalSnapshotChange('staff_perm'); }
     }
 
     async function toggleStaffAssignedRoute(staffId, routeId) {
