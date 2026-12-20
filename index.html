@@ -9693,24 +9693,41 @@ function getWorkerBlockReason(workerId) {
     function getStaffSalesPocketSummary(staffId) {
       const stf = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
       const matchIds = new Set([staffId, stf && stf.id, stf && stf.phone].filter(Boolean));
+      const matchNames = new Set([stf && stf.name, session && session.name].filter(Boolean).map(x => String(x).trim().toLowerCase()));
       let collectedIn = 0;
       let settledOut = 0;
+      let pocketBandhaIn = 0;
+      let pocketBandhaOut = 0;
 
       const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
       accEntries.forEach(e => {
+        if (!e) return;
         const amt = Number(e.amount) || 0;
-        if (e.kind === 'sales_pocket_in' && (matchIds.has(e.staffId) || (stf && stf.phone && e.staffPhone === stf.phone))) {
+        const b = Number(e.bandha) || 0;
+        const hit = matchIds.has(e.staffId)
+          || (stf && stf.phone && e.staffPhone === stf.phone)
+          || (e.partyName && matchNames.has(String(e.partyName).trim().toLowerCase()));
+
+        if (e.kind === 'sales_pocket_in' && hit) {
           collectedIn = Math.round((collectedIn + amt) * 100) / 100;
-        } else if (e.kind === 'sales_pocket_settle' && (matchIds.has(e.staffId) || (stf && stf.phone && e.staffPhone === stf.phone))) {
+          pocketBandhaIn = Math.round((pocketBandhaIn + b) * 100) / 100;
+        } else if (e.kind === 'sales_pocket_settle' && hit) {
           settledOut = Math.round((settledOut + amt) * 100) / 100;
+          pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
+        } else if (e.kind === 'sales' && e.fromSalesPocket && hit) {
+          pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
         }
       });
 
       const balance = Math.max(0, Math.round((collectedIn - settledOut) * 100) / 100);
+      const pocketBandha = Math.max(0, Math.round((pocketBandhaIn - pocketBandhaOut) * 100) / 100);
       return {
         collectedIn,
         settledOut,
-        balance
+        balance,
+        pocketBandhaIn,
+        pocketBandhaOut,
+        pocketBandha
       };
     }
 
@@ -14473,12 +14490,12 @@ function splitBandhaPackets(rawPackets) {
               </div>
               <div class="text-right bg-white/10 px-3 py-1.5 rounded-2xl border border-amber-300/40">
                 <div class="text-[10px] text-amber-200 font-bold">💼 ${appLang === 'en' ? 'My Selling Pocket' : appLang === 'hi' ? 'मेरा सेलिंग पॉकेट' : 'મારું સેલિંગ પોકેટ'}</div>
-                <div class="text-base font-extrabold text-amber-300">${fmtRs(myPocket.balance)}</div>
+                <div class="text-base font-extrabold text-amber-300">${fmtRs(myPocket.balance)} <span class="text-[11px] text-sky-200">• ${fmtNum(myPocket.pocketBandha)} ${t('bandha')}</span></div>
               </div>
             </div>
 
             <div class="flex items-center justify-between text-[11px] bg-white/10 rounded-xl px-3 py-1.5">
-              <span>${appLang === 'en' ? 'Collected:' : appLang === 'hi' ? 'जमा लिया:' : 'ઉઘરાવેલ:'} <b>${fmtRs(myPocket.collectedIn)}</b></span>
+              <span>${appLang === 'en' ? 'Collected:' : appLang === 'hi' ? 'जमा लिया:' : 'ઉઘરાવેલ:'} <b>${fmtRs(myPocket.collectedIn)}</b> • 📦 <b>${fmtNum(myPocket.pocketBandha)} ${t('bandha')}</b></span>
               <span>${appLang === 'en' ? 'Handed Over:' : appLang === 'hi' ? 'जमा कराया:' : 'એડમિનને આપેલ:'} <b class="text-emerald-300">${fmtRs(myPocket.settledOut)}</b></span>
             </div>
 
