@@ -8738,7 +8738,7 @@ function openReadyStockRatesModal() {
         tx.product = newProd;
         const forceEdOverride = !!(arguments[1] === true);
       if (!forceEdOverride && tx.type !== 'pay') {
-        const chkEd = validateBandhaWeightRange(tx.product, bandha, weight, false);
+        const chkEd = validateBandhaWeightRange(newProd, newBandha, newWeight, false);
         if (!chkEd.ok) {
           if (!chkEd.isAdmin) {
             showToast('❌ ' + chkEd.msg);
