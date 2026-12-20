@@ -12354,6 +12354,196 @@ function getRawMaterialStockSummary() {
       };
     }
 
+
+    function getStaffSellingBandhaSummary(staffId) {
+      const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
+      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
+      const matchNames = new Set([
+        stfRec && stfRec.name,
+        stfRec && dispName(stfRec.name)
+      ].filter(Boolean).map(s => String(s).trim().toLowerCase()));
+
+      let givenBandha = 0;
+      let soldBandha = 0;
+      let freePackets = 0;
+      const byProd = {};
+      PRODUCTS.forEach(p => {
+        byProd[p.id] = { given: 0, sold: 0, free: 0, remaining: 0 };
+      });
+
+      (db.transactions || []).forEach(tx => {
+        if (tx.type === 'staff_sell_bandha_in') {
+          const hit = matchIds.has(tx.staffId) || (stfRec && stfRec.phone && tx.staffPhone === stfRec.phone) || (tx.staffName && matchNames.has(String(tx.staffName).trim().toLowerCase()));
+          if (hit) {
+            const b = Number(tx.bandha) || 0;
+            const pid = byProd[tx.product] ? tx.product : 'green';
+            givenBandha += b;
+            byProd[pid].given += b;
+          }
+        }
+      });
+
+      const accEntries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      accEntries.forEach(e => {
+        if (e.kind !== 'sales') return;
+        const byLow = String(e.createdBy || '').trim().toLowerCase();
+        const hit = (e.salesStaffId && matchIds.has(e.salesStaffId)) || (byLow && matchNames.has(byLow));
+        if (!hit && !(stfRec && matchNames.size === 0)) return;
+        const b = Number(e.bandha) || 0;
+        const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
+        const pid = byProd[e.product] ? e.product : 'green';
+        soldBandha += b;
+        freePackets = Math.round((freePackets + fp) * 100) / 100;
+        byProd[pid].sold += b;
+        byProd[pid].free = Math.round((byProd[pid].free + fp) * 100) / 100;
+      });
+
+      let remainingBandha = 0;
+      PRODUCTS.forEach(p => {
+        const r = byProd[p.id];
+        r.remaining = r.given - r.sold;
+        remainingBandha += r.remaining;
+      });
+
+      return { givenBandha, soldBandha, freePackets, remainingBandha, byProd };
+    }
+
+    function openStaffSellingBandhaModal(preStaffId) {
+      if (!session) return;
+      const isAdmin = session.role === 'admin';
+      const staffList = (db.staffUsers || []).filter(u => u.status !== 'deactivated');
+      const targetId = isAdmin ? (preStaffId || (staffList[0] && staffList[0].id) || '') : (session.staffId || '');
+      const stf = staffList.find(u => u.id === targetId);
+      const stfName = stf ? dispName(stf.name) : dispName(session.name || 'સ્ટાફ');
+      const sb = getStaffSellingBandhaSummary(targetId);
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">📦 સ્ટાફ સેલિંગ બાંધા પોકેટ</h3>
+            <p class="text-[11px] font-bold text-slate-500">👷 ${escapeHtml(stfName)} • સેલ & ફ્રી પેકેટ થતાં બચેલો સ્ટોક ઓટોમેટિક ઘટશે</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        ${isAdmin && staffList.length > 0 ? `
+          <select onchange="openStaffSellingBandhaModal(this.value)" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-3">
+            ${staffList.map(u => `<option value="${u.id}" ${u.id === targetId ? 'selected' : ''}>👷 ${escapeHtml(dispName(u.name))}</option>`).join('')}
+          </select>
+        ` : ''}
+
+        <div class="grid grid-cols-3 gap-2 mb-3 text-center text-xs">
+          <div class="bg-blue-50 border border-blue-300 rounded-2xl p-2.5">
+            <div class="text-[10px] font-bold text-blue-900">આપેલ બાંધા</div>
+            <div class="text-base font-extrabold text-blue-700 mt-0.5">${fmtNum(sb.givenBandha)}</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2.5">
+            <div class="text-[10px] font-bold text-emerald-900">વેચાયેલ બાંધા</div>
+            <div class="text-base font-extrabold text-emerald-700 mt-0.5">${fmtNum(sb.soldBandha)}</div>
+            <div class="text-[9px] font-bold text-amber-800">🎁 ફ્રી: ${fmtNum(sb.freePackets)}</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-300 rounded-2xl p-2.5">
+            <div class="text-[10px] font-bold text-amber-950">બચેલો સ્ટોક</div>
+            <div class="text-base font-extrabold text-amber-800 mt-0.5">${fmtNum(sb.remainingBandha)}</div>
+          </div>
+        </div>
+
+        ${isAdmin && targetId ? `
+          <div class="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-2.5 mb-3 space-y-2">
+            <div class="text-xs font-extrabold text-indigo-950">+ સ્ટાફને સેલિંગ માટે બાંધા આપો</div>
+            <select id="ssbProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold">
+              ${PRODUCTS.map(p => `<option value="${p.id}" ${p.id === getLockedSalesProductId() ? 'selected' : ''}>${getProdFullName(p)}</option>`).join('')}
+            </select>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="ssbBandhaInp" type="number" inputmode="numeric" placeholder="બાંધા સંખ્યા" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold" />
+              <input id="ssbNoteInp" type="text" placeholder="નોંધ (વૈકલ્પિક)" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold" />
+            </div>
+            <button type="button" onclick="submitStaffSellingBandhaIn('${targetId}')" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow">
+              ✅ સેલિંગ બાંધા જમા કરો
+            </button>
+          </div>
+        ` : ''}
+
+        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">${t('closeBtn')}</button>
+      `);
+    }
+
+    async function submitStaffSellingBandhaIn(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const pid = document.getElementById('ssbProdSel')?.value || getLockedSalesProductId();
+      const bandha = Number(document.getElementById('ssbBandhaInp')?.value) || 0;
+      const note = (document.getElementById('ssbNoteInp')?.value || '').trim();
+      if (bandha <= 0) return showToast('!');
+
+      const nowTs = Date.now();
+      db.transactions.push({
+        id: 'tx_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
+        workerId: null,
+        staffId: stf.id,
+        staffName: stf.name,
+        staffPhone: stf.phone || '',
+        type: 'staff_sell_bandha_in',
+        product: pid,
+        bandha,
+        weight: 0,
+        rate: 0,
+        wageAmount: 0,
+        paidAmount: 0,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: note || 'સેલિંગ બાંધા પોકેટમાં જમા',
+        createdAt: nowTs,
+        createdBy: session.name || '👑 એડમિન'
+      });
+
+      await cloudAutoPush();
+      openStaffSellingBandhaModal(staffId);
+      renderCurrentView();
+      showToast(`✅ +${fmtNum(bandha)} ${t('bandha')}`);
+    }
+
+    function openSalesPocketStatementModal(staffId) {
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      const stfName = stf ? dispName(stf.name) : staffId;
+      const sp = getStaffSalesPocketSummary(staffId);
+      const sb = getStaffSellingBandhaSummary(staffId);
+      const isAdmin = session && session.role === 'admin';
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-indigo-950">💼 ${escapeHtml(stfName)} — સેલિંગ પોકેટ</h3>
+            <p class="text-[10px] font-bold text-slate-500">પાર્ટી પાસેથી આવેલ પેમેન્ટ પાર્ટી ખાતામાં જમા છે; સેટલ કરવાથી પોકેટ → કેશ/બેંક ટ્રાન્સફર થાય</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-3 text-xs">
+          <div class="bg-emerald-50 border border-emerald-300 rounded-2xl p-2.5">
+            <div class="text-[10px] font-bold text-emerald-900">પૈસા પોકેટ બેલેન્સ</div>
+            <div class="text-lg font-extrabold text-emerald-700 mt-0.5">${fmtRs(sp.balance)}</div>
+          </div>
+          <div onclick="openStaffSellingBandhaModal('${staffId}')" class="bg-indigo-50 border border-indigo-300 rounded-2xl p-2.5 cursor-pointer">
+            <div class="text-[10px] font-bold text-indigo-900">સેલિંગ બાંધા બાકી →</div>
+            <div class="text-lg font-extrabold text-indigo-700 mt-0.5">${fmtNum(sb.remainingBandha)} ${t('bandha')}</div>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          ${isAdmin && sp.balance > 0 ? `
+            <button type="button" onclick="openSettleSalesPocketModal('${staffId}')" class="flex-1 py-2.5 rounded-2xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
+              🔄 ટ્રાન્સફર / સેટલ કરો
+            </button>
+          ` : ''}
+          <button type="button" onclick="openStaffSellingBandhaModal('${staffId}')" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow">
+            📦 બાંધા પોકેટ
+          </button>
+        </div>
+      `);
+    }
+
     function openSettleSalesPocketModal(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = db.staffUsers.find(u => u.id === staffId);
@@ -14328,17 +14518,24 @@ function splitBandhaPackets(rawPackets) {
                 <span>${fmtRs(cb.totalSalesPocketsBal)}</span>
               </div>
               ${cb.salesPockets.map(sp => `
-                <div class="flex items-center justify-between bg-white/10 rounded-xl px-2.5 py-1.5 text-xs">
+                <div onclick="openSalesPocketStatementModal('${sp.staffId}')" class="flex items-center justify-between bg-white/10 hover:bg-white/15 rounded-xl px-2.5 py-1.5 text-xs cursor-pointer transition">
                   <div>
                     <span class="font-extrabold text-white">👷 ${escapeHtml(dispName(sp.name))}</span>
                     <span class="text-[10px] text-emerald-200 ml-1.5">${fmtRs(sp.balance)}</span>
+                    <span class="text-[10px] text-amber-200 ml-1.5">• 📦 ${fmtNum(getStaffSellingBandhaSummary(sp.staffId).remainingBandha)} ${t('bandha')}</span>
                   </div>
-                  ${(session && session.role === 'admin' && sp.balance > 0) ? `
-                    <button type="button" onclick="openSettleSalesPocketModal('${sp.staffId}')"
-                      class="text-[10px] font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded-lg shadow">
-                      🔄 ${appLang === 'en' ? 'Transfer / Settle' : appLang === 'hi' ? 'ट्रांसफर करें' : 'ટ્રાન્સફર કરો'}
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="event.stopPropagation(); openStaffSellingBandhaModal('${sp.staffId}');"
+                      class="text-[10px] font-extrabold bg-indigo-500 hover:bg-indigo-400 text-white px-2 py-1 rounded-lg">
+                      📦 બાંધા
                     </button>
-                  ` : `<span class="text-[10px] text-emerald-300 font-bold">✓ ₹0</span>`}
+                    ${(session && session.role === 'admin' && sp.balance > 0) ? `
+                      <button type="button" onclick="event.stopPropagation(); openSettleSalesPocketModal('${sp.staffId}');"
+                        class="text-[10px] font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded-lg shadow">
+                        🔄 ટ્રાન્સફર
+                      </button>
+                    ` : `<span class="text-[10px] text-emerald-300 font-bold">વિગત →</span>`}
+                  </div>
                 </div>
               `).join('')}
             </div>
