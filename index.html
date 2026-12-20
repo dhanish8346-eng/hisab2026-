@@ -8287,8 +8287,10 @@ function openReadyStockRatesModal() {
       const ws = getWorkerSummary(w.id);
 
       let defaultProd = db.activeProduct || 'green';
-      const pendingProd = PRODUCTS.find(p => ws.byProd[p.id].bandha > 0);
-      if (pendingProd) defaultProd = pendingProd.id;
+      if (!(ws.byProd[defaultProd] && ws.byProd[defaultProd].bandha > 0)) {
+        const pendingProd = PRODUCTS.find(p => ws.byProd[p.id].bandha > 0);
+        if (pendingProd) defaultProd = pendingProd.id;
+      }
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
