@@ -3112,30 +3112,109 @@ function resolvePayerForCurrentSession(selectId) {
       showToast('✅');
     }
 
+    function openMyPocketDetailModal() {
+      if (!session || session.role !== 'staff') return;
+      const stfRec = (db.staffUsers || []).find(u => u.id === session.staffId || u.phone === session.phone);
+      const myId = (stfRec && stfRec.id) || session.staffId || ('stf_' + session.phone);
+      const ps = getStaffPocketSummary(myId);
+      const items = getStaffPocketStatement(myId).slice().reverse();
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-indigo-950">${t('myPocketTitle')}</h3>
+            <p class="text-[11px] font-bold text-slate-500">👷 ${escapeHtml(dispName((stfRec && stfRec.name) || session.name || 'સ્ટાફ'))}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
+        </div>
+
+        <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">${t('receivedLbl')}</span>
+            <span class="font-extrabold text-emerald-300">${fmtRs(ps.givenToStaff)}</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300 font-bold">${t('paidOutLbl')}</span>
+            <span class="font-extrabold text-amber-300">${fmtRs(ps.spentByStaff)}</span>
+          </div>
+          <div class="pt-1.5 border-t border-white/15 flex items-center justify-between">
+            <span class="font-extrabold text-indigo-200">${t('curPocketBal')}</span>
+            <span class="text-base font-extrabold ${ps.balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtRs(ps.balance)}</span>
+          </div>
+        </div>
+
+        <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5 text-xs">
+          ${items.length === 0 ? `
+            <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 text-center text-slate-500 font-bold">
+              ${appLang === 'en' ? 'No pocket entries yet.' : appLang === 'hi' ? 'अभी कोई पॉकेट एंट्री नहीं है।' : 'પોકેટમાં હજુ કોઈ જમા/ખર્ચ એન્ટ્રી નથી.'}
+            </div>
+          ` : items.map(it => `
+            <div class="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200">
+              <div class="min-w-0">
+                <div class="font-extrabold ${it.kind === 'in' ? 'text-emerald-800' : 'text-rose-800'} truncate">
+                  ${it.kind === 'in' ? '📥 +' : '📤 -'}${escapeHtml(dispName(it.note))}
+                </div>
+                <div class="text-[10px] text-slate-500 font-semibold">📅 ${formatDisplayDate(it.date)}${it.time ? ' • ' + formatDisplayTime(it.time) : ''}</div>
+              </div>
+              <span class="font-extrabold ${it.kind === 'in' ? 'text-emerald-700' : 'text-rose-700'} shrink-0">${it.kind === 'in' ? '+' : '-'}${fmtRs(it.amount)}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <button type="button" onclick="closeModal()" class="mt-3 w-full py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold">
+          ${t('closeBtn')}
+        </button>
+      `);
+    }
+
     function openStaffBoraDetailModal(staffId, mode, selectedDateFilter) {
       const targetMode = mode === 'returned' ? 'returned' : 'given';
       const activeDate = selectedDateFilter || 'ALL';
       const stfRec = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
-      const staffName = dispName((stfRec && stfRec.name) || (session && session.name) || 'સ્ટાફ');
-      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone].filter(Boolean));
-      const matchNames = new Set([stfRec && stfRec.name, session && session.name].filter(Boolean));
+      const rawStaffName = (stfRec && stfRec.name) || (session && session.name) || 'સ્ટાફ';
+      const staffName = dispName(rawStaffName);
+      const matchIds = new Set([staffId, stfRec && stfRec.id, stfRec && stfRec.phone, session && session.staffId, session && session.phone].filter(Boolean));
+      const matchNames = new Set([
+        rawStaffName,
+        stfRec && stfRec.name,
+        session && session.name,
+        dispName(rawStaffName),
+        session && session.name ? dispName(session.name) : ''
+      ].filter(Boolean).map(s => String(s).trim().toLowerCase()));
+
+      const matchesStaffTx = (tx, idFields, nameFields) => {
+        for (const f of idFields) {
+          if (tx[f] && matchIds.has(tx[f])) return true;
+        }
+        for (const f of nameFields) {
+          if (tx[f] && matchNames.has(String(tx[f]).trim().toLowerCase())) return true;
+        }
+        return false;
+      };
 
       const allMatchedTxs = (db.transactions || []).filter(tx => {
         if (targetMode === 'given') {
           if (tx.type !== 'give') return false;
-          const byHit = matchIds.has(tx.issuedByStaffId) || (stfRec && stfRec.phone && tx.issuedByStaffPhone === stfRec.phone) || (tx.issuedByStaffName && matchNames.has(tx.issuedByStaffName));
-          const createdHit = (tx.createdBy && matchNames.has(tx.createdBy));
-          return !!(byHit || createdHit);
+          return matchesStaffTx(tx, ['issuedByStaffId', 'issuedByStaffPhone'], ['issuedByStaffName', 'createdBy']);
         } else {
           if (tx.type !== 'return') return false;
-          const colHit = matchIds.has(tx.collectedByStaffId) || (stfRec && stfRec.phone && tx.collectedByStaffPhone === stfRec.phone) || (tx.collectedByStaffName && matchNames.has(tx.collectedByStaffName));
-          const createdHit = (tx.createdBy && matchNames.has(tx.createdBy));
-          return !!(colHit || createdHit);
+          return matchesStaffTx(tx, ['collectedByStaffId', 'collectedByStaffPhone'], ['collectedByStaffName', 'createdBy']);
         }
       }).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
 
-      const availableDates = [...new Set(allMatchedTxs.map(tx => tx.date).filter(Boolean))]
-        .sort((a, b) => String(b).localeCompare(String(a)));
+      const dateStatsMap = {};
+      allMatchedTxs.forEach(tx => {
+        const dt = tx.date;
+        if (!dt) return;
+        const b = Number(tx.bandha) || 0;
+        const w = Number(tx.weight) || 0;
+        const dispB = targetMode === 'returned' ? (b * 2) : b;
+        if (!dateStatsMap[dt]) dateStatsMap[dt] = { bandha: 0, weight: 0 };
+        dateStatsMap[dt].bandha += dispB;
+        dateStatsMap[dt].weight = Math.round((dateStatsMap[dt].weight + w) * 1000) / 1000;
+      });
+
+      const availableDates = Object.keys(dateStatsMap).sort((a, b) => String(b).localeCompare(String(a)));
 
       const matchedTxs = activeDate === 'ALL'
         ? allMatchedTxs
@@ -3206,9 +3285,10 @@ function resolvePayerForCurrentSession(selectId) {
           <select onchange="openStaffBoraDetailModal('${staffId}', '${targetMode}', this.value)"
             class="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
             <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Select Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
-            ${availableDates.map(dt => `
-              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)}</option>
-            `).join('')}
+            ${availableDates.map(dt => {
+              const ds = dateStatsMap[dt] || { bandha: 0, weight: 0 };
+              return `<option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(ds.bandha)} ${t('bandha')} • ${fmtNum(ds.weight)} kg)</option>`;
+            }).join('')}
           </select>
         </div>
 
@@ -3269,7 +3349,6 @@ function resolvePayerForCurrentSession(selectId) {
         </div>
       `);
     }
-
     function getWorkerSummary(workerId) {
       const byProd = {
         green: { bandha: 0, weight: 0, shortageWeight: 0, earned: 0, paid: 0 },
@@ -4208,7 +4287,7 @@ function resolvePayerForCurrentSession(selectId) {
         const ps = getStaffPocketSummary(session.staffId);
         const bs = getStaffBoraPocketSummary(session.staffId);
         return `
-          <div class="bg-gradient-to-r from-indigo-900 via-indigo-800 to-blue-900 text-white rounded-3xl p-3.5 shadow-lg border-2 border-indigo-400/50">
+          <div onclick="openMyPocketDetailModal()" class="bg-gradient-to-r from-indigo-900 via-indigo-800 to-blue-900 hover:brightness-110 text-white rounded-3xl p-3.5 shadow-lg border-2 border-indigo-400/50 cursor-pointer transition">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <div class="text-[11px] font-extrabold text-indigo-200">${t('myPocketTitle')}</div>
