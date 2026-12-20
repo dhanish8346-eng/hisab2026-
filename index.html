@@ -3415,14 +3415,6 @@ function resolvePayerForCurrentSession(selectId) {
             if (extraReturned > 0) {
               byProd[pid].weight = Math.round((-extraReturned) * 1000) / 1000;
             }
-          } else if (rawRem > 0 && sh === 0 && b > 0) {
-            const otherPosPid = PRODUCTS.map(p => p.id).find(otherId => otherId !== pid && byProd[otherId].weight > 0);
-            if (otherPosPid) {
-              byProd[pid].weight = 0;
-              byProd[otherPosPid].weight = Math.round((byProd[otherPosPid].weight + rawRem) * 1000) / 1000;
-            } else {
-              byProd[pid].weight = rawRem;
-            }
           } else {
             byProd[pid].weight = rawRem;
           }
