@@ -3434,6 +3434,14 @@ function resolvePayerForCurrentSession(selectId) {
       });
 
       totalWeight = Math.round(totalWeight * 1000) / 1000;
+      if (totalBandha <= 0 && Math.abs(totalWeight) <= 0.35) {
+        totalWeight = 0;
+        PRODUCTS.forEach(p => {
+          if (byProd[p.id].bandha <= 0 && Math.abs(byProd[p.id].weight) <= 0.35) {
+            byProd[p.id].weight = 0;
+          }
+        });
+      }
       totalShortageWeight = Math.round(totalShortageWeight * 1000) / 1000;
 
       const netBalance = Math.round((totalEarned - totalPaid) * 100) / 100;
@@ -6378,7 +6386,6 @@ function openReadyStockRatesModal() {
         const pid = tx.product || 'green';
         const b = Number(tx.bandha) || 0;
         const w = Number(tx.weight) || 0;
-        const sh = Number(tx.shortageWeight) || 0;
         const wage = Number(tx.wageAmount) || 0;
         const paid = Number(tx.paidAmount) || 0;
 
@@ -6395,7 +6402,7 @@ function openReadyStockRatesModal() {
         }
       });
 
-      // Match returns against oldest give lots of same product (or any product if cross-settled)
+      // Match returns against oldest give lots (FIFO)
       returnTxs.forEach(rtx => {
         const pid = rtx.product || 'green';
         let needB = Number(rtx.bandha) || 0;
@@ -6418,10 +6425,10 @@ function openReadyStockRatesModal() {
           }
         });
 
-        // Also try other products if return bandha still remains
-        if (needB > 0) {
+        // Also match across other products if cross-settled (e.g., mixed-color return)
+        if (needB > 0 || needW > 0.05) {
           PRODUCTS.forEach(p => {
-            if (p.id === pid || needB <= 0) return;
+            if (p.id === pid) return;
             (giveLotsByProd[p.id] || []).forEach(lot => {
               if (needB > 0 && lot.remB > 0) {
                 const takeB = Math.min(lot.remB, needB);
@@ -6429,29 +6436,33 @@ function openReadyStockRatesModal() {
                 needB -= takeB;
                 matchedAny = true;
               }
+              if (needW > 0 && lot.remW > 0) {
+                const takeW = Math.min(lot.remW, needW);
+                lot.remW = Math.round((lot.remW - takeW) * 1000) / 1000;
+                needW = Math.round((needW - takeW) * 1000) / 1000;
+                matchedAny = true;
+              }
             });
           });
         }
 
-        if (matchedAny && needB <= 0 && needW <= 0.05) {
+        if (matchedAny && needB <= 0 && needW <= 0.35) {
           settledIds.add(rtx.id);
         }
       });
 
       Object.keys(giveLotsByProd).forEach(pid => {
         (giveLotsByProd[pid] || []).forEach(lot => {
-          if (lot.remB <= 0 && lot.remW <= 0.05) {
+          if (lot.remB <= 0 && lot.remW <= 0.35) {
             settledIds.add(lot.id);
           }
         });
       });
 
-      // Also mark standalone pay entries as settled if worker has 0 due wage
+      // If worker's overall pending bandha is <= 0 AND dueWage <= 0, mark all give/return/pay entries settled
       const ws = getWorkerSummary(workerId);
-      if (ws.dueWage <= 0 && ws.advanceCredit <= 0) {
-        wTxs.forEach(tx => {
-          if (tx.type === 'pay') settledIds.add(tx.id);
-        });
+      if (ws.totalBandha <= 0 && ws.dueWage <= 0 && ws.advanceCredit <= 0) {
+        wTxs.forEach(tx => settledIds.add(tx.id));
       }
 
       return settledIds;
