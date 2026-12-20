@@ -9691,8 +9691,8 @@ function getWorkerBlockReason(workerId) {
     }
 
     function getStaffSalesPocketSummary(staffId) {
-      const stf = db.staffUsers.find(u => u.id === staffId || u.phone === staffId);
-      const matchIds = new Set([staffId, stf && stf.id, stf && stf.phone].filter(Boolean));
+      const stf = (db.staffUsers || []).find(u => u.id === staffId || u.phone === staffId);
+      const matchIds = new Set([staffId, stf && stf.id, stf && stf.phone, session && session.staffId, session && session.phone].filter(Boolean));
       const matchNames = new Set([stf && stf.name, session && session.name].filter(Boolean).map(x => String(x).trim().toLowerCase()));
       let collectedIn = 0;
       let settledOut = 0;
@@ -9703,15 +9703,16 @@ function getWorkerBlockReason(workerId) {
       accEntries.forEach(e => {
         if (!e) return;
         const amt = Number(e.amount) || 0;
-        const b = Number(e.bandha) || 0;
+        const b = Number(e.bandha ?? e.pocketBandha ?? 0) || 0;
         const hit = matchIds.has(e.staffId)
           || (stf && stf.phone && e.staffPhone === stf.phone)
-          || (e.partyName && matchNames.has(String(e.partyName).trim().toLowerCase()));
+          || (e.partyName && matchNames.has(String(e.partyName).trim().toLowerCase()))
+          || (e.staffName && matchNames.has(String(e.staffName).trim().toLowerCase()));
 
-        if (e.kind === 'sales_pocket_in' && hit) {
+        if ((e.kind === 'sales_pocket_in' || e.kind === 'sales_pocket_bandha_in') && hit) {
           collectedIn = Math.round((collectedIn + amt) * 100) / 100;
           pocketBandhaIn = Math.round((pocketBandhaIn + b) * 100) / 100;
-        } else if (e.kind === 'sales_pocket_settle' && hit) {
+        } else if ((e.kind === 'sales_pocket_settle' || e.kind === 'sales_pocket_bandha_settle') && hit) {
           settledOut = Math.round((settledOut + amt) * 100) / 100;
           pocketBandhaOut = Math.round((pocketBandhaOut + b) * 100) / 100;
         } else if (e.kind === 'sales' && e.fromSalesPocket && hit) {
