@@ -7976,37 +7976,46 @@ function openReadyStockRatesModal() {
       return { ok: true };
     }
 
+    function closeWeightOverrideModal() {
+      const el = document.getElementById('weightOverrideBackdrop');
+      if (el) el.remove();
+    }
+
     function openWeightRangeOverrideModal(info, onConfirmJs) {
-      openModal(`
-        <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
-          <div>
-            <h3 class="text-base font-extrabold text-rose-700">⚖️ વજન વેરીએશન — એન્ટ્રી અટકાવી છે</h3>
-            <p class="text-[11px] font-bold text-slate-500">${escapeHtml(info.productName)} • ${fmtNum(info.bandha)} ${t('bandha')}</p>
+      closeWeightOverrideModal();
+      const wrap = document.createElement('div');
+      wrap.id = 'weightOverrideBackdrop';
+      wrap.className = 'fixed inset-0 z-[90] bg-slate-950/75 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4';
+      wrap.onclick = function(ev) { if (ev.target === wrap) closeWeightOverrideModal(); };
+      wrap.innerHTML = `
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border-2 border-rose-400 p-4">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+            <div>
+              <h3 class="text-base font-extrabold text-rose-700">⚖️ વજન વેરીએશન — ખાતરી કરો</h3>
+              <p class="text-[11px] font-bold text-slate-500">${escapeHtml(info.productName)} • ${fmtNum(info.bandha)} ${t('bandha')}</p>
+            </div>
+            <button type="button" onclick="closeWeightOverrideModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
           </div>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
-        </div>
 
-        <div class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3 mb-3 text-xs text-rose-950 space-y-1.5 font-bold">
-          <div>નિયમ (૧ બાંધો): <b>${info.minPer} kg થી ${info.maxPer} kg</b></div>
-          <div>અપેક્ષિત કુલ વજન: <b>${fmtNum(info.minTot)} kg થી ${fmtNum(info.maxTot)} kg</b></div>
-          <div>લખેલું વજન: <b class="text-rose-700">${fmtNum(info.weight)} kg</b></div>
-        </div>
+          <div class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3 mb-3 text-xs text-rose-950 space-y-1.5 font-bold">
+            <div>નિયમ (૧ બાંધો): <b>${info.minPer} kg થી ${info.maxPer} kg</b></div>
+            <div>અપેક્ષિત કુલ વજન: <b>${fmtNum(info.minTot)} kg થી ${fmtNum(info.maxTot)} kg</b></div>
+            <div>લખેલું વજન: <b class="text-rose-700">${fmtNum(info.weight)} kg</b></div>
+          </div>
 
-        ${info.isAdmin ? `
           <div class="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-3 text-xs text-amber-950 font-semibold">
-            👑 એડમિન: જો વજન ખરેખર ઓકે હોય તો નીચેનું બટન દબાવીને એન્ટ્રી સેવ કરી શકો છો.
+            ⚠️ વજનમાં તફાવત છે. જો વજન ખરેખર ઓકે હોય તો <b>“ઓકે છે — સેવ કરો”</b> દબાવો, નહીંતર <b>“રદ કરો”</b> દબાવીને સુધારો કરો.
           </div>
+
           <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="closeModal()" class="py-2.5 rounded-xl bg-slate-200 text-slate-800 text-xs font-extrabold">${t('cancelBtn')}</button>
-            <button type="button" onclick="closeModal(); (${onConfirmJs})();" class="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">✅ ઓકે છે — સેવ કરો</button>
+            <button type="button" id="wtOverrideCancelBtn" onclick="closeWeightOverrideModal()" class="py-3 rounded-xl bg-slate-900 text-white text-xs font-extrabold shadow ring-2 ring-slate-400">↩️ ${t('cancelBtn')}</button>
+            <button type="button" id="wtOverrideConfirmBtn" onclick="closeWeightOverrideModal(); ${onConfirmJs};" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow">✅ ઓકે છે — સેવ કરો</button>
           </div>
-        ` : `
-          <div class="bg-slate-100 border border-slate-300 rounded-2xl p-3 mb-3 text-xs text-slate-800 font-bold">
-            👷 કારીગર/સ્ટાફ માટે આ વજન વેરીએશનમાં એન્ટ્રી સેવ થશે નહીં. કૃપા કરીને એડમિનને ફોન કરો.
-          </div>
-          <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">${t('closeBtn')}</button>
-        `}
-      `);
+        </div>
+      `;
+      document.body.appendChild(wrap);
+      const cancelBtn = document.getElementById('wtOverrideCancelBtn');
+      if (cancelBtn) setTimeout(() => cancelBtn.focus(), 50);
     }
 
     function normalizeSmartBoraWeight(rawWeight, boraCount, isExtraWeightOnly) {
