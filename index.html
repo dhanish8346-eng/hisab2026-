@@ -17360,6 +17360,12 @@ window.addEventListener('DOMContentLoaded', async () => {
         .slice()
         .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
+      const totalMonthDays = 30;
+      const absentDays = Math.max(0, Number(sum.absentDays) || 0);
+      const presentDays = Math.max(0, Math.round((totalMonthDays - absentDays) * 10) / 10);
+      const perDayRate = Number(sum.perDayRate) || 0;
+      const presentWage = Math.round(presentDays * perDayRate * 100) / 100;
+
       const isSettled = sum.balance === 0 && (sum.totalSalaryCredited > 0 || sum.totalAdvance > 0 || sum.totalSettled > 0);
       const statusText = isSettled
         ? '✅ હિસાબ પૂર્ણ / ચૂકતે (Settled)'
@@ -17369,6 +17375,9 @@ window.addEventListener('DOMContentLoaded', async () => {
         workerName: wName,
         periodLabel: activeMonth === 'ALL' ? 'બધા મહિના (કુલ હિસાબ)' : activeMonth,
         sum,
+        presentDays,
+        absentDays,
+        presentWage,
         entries,
         absList,
         statusText,
@@ -17387,7 +17396,8 @@ window.addEventListener('DOMContentLoaded', async () => {
         `------------------------`,
         `💰 કુલ પગાર (Salary): *${fmtRs(s.totalSalaryCredited)}*`,
         `📅 રોજનો દર (÷30): ${fmtRs(s.perDayRate)}`,
-        `🚫 રજા / એબ્સેન્ટ (${fmtNum(s.absentDays)} દિવસ): *-${fmtRs(s.absentDeduction)}*`,
+        `✅ ભરેલા દિવસ: *${fmtNum(d.presentDays)} દિવસ × ${fmtRs(s.perDayRate)} = ${fmtRs(d.presentWage)}*`,
+        `🚫 રજા / એબ્સેન્ટ (${fmtNum(d.absentDays)} દિવસ): *-${fmtRs(s.absentDeduction)}*`,
         `📤 ઉપાડ (Advance): *-${fmtRs(s.totalAdvance)}*`,
         `🤝 સેટલ / ચૂકવેલ (Settled): *-${fmtRs(s.totalSettled)}*`,
         `------------------------`,
@@ -17420,7 +17430,6 @@ window.addEventListener('DOMContentLoaded', async () => {
       const d = buildSalarySlipData(workerId, monthFilter);
       const s = d.sum;
 
-      // Build clean slip rows
       const detailLines = [];
       d.entries.forEach(e => {
         const kindLbl = e.kind === 'salary' ? '💰 પગાર જમા' : (e.kind === 'settle' ? '🤝 સેટલ ચૂકવેલ' : '📤 ઉપાડ (Advance)');
@@ -17443,7 +17452,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
       const W = 760;
       const rowH = 38;
-      const baseH = 490;
+      const baseH = 560;
       const extraH = detailLines.length > 0 ? (64 + detailLines.length * rowH) : 30;
       const H = baseH + extraH;
 
@@ -17452,24 +17461,19 @@ window.addEventListener('DOMContentLoaded', async () => {
       canvas.height = H;
       const ctx = canvas.getContext('2d');
 
-      // Background
       ctx.fillStyle = '#f1f5f9';
       ctx.fillRect(0, 0, W, H);
 
-      // Outer white card
       const pad = 24;
       ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 24);
+      roundRectPath(ctx, pad, pad, W - pad * 2, H - pad * 2, 24);
       ctx.fill();
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Header Banner
       ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.roundRect(pad, pad, W - pad * 2, 118, [24, 24, 0, 0]);
+      roundRectPath(ctx, pad, pad, W - pad * 2, 118, 24);
       ctx.fill();
 
       ctx.fillStyle = '#fbbf24';
@@ -17490,12 +17494,12 @@ window.addEventListener('DOMContentLoaded', async () => {
       ctx.fillText(d.statusText, W - pad - 26, pad + 82);
       ctx.textAlign = 'left';
 
-      // Summary Rows
       let y = pad + 158;
       const sumRows = [
         { lbl: 'કુલ પગાર (Salary):', val: fmtRs(s.totalSalaryCredited), col: '#0f172a' },
-        { lbl: `રોજનો દર (÷30):`, val: fmtRs(s.perDayRate), col: '#475569' },
-        { lbl: `રજા / એબ્સેન્ટ (${fmtNum(s.absentDays)} દિવસ):`, val: `-${fmtRs(s.absentDeduction)}`, col: '#be123c' },
+        { lbl: 'રોજનો દર (÷30):', val: fmtRs(s.perDayRate), col: '#475569' },
+        { lbl: `ભરેલા દિવસ (${fmtNum(d.presentDays)} × ${fmtRs(s.perDayRate)}):`, val: fmtRs(d.presentWage), col: '#047857' },
+        { lbl: `રજા / એબ્સેન્ટ (${fmtNum(d.absentDays)} દિવસ):`, val: `-${fmtRs(s.absentDeduction)}`, col: '#be123c' },
         { lbl: 'ઉપાડ (Advance):', val: `-${fmtRs(s.totalAdvance)}`, col: '#b45309' },
         { lbl: 'સેટલ / ચૂકવેલ (Settled):', val: `-${fmtRs(s.totalSettled)}`, col: '#0369a1' }
       ];
@@ -17513,11 +17517,9 @@ window.addEventListener('DOMContentLoaded', async () => {
         y += 40;
       });
 
-      // Highlight Net Balance Bar
       y += 6;
       ctx.fillStyle = d.isSettled ? '#ecfdf5' : '#fffbeb';
-      ctx.beginPath();
-      ctx.roundRect(pad + 20, y - 30, W - (pad + 20) * 2, 54, 14);
+      roundRectPath(ctx, pad + 20, y - 30, W - (pad + 20) * 2, 54, 14);
       ctx.fill();
       ctx.strokeStyle = d.isSettled ? '#10b981' : '#f59e0b';
       ctx.lineWidth = 2;
@@ -17534,7 +17536,6 @@ window.addEventListener('DOMContentLoaded', async () => {
       ctx.textAlign = 'left';
       y += 48;
 
-      // Detailed Entries
       if (detailLines.length > 0) {
         ctx.strokeStyle = '#e2e8f0';
         ctx.lineWidth = 1.5;
@@ -17570,7 +17571,6 @@ window.addEventListener('DOMContentLoaded', async () => {
         if (!blob) return showToast('PNG Error');
         const file = new File([blob], fileName, { type: 'image/png' });
 
-        // Try native Web Share API (sends PNG directly into WhatsApp on mobile!)
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           try {
             await navigator.share({
@@ -17584,7 +17584,6 @@ window.addEventListener('DOMContentLoaded', async () => {
           }
         }
 
-        // Fallback: download PNG automatically and inform user
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
