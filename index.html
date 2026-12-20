@@ -60,7 +60,22 @@
       body:not(.printing-quotation) #viewContainer {
         padding: 0 !important;
       }
-      .print-break-inside {
+  
+    /* v92: Keep header action chips neatly wrapped inside card without overflowing white edges */
+    .action-pills-wrap,
+    .flex.gap-1\.5.overflow-x-auto.no-scrollbar,
+    .flex.items-center.gap-1\.5.flex-wrap {
+      flex-wrap: wrap !important;
+      overflow-x: visible !important;
+      max-width: 100% !important;
+    }
+    #modalBox button,
+    #viewContainer .rounded-3xl button,
+    #viewContainer .rounded-2xl button {
+      max-width: 100%;
+    }
+
+    .print-break-inside {
         break-inside: avoid;
       }
     }
@@ -1754,6 +1769,7 @@
           : []
       });
       savePendingQueue(code, q);
+      setLivePillStatus('offline');
     }
 
     function mergeArraysById(remoteArr, localArr, deletedSet) {
@@ -1915,15 +1931,39 @@
       }
     });
 
+    function getPendingSyncCount() {
+      try {
+        const cleanCode = normalizeCode((db && db.companyCode) || (session && session.companyCode) || 'JW-7731');
+        const q = loadPendingQueue(cleanCode);
+        return Array.isArray(q) ? q.length : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
     function setLivePillStatus(state) {
       const pill = document.getElementById('liveSyncPill');
       if (!pill) return;
-      if (state === 'online') {
+      const pCount = getPendingSyncCount();
+      if (pCount > 0) {
+        pill.textContent = appLang === 'en'
+          ? `⚠️ ${pCount} Pending Sync`
+          : appLang === 'hi'
+            ? `⚠️ ${pCount} सिंक बाकी`
+            : `⚠️ ${pCount} એન્ટ્રી સિંક બાકી`;
+        pill.className = 'font-extrabold text-amber-300 bg-red-600/80 px-2 py-0.5 rounded-full cursor-pointer';
+        pill.onclick = () => {
+          showToast(appLang === 'en' ? 'Syncing pending entries...' : appLang === 'hi' ? 'पेंडिंग एंट्री सिंक हो रही हैं...' : 'પેન્ડિંગ એન્ટ્રીઓ સિંક થઈ રહી છે...');
+          cloudAutoPush().then(() => renderCurrentView());
+        };
+      } else if (state === 'online') {
         pill.textContent = t('liveOnline');
         pill.className = 'font-bold text-emerald-200';
+        pill.onclick = null;
       } else {
         pill.textContent = t('liveOffline');
         pill.className = 'font-bold text-amber-200';
+        pill.onclick = null;
       }
     }
 
@@ -1940,10 +1980,16 @@
         };
       }
       autoSyncInterval = setInterval(() => {
-        if (session && session.companyCode) {
+        if (!session || !session.companyCode) return;
+        const pCount = getPendingSyncCount();
+        if (pCount > 0 && !isPushing && !isPulling) {
+          cloudAutoPush().then(ok => {
+            if (ok) renderCurrentView();
+          });
+        } else {
           cloudAutoPull(false);
         }
-      }, 1000);
+      }, 2000);
     }
 
     function switchAuthTab(tab) {
@@ -6032,11 +6078,40 @@ ${adminBoraPocketBoxHtml}
       const totalLiabilities = Math.round((payableDue + ladiesWageDue) * 100) / 100;
       const netPosition = Math.round((totalAssets - totalLiabilities) * 100) / 100;
 
+
+      // Separate Staff Bora Pocket stock (e.g. Vijay's 255 bandha) from Warehouse stock
+      let staffBoraPocketBandha = 0;
+      let staffBoraPocketValue = 0;
+      const staffBoraRows = [];
+      activeStaff.forEach(u => {
+        const sp = getStaffBoraPocketSummary(u.id);
+        let uBandha = 0;
+        let uVal = 0;
+        PRODUCTS.forEach(p => {
+          const gb = Math.max(0, Number((sp.byProd && sp.byProd[p.id] && sp.byProd[p.id].balBandha) || 0));
+          const gVal = Math.round((gb * getSalesRate(p.id)) * 100) / 100;
+          uBandha += gb;
+          uVal = Math.round((uVal + gVal) * 100) / 100;
+        });
+        if (uBandha > 0 || uVal > 0) {
+          staffBoraPocketBandha += uBandha;
+          staffBoraPocketValue = Math.round((staffBoraPocketValue + uVal) * 100) / 100;
+          staffBoraRows.push({
+            staffId: u.id,
+            name: u.name,
+            bandha: uBandha,
+            value: uVal
+          });
+        }
+      });
       return {
         readyProdRows,
         readyStockValue,
         ladiesProdRows,
         ladiesStockValue,
+        staffBoraPocketBandha,
+        staffBoraPocketValue,
+        staffBoraRows,
         staffRetPocketBandha,
         staffRetPocketValue,
         staffRetRows,
@@ -6135,6 +6210,21 @@ ${adminBoraPocketBoxHtml}
               <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-amber-200/80 text-[11px]">
                 <span class="font-bold text-slate-800">${r.product.short}: <b>${fmtNum(r.singleBandha)}</b> ${t('bandha')} → <b>${fmtNum(r.doubleBandha)}</b> (2x) @ ${fmtRs(r.rate)}</span>
                 <span class="font-extrabold text-amber-800">${fmtRs(r.value)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="bg-sky-50/80 border border-sky-300 rounded-2xl p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 font-extrabold text-sky-950">
+              <span>🚚 ${appLang === 'en' ? 'Stock in Staff Bora Pocket (Tempo)' : appLang === 'hi' ? 'स्टाफ बोरा पॉकेट में स्टॉक (टेम्पो)' : 'સ્ટાફના માલ પોકેટમાં સ્ટોક (ટેમ્પો / બહાર)'}</span>
+              <span class="text-sky-800">${fmtNum(bs.staffBoraPocketBandha || 0)} ${t('bandha')} • ${fmtRs(bs.staffBoraPocketValue || 0)}</span>
+            </div>
+            ${(!bs.staffBoraRows || bs.staffBoraRows.length === 0) ? `
+              <div class="text-[11px] text-slate-500 text-center py-1 bg-white rounded-xl border border-sky-200/70">0 ${t('bandha')}</div>
+            ` : bs.staffBoraRows.map(sb => `
+              <div onclick="closeModal(); openStaffBoraPocketModal('${sb.staffId}');" class="flex items-center justify-between bg-white hover:bg-sky-50 rounded-xl px-2.5 py-1.5 border border-sky-200/80 text-[11px] cursor-pointer">
+                <span class="font-bold text-slate-800">👷 ${escapeHtml(dispName(sb.name))}: <b>${fmtNum(sb.bandha)}</b> ${t('bandha')}</span>
+                <span class="font-extrabold text-sky-800">${fmtRs(sb.value)}</span>
               </div>
             `).join('')}
           </div>
