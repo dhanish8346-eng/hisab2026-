@@ -14512,7 +14512,7 @@ function splitBandhaPackets(rawPackets) {
               `;
             })()}
 
-            <div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
+            ${(session && session.role === 'admin') ? `<div class="bg-white/10 rounded-2xl p-2.5 border border-white/10">
               <div class="flex items-center justify-between mb-1.5">
                 <span class="text-[10px] font-extrabold text-amber-200">${appLang === 'en' ? '📦 Stock Available (Bandha)' : appLang === 'hi' ? '📦 उपलब्ध स्टॉक (बांधा)' : '📦 ઉપલબ્ધ સ્ટોક (બાંધા)'}</span>
                 <button type="button" onclick="window._showStockPkts=!window._showStockPkts; renderCurrentView();"
@@ -14539,7 +14539,7 @@ function splitBandhaPackets(rawPackets) {
                   `;
                 }).join('')}
               </div>
-            </div>
+            </div>` : ''}
 
             ${myRoutes.length > 1 ? `
               <div class="flex gap-1.5 overflow-x-auto no-scrollbar pt-1">
