@@ -7835,7 +7835,13 @@ function openReadyStockRatesModal() {
 
         txs.forEach(tx => {
           if (tx.product !== pid) return;
-          if (tx.type === 'return') {
+          if (tx.type === 'staff_bora_in' && tx.deductMainStock) {
+          const pid = byProd[tx.product] ? tx.product : 'green';
+          byProd[pid].salesBandhaOnly = Math.round((byProd[pid].salesBandhaOnly + (Number(tx.bandha) || 0)) * 100) / 100;
+          byProd[pid].salesBandha = Math.round((byProd[pid].salesBandhaOnly + (byProd[pid].freePacketsSold / 17)) * 1000) / 1000;
+          return;
+        }
+        if (tx.type === 'return') {
             mfgQty += (Number(tx.bandha) || 0) * 2;
           }
         });
@@ -13208,6 +13214,10 @@ function splitBandhaPackets(rawPackets) {
           const fp = Math.max(0, Number(e.freePackets) || (b * (Number(e.freePerBandha) || 0)));
           byProd[pid].salesBandhaOnly = Math.round((byProd[pid].salesBandhaOnly + b) * 100) / 100;
           byProd[pid].freePacketsSold = Math.round(((byProd[pid].freePacketsSold || 0) + fp) * 100) / 100;
+          byProd[pid].salesBandha = Math.round((byProd[pid].salesBandhaOnly + (byProd[pid].freePacketsSold / 17)) * 1000) / 1000;
+          byProd[pid].salesWeight = Math.round((byProd[pid].salesWeight + w) * 1000) / 1000;
+        } else if (e.kind === 'sales_pocket_in' && !e.linkedSaleId) {
+          byProd[pid].salesBandhaOnly = Math.round((byProd[pid].salesBandhaOnly + b) * 100) / 100;
           byProd[pid].salesBandha = Math.round((byProd[pid].salesBandhaOnly + (byProd[pid].freePacketsSold / 17)) * 1000) / 1000;
           byProd[pid].salesWeight = Math.round((byProd[pid].salesWeight + w) * 1000) / 1000;
         } else if (e.kind === 'admin_adj' && e.adjTarget === 'stock') {
