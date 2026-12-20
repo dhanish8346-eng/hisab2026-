@@ -4059,17 +4059,16 @@ function resolvePayerForCurrentSession(selectId) {
       `);
     }
 
-    function openProductPendingModal(pid, selectedDateFilter) {
+    function openProductPendingModal(pid, selectedDateFilter, selectedSocietyFilter, filterMode) {
       const p = getProduct(pid);
       const rate = getRate(pid);
       const activeDate = selectedDateFilter || 'ALL';
-      const list = [];
-      let sumBandha = 0;
-      let sumWeight = 0;
-      let sumWage = 0;
+      const activeSoc = selectedSocietyFilter || 'ALL';
+      const mode = filterMode || 'both'; // 'both' | 'date' | 'society'
 
-      // FIFO (Oldest-First) mapping of pending bandha by give-date for this product
       const dateTotalsMap = {};
+      const socTotalsMap = {};
+      const workerRecords = [];
 
       db.workers.forEach(w => {
         const ws = getWorkerSummary(w.id);
@@ -4077,7 +4076,6 @@ function resolvePayerForCurrentSession(selectId) {
         const pw = (ws.byProd[pid] && ws.byProd[pid].weight) || 0;
         if (pb <= 0 && pw <= 0) return;
 
-        // Gather give & return transactions for this worker + product
         const wTxs = (db.transactions || [])
           .filter(tx => tx.workerId === w.id && tx.product === pid && (tx.type === 'give' || tx.type === 'return'))
           .slice()
@@ -4098,7 +4096,6 @@ function resolvePayerForCurrentSession(selectId) {
           }
         });
 
-        // Deduct returned bandha/weight from oldest give lots first
         let remRetB = totalReturnedB;
         let remRetW = totalReturnedW;
         const pendingLots = [];
@@ -4124,23 +4121,55 @@ function resolvePayerForCurrentSession(selectId) {
         });
 
         const soc = db.societies.find(s => s.id === w.societyId);
+        const socId = w.societyId || 'no_soc';
+        const socName = soc ? soc.name : (appLang === 'en' ? 'Other' : appLang === 'hi' ? 'अन्य' : 'અન્ય');
 
-        if (activeDate === 'ALL') {
-          const estWage = Math.round(pb * rate * 100) / 100;
-          sumBandha += pb;
-          sumWeight = Math.round((sumWeight + pw) * 1000) / 1000;
+        if (pb > 0) {
+          socTotalsMap[socId] = {
+            id: socId,
+            name: socName,
+            bandha: (socTotalsMap[socId]?.bandha || 0) + pb
+          };
+        }
+
+        workerRecords.push({
+          workerId: w.id,
+          name: w.name,
+          societyId: socId,
+          societyName: socName,
+          pb,
+          pw,
+          pendingLots
+        });
+      });
+
+      const useDateFilter = (mode === 'both' || mode === 'date') && activeDate !== 'ALL';
+      const useSocFilter = (mode === 'both' || mode === 'society') && activeSoc !== 'ALL';
+
+      const list = [];
+      let sumBandha = 0;
+      let sumWeight = 0;
+      let sumWage = 0;
+
+      workerRecords.forEach(rec => {
+        if (useSocFilter && rec.societyId !== activeSoc) return;
+
+        if (!useDateFilter) {
+          const estWage = Math.round(rec.pb * rate * 100) / 100;
+          sumBandha += rec.pb;
+          sumWeight = Math.round((sumWeight + rec.pw) * 1000) / 1000;
           sumWage = Math.round((sumWage + estWage) * 100) / 100;
           list.push({
-            workerId: w.id,
-            name: w.name,
-            societyName: soc ? soc.name : '-',
-            bandha: pb,
-            weight: pw,
+            workerId: rec.workerId,
+            name: rec.name,
+            societyName: rec.societyName,
+            bandha: rec.pb,
+            weight: rec.pw,
             wage: estWage,
-            dates: [...new Set(pendingLots.map(x => x.date).filter(Boolean))]
+            dates: [...new Set(rec.pendingLots.map(x => x.date).filter(Boolean))]
           });
         } else {
-          const matchingLots = pendingLots.filter(x => x.date === activeDate);
+          const matchingLots = rec.pendingLots.filter(x => x.date === activeDate);
           if (matchingLots.length > 0) {
             const dB = matchingLots.reduce((acc, x) => acc + x.bandha, 0);
             const dW = Math.round(matchingLots.reduce((acc, x) => acc + x.weight, 0) * 1000) / 1000;
@@ -4149,9 +4178,9 @@ function resolvePayerForCurrentSession(selectId) {
             sumWeight = Math.round((sumWeight + dW) * 1000) / 1000;
             sumWage = Math.round((sumWage + estWage) * 100) / 100;
             list.push({
-              workerId: w.id,
-              name: w.name,
-              societyName: soc ? soc.name : '-',
+              workerId: rec.workerId,
+              name: rec.name,
+              societyName: rec.societyName,
               bandha: dB,
               weight: dW,
               wage: estWage,
@@ -4161,11 +4190,29 @@ function resolvePayerForCurrentSession(selectId) {
         }
       });
 
-      // Only keep dates that actually have > 0 pending bandha so 0-bandha dates don't clutter the list
       const availableDates = Object.keys(dateTotalsMap)
         .filter(dt => (dateTotalsMap[dt] || 0) > 0)
         .sort((a, b) => String(b).localeCompare(String(a)));
+
+      const availableSocs = Object.values(socTotalsMap)
+        .filter(s => (s.bandha || 0) > 0)
+        .sort((a, b) => b.bandha - a.bandha);
+
       list.sort((a, b) => b.bandha - a.bandha || b.weight - a.weight);
+
+      const dateChecked = (mode === 'both' || mode === 'date');
+      const socChecked = (mode === 'both' || mode === 'society');
+
+      const nextMode = (dChk, sChk) => {
+        if (dChk && sChk) return 'both';
+        if (dChk) return 'date';
+        if (sChk) return 'society';
+        return 'none';
+      };
+
+      const escPid = pid.replace(/'/g, "\'");
+      const escDt = activeDate.replace(/'/g, "\'");
+      const escSoc = activeSoc.replace(/'/g, "\'");
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
@@ -4179,16 +4226,48 @@ function resolvePayerForCurrentSession(selectId) {
           <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold">✕</button>
         </div>
 
-        <div class="flex items-center gap-1.5 mb-2.5">
-          <button type="button" onclick="openProductPendingModal('${pid}', 'ALL')"
-            class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${activeDate === 'ALL' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-100 text-slate-700 border-slate-200'}">
-            🌐 ${appLang === 'en' ? 'All Dates' : appLang === 'hi' ? 'सभी तारीख' : 'બધી તારીખ'}
-          </button>
-          <select onchange="openProductPendingModal('${pid}', this.value)"
-            class="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
-            <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Filter by Given Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
+        <!-- તારીખ વાઈઝ ફિલ્ટર (બધી + તારીખ પસંદ કરો) -->
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-2 mb-2 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-slate-800 cursor-pointer">
+              <input id="ppDateChk" type="checkbox" ${dateChecked ? 'checked' : ''}
+                onchange="openProductPendingModal('${escPid}', '${escDt}', '${escSoc}', (this.checked && document.getElementById('ppSocChk').checked) ? 'both' : (this.checked ? 'date' : (document.getElementById('ppSocChk').checked ? 'society' : 'none')))"
+                class="w-3.5 h-3.5 accent-blue-600 rounded" />
+              <span>📅 ${appLang === 'en' ? 'Date-wise' : appLang === 'hi' ? 'तारीख वाइज़' : 'તારીખ વાઈઝ'}</span>
+            </label>
+            <button type="button" onclick="openProductPendingModal('${escPid}', 'ALL', '${escSoc}', '${nextMode(true, socChecked)}')"
+              class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${activeDate === 'ALL' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">
+              🌐 ${appLang === 'en' ? 'All Dates' : appLang === 'hi' ? 'सभी तारीख' : 'બધી તારીખ'}
+            </button>
+          </div>
+          <select id="ppDateSel" onchange="openProductPendingModal('${escPid}', this.value, '${escSoc}', '${nextMode(true, socChecked)}')"
+            class="w-full px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
+            <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Select Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
             ${availableDates.map(dt => `
               <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(dateTotalsMap[dt])} ${t('bandha')})</option>
+            `).join('')}
+          </select>
+        </div>
+
+        <!-- સોસાયટી વાઈઝ ફિલ્ટર (બધી + સોસાયટી પસંદ કરો) -->
+        <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-2 mb-2.5 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-indigo-950 cursor-pointer">
+              <input id="ppSocChk" type="checkbox" ${socChecked ? 'checked' : ''}
+                onchange="openProductPendingModal('${escPid}', '${escDt}', '${escSoc}', (document.getElementById('ppDateChk').checked && this.checked) ? 'both' : (this.checked ? 'society' : (document.getElementById('ppDateChk').checked ? 'date' : 'none')))"
+                class="w-3.5 h-3.5 accent-indigo-600 rounded" />
+              <span>🏘️ ${appLang === 'en' ? 'Society-wise' : appLang === 'hi' ? 'सोसायटी वाइज़' : 'સોસાયટી વાઈઝ'}</span>
+            </label>
+            <button type="button" onclick="openProductPendingModal('${escPid}', '${escDt}', 'ALL', '${nextMode(dateChecked, true)}')"
+              class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${activeSoc === 'ALL' ? 'bg-indigo-700 text-white border-indigo-800' : 'bg-white text-indigo-900 border-indigo-300'}">
+              🌐 ${appLang === 'en' ? 'All Societies' : appLang === 'hi' ? 'सभी सोसायटी' : 'બધી સોસાયટી'}
+            </button>
+          </div>
+          <select id="ppSocSel" onchange="openProductPendingModal('${escPid}', '${escDt}', this.value, '${nextMode(dateChecked, true)}')"
+            class="w-full px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-indigo-300 bg-white text-slate-800">
+            <option value="ALL" ${activeSoc === 'ALL' ? 'selected' : ''}>🏘️ ${appLang === 'en' ? 'Select Society...' : appLang === 'hi' ? 'सोसायटी चुनें...' : 'સોસાયટી પસંદ કરો...'}</option>
+            ${availableSocs.map(s => `
+              <option value="${escapeHtml(s.id)}" ${activeSoc === s.id ? 'selected' : ''}>🏘️ ${escapeHtml(dispName(s.name))} (${fmtNum(s.bandha)} ${t('bandha')})</option>
             `).join('')}
           </select>
         </div>
@@ -4210,13 +4289,10 @@ function resolvePayerForCurrentSession(selectId) {
 
         ${list.length === 0 ? `
           <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
-            ${activeDate === 'ALL'
-              ? t('noPendingForProd')
-              : (appLang === 'en' ? 'No pending bandha for this date.' : appLang === 'hi' ? 'इस तारीख के कोई बाकी बांधा नहीं हैं।' : 'આ તારીખના કોઈ બાકી બાંધા નથી.')
-            }
+            ${t('noPendingForProd')}
           </div>
         ` : `
-          <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
+          <div class="space-y-2 max-h-[46vh] overflow-y-auto pr-0.5">
             ${list.map((item, idx) => `
               <div onclick="closeModal(); openWorkerProfile('${item.workerId}');"
                 class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50/70 active:scale-[0.99] cursor-pointer transition">
