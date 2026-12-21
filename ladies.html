@@ -102,7 +102,7 @@
   .prod-box:active { transform: scale(0.98); }
   .prod-box.p-green { background: var(--green-bg); border-color: var(--green-bd); color: var(--green-tx); }
   .prod-box.p-red { background: var(--red-bg); border-color: var(--red-bd); color: var(--red-tx); }
-  .prod-box.p-eagle { background: var(--eagle-bg); border-color: var(--eagle-bd); color: var(--eagle-tx); }
+  .prod-box.p-redeagle { background: var(--eagle-bg); border-color: var(--eagle-bd); color: var(--eagle-tx); }
   .prod-box.p-blue { background: var(--blue-bg); border-color: var(--blue-bd); color: var(--blue-tx); }
   .prod-top { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 14px; }
   .rate-tag { background: rgba(255,255,255,0.85); padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; }
@@ -338,7 +338,7 @@
   <div id="tab-reports" class="tab">
     <div class="card">
       <div class="report-tabs">
-        <button class="btn btn-blue" id="repModeLadies" onclick="setReportMode('ladies')">🧵 લેડીઝ મજૂરી રિપોર્ટ</button>
+        <button class="btn btn-blue" id="repModeLadies" onclick="switchTab('reports')">🧵 લેડીઝ મજૂરી રિપોર્ટ</button>
         <button class="btn btn-outline" id="repModeSales" onclick="openSalesLink()">📒 સેલ્સ & એકાઉન્ટ રિપોર્ટ</button>
       </div>
       <h2 style="margin:0 0 4px; font-size:18px;">🧵 લેડીઝ માલ & મજૂરી રિપોર્ટ</h2>
@@ -445,14 +445,14 @@
           <select id="bulkFromColor" style="width:auto;">
             <option value="green">1. Green</option>
             <option value="red">2. Red</option>
-            <option value="eagle">3. Red+Eagle</option>
+            <option value="redeagle">3. Red+Eagle</option>
             <option value="blue">4. Blue</option>
           </select>
           <span>→</span>
           <select id="bulkToColor" style="width:auto;">
             <option value="red">2. Red</option>
             <option value="green">1. Green</option>
-            <option value="eagle">3. Red+Eagle</option>
+            <option value="redeagle">3. Red+Eagle</option>
             <option value="blue">4. Blue</option>
           </select>
           <button class="btn btn-sm" style="background:#4f46e5; color:#fff;" onclick="bulkChangeColor()">બદલો</button>
@@ -487,7 +487,7 @@
     <div class="card">
       <h2 style="margin:0 0 8px;">💾 JSON બેકઅપ / Import</h2>
       <p style="font-size:13px; color:var(--muted); margin-top:0;">
-        જૂની એપમાંથી ડાઉનલોડ કરેલી JSON ફાઈલ અહીં Import કરો — સોસાયટી, બહેનો, ભાવ, એન્ટ્રીઓ અને પોકેટ બધું સીધું લોડ થશે.
+        તમારી <b>jobwork_backup_...json</b> ફાઈલ અહીં સીધી Import કરો — 23 સોસાયટી, 116 બહેનો, ભાવ, અને બધી <code>give / return / pay</code> એન્ટ્રીઓ <b>એકસરખી કી સાથે</b> આપમેળે લોડ થઈ જશે.
       </p>
       <input type="file" id="jsonImportInput" accept=".json,application/json" onchange="importJson(event)" style="margin-bottom:10px;">
       <div class="grid-2">
@@ -529,17 +529,17 @@
         <input type="number" id="txnBandha" step="0.5" value="0">
       </div>
       <div>
-        <label style="font-size:12px; font-weight:700;">વજન (kg)</label>
-        <input type="number" id="txnKg" step="0.01" value="0">
+        <label style="font-size:12px; font-weight:700;">વજન (weight kg)</label>
+        <input type="number" id="txnWeight" step="0.01" value="0">
       </div>
     </div>
     <div class="grid-2" style="margin-bottom:8px;">
       <div>
         <label style="font-size:12px; font-weight:700;">પ્રોડક્ટ / કલર</label>
-        <select id="txnColor">
+        <select id="txnProduct">
           <option value="green">1. Green</option>
           <option value="red">2. Red</option>
-          <option value="eagle">3. Red+Eagle</option>
+          <option value="redeagle">3. Red+Eagle</option>
           <option value="blue">4. Blue</option>
         </select>
       </div>
@@ -566,7 +566,7 @@
     <div class="grid-2" style="margin-bottom:10px;">
       <div><label>1. Green</label><input type="number" id="rateGreen"></div>
       <div><label>2. Red</label><input type="number" id="rateRed"></div>
-      <div><label>3. Red+Eagle</label><input type="number" id="rateEagle"></div>
+      <div><label>3. Red+Eagle</label><input type="number" id="rateRedeagle"></div>
       <div><label>4. Blue</label><input type="number" id="rateBlue"></div>
     </div>
     <div class="grid-2">
@@ -609,20 +609,27 @@
 <div id="toast" class="toast"></div>
 
 <script>
-const DATA_KEY = 'jw_ladies_v2_data';
-const QUEUE_KEY = 'jw_ladies_v2_queue';
-const CFG_KEY = 'jw_ladies_v2_cfg';
+const DATA_KEY = 'jw_ladies_v3_unified';
+const QUEUE_KEY = 'jw_ladies_v3_queue';
+const CFG_KEY = 'jw_ladies_v3_cfg';
 
+// Unified product keys matching jobwork_backup JSON 100%
 const PROD_META = {
-  green: { label: '1. Green', cls: 'p-green', chipBg: '#d1fae5', chipTx: '#065f46' },
-  red:   { label: '2. Red', cls: 'p-red', chipBg: '#ffe4e6', chipTx: '#9f1239' },
-  eagle: { label: '3. Red+Eagle', cls: 'p-eagle', chipBg: '#fef3c7', chipTx: '#92400e' },
-  blue:  { label: '4. Blue', cls: 'p-blue', chipBg: '#dbeafe', chipTx: '#1e40af' }
+  green:    { label: '1. Green', cls: 'p-green', chipBg: '#d1fae5', chipTx: '#065f46' },
+  red:      { label: '2. Red', cls: 'p-red', chipBg: '#ffe4e6', chipTx: '#9f1239' },
+  redeagle: { label: '3. Red+Eagle', cls: 'p-redeagle', chipBg: '#fef3c7', chipTx: '#92400e' },
+  blue:     { label: '4. Blue', cls: 'p-blue', chipBg: '#dbeafe', chipTx: '#1e40af' }
 };
+
+function normProd(k) {
+  if (!k) return 'redeagle';
+  if (k === 'eagle') return 'redeagle';
+  return PROD_META[k] ? k : 'redeagle';
+}
 
 let db = loadDb();
 let cfg = loadCfg();
-let selectedSociety = 'ALL';
+let selectedSocietyId = 'ALL';
 let activeTxn = null;
 
 function todayIso() { return new Date().toISOString().slice(0, 10); }
@@ -631,19 +638,30 @@ function fmtKg(n) { return Number(n || 0).toFixed(2).replace(/\.00$/, '') + ' kg
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
-  clearTimeout(window._tt); window._tt = setTimeout(() => t.style.display = 'none', 2500);
+  clearTimeout(window._tt); window._tt = setTimeout(() => t.style.display = 'none', 2800);
 }
+
+function getSocietyName(socId) {
+  const s = (db.societies || []).find(x => x.id === socId);
+  return s ? s.name : '';
+}
+
 function loadDb() {
   try {
     const raw = localStorage.getItem(DATA_KEY);
     if (raw) return JSON.parse(raw);
   } catch (e) {}
   return {
-    activeProduct: 'eagle',
-    rates: { green: 125, red: 125, eagle: 140, blue: 125 },
-    societies: ['સમર્પણ વિલા', 'મારુતિ ધામ', 'વ્રજ નંદિની'],
+    companyCode: 'JW-7731',
+    activeProduct: 'redeagle',
+    rates: { green: 125, red: 125, redeagle: 140, blue: 125 },
+    societies: [
+      { id: 'soc_1', name: 'સમર્પણ વિલા' },
+      { id: 'soc_2', name: 'મારુતિ ધામ' },
+      { id: 'soc_3', name: 'વ્રજ નંદિની' }
+    ],
     workers: [],
-    entries: [],
+    transactions: [],
     pocket: { staffName: 'વિજય ભાઈ', toGive: 0, returned: 0, advanceRs: 0 }
   };
 }
@@ -668,33 +686,38 @@ function setLang(l) { showToast('ભાષા: ' + l.toUpperCase()); }
 function openSalesLink() { window.location.href = 'sales.html'; }
 
 function computeWorkerStats(workerId) {
-  const recs = db.entries.filter(e => e.workerId === workerId);
-  let giveB = 0, takeB = 0, giveKg = 0, takeKg = 0, workRs = 0, paidRs = 0;
-  const byColor = { green: 0, red: 0, eagle: 0, blue: 0 };
-  recs.forEach(e => {
-    const c = PROD_META[e.color] ? e.color : 'eagle';
-    if (e.type === 'give') {
-      giveB += Number(e.bandha || 0); giveKg += Number(e.kg || 0);
-      byColor[c] += Number(e.bandha || 0);
-    } else if (e.type === 'take') {
-      takeB += Number(e.bandha || 0); takeKg += Number(e.kg || 0);
-      byColor[c] -= Number(e.bandha || 0);
-      workRs += Number(e.bandha || 0) * Number(db.rates[c] || 125);
-    } else if (e.type === 'pay') {
-      paidRs += Number(e.amount || 0);
+  const recs = db.transactions.filter(t => t.workerId === workerId);
+  let giveB = 0, retB = 0, giveKg = 0, retKg = 0, workRs = 0, paidRs = 0;
+  const byProd = { green: 0, red: 0, redeagle: 0, blue: 0 };
+  recs.forEach(t => {
+    const p = normProd(t.product);
+    const b = Number(t.bandha || 0);
+    const w = Number(t.weight || 0);
+    const r = Number(t.rate || db.rates[p] || 125);
+    if (t.type === 'give') {
+      giveB += b; giveKg += w;
+      byProd[p] += b;
+    } else if (t.type === 'return') {
+      retB += b; retKg += w;
+      byProd[p] -= b;
+      workRs += b * r;
+      paidRs += Number(t.paidAmount || 0);
+    } else if (t.type === 'pay') {
+      paidRs += Number(t.paidAmount || 0);
     }
   });
   return {
-    pendingB: Math.max(0, giveB - takeB),
-    pendingKg: Math.max(0, giveKg - takeKg),
-    giveB, takeB, giveKg, takeKg,
+    pendingB: Math.max(0, Math.round((giveB - retB) * 100) / 100),
+    pendingKg: Math.max(0, giveKg - retKg),
+    giveB, retB, giveKg, retKg,
     workRs, paidRs,
     dueRs: Math.max(0, workRs - paidRs),
-    byColor
+    byProd
   };
 }
 
 function renderAll() {
+  document.getElementById('roleChip').textContent = `👑 એડમિન (${db.companyCode || 'JW-7731'})`;
   document.getElementById('hdrCounts').textContent = `${db.societies.length} સોસાયટી • ${db.workers.length} બહેનો`;
   renderDashboard();
   renderWorkers();
@@ -704,39 +727,40 @@ function renderAll() {
 
 function renderDashboard() {
   let totB = 0, totKg = 0, grossSal = 0;
-  const prodTotals = { green: { b: 0, kg: 0 }, red: { b: 0, kg: 0 }, eagle: { b: 0, kg: 0 }, blue: { b: 0, kg: 0 } };
+  const prodTotals = {
+    green: { b: 0, kg: 0 }, red: { b: 0, kg: 0 }, redeagle: { b: 0, kg: 0 }, blue: { b: 0, kg: 0 }
+  };
   db.workers.forEach(w => {
     const st = computeWorkerStats(w.id);
     totB += st.pendingB; totKg += st.pendingKg; grossSal += st.dueRs;
     Object.keys(prodTotals).forEach(k => {
-      const v = Math.max(0, st.byColor[k] || 0);
+      const v = Math.max(0, st.byProd[k] || 0);
       prodTotals[k].b += v;
-      prodTotals[k].kg += v * 8.9;
+      prodTotals[k].kg += v * 8.95;
     });
   });
+  totB = Math.round(totB * 100) / 100;
   document.getElementById('dashPendingBandha').textContent = totB + ' બાંધા';
   document.getElementById('dashPendingWeight').textContent = fmtKg(totKg);
   document.getElementById('dashGrossSalary').textContent = fmtRs(grossSal);
   const adv = Number(db.pocket.advanceRs || 0);
   document.getElementById('dashPocketAdvance').textContent = '- ' + fmtRs(adv);
   document.getElementById('dashNetSalary').textContent = fmtRs(Math.max(0, grossSal - adv));
-
   document.getElementById('pocketToGive').textContent = db.pocket.toGive || 0;
   document.getElementById('pocketReturned').textContent = db.pocket.returned || 0;
 
-  const cardsHtml = Object.keys(PROD_META).map(k => {
+  document.getElementById('dashProductGrid').innerHTML = Object.keys(PROD_META).map(k => {
     const m = PROD_META[k];
     return `
       <div class="prod-box ${m.cls}" onclick="selectActiveProd('${k}')">
         <div class="prod-top"><span>${m.label}</span><span class="rate-tag">₹${db.rates[k] || 125}</span></div>
-        <div class="prod-num">${prodTotals[k].b} બાંધા</div>
+        <div class="prod-num">${Math.round(prodTotals[k].b * 100) / 100} બાંધા</div>
         <div class="prod-sub">${fmtKg(prodTotals[k].kg)}</div>
       </div>
     `;
   }).join('');
-  document.getElementById('dashProductGrid').innerHTML = cardsHtml;
 
-  const pickerHtml = Object.keys(PROD_META).map(k => {
+  document.getElementById('activeProdPicker').innerHTML = Object.keys(PROD_META).map(k => {
     const m = PROD_META[k];
     const active = db.activeProduct === k ? ' ✓' : '';
     return `
@@ -745,8 +769,7 @@ function renderDashboard() {
       </div>
     `;
   }).join('');
-  document.getElementById('activeProdPicker').innerHTML = pickerHtml;
-  document.getElementById('activeProdBadge').textContent = PROD_META[db.activeProduct]?.label || '3. Red+Eagle';
+  document.getElementById('activeProdBadge').textContent = PROD_META[normProd(db.activeProduct)].label;
 }
 
 function selectActiveProd(k) {
@@ -755,16 +778,16 @@ function selectActiveProd(k) {
 
 function renderWorkers() {
   const q = (document.getElementById('workerSearch').value || '').trim().toLowerCase();
-  const pills = ['ALL', ...db.societies].map(s => {
-    const cnt = s === 'ALL' ? db.workers.length : db.workers.filter(w => w.society === s).length;
-    const lbl = s === 'ALL' ? `બધી (${cnt})` : `${s} (${cnt})`;
-    return `<button class="soc-pill ${selectedSociety === s ? 'active' : ''}" onclick="pickSociety('${s.replace(/'/g, "\'")}')">${lbl}</button>`;
+  const pills = [{ id: 'ALL', name: 'બધી' }, ...db.societies].map(s => {
+    const cnt = s.id === 'ALL' ? db.workers.length : db.workers.filter(w => w.societyId === s.id).length;
+    return `<button class="soc-pill ${selectedSocietyId === s.id ? 'active' : ''}" onclick="pickSociety('${s.id}')">${s.name} (${cnt})</button>`;
   }).join('');
   document.getElementById('societyPills').innerHTML = pills;
 
   const list = db.workers.filter(w => {
-    if (selectedSociety !== 'ALL' && w.society !== selectedSociety) return false;
-    if (q && !w.name.toLowerCase().includes(q) && !(w.society || '').toLowerCase().includes(q)) return false;
+    if (selectedSocietyId !== 'ALL' && w.societyId !== selectedSocietyId) return false;
+    const sName = getSocietyName(w.societyId).toLowerCase();
+    if (q && !w.name.toLowerCase().includes(q) && !sName.includes(q)) return false;
     return true;
   });
   const el = document.getElementById('workersList');
@@ -774,16 +797,17 @@ function renderWorkers() {
   }
   el.innerHTML = list.map(w => {
     const st = computeWorkerStats(w.id);
+    const sName = getSocietyName(w.societyId);
     const chips = Object.keys(PROD_META)
-      .filter(k => (st.byColor[k] || 0) > 0)
-      .map(k => `<span class="p-chip" style="background:${PROD_META[k].chipBg}; color:${PROD_META[k].chipTx};">${PROD_META[k].label}: ${st.byColor[k]}</span>`)
+      .filter(k => (st.byProd[k] || 0) > 0)
+      .map(k => `<span class="p-chip" style="background:${PROD_META[k].chipBg}; color:${PROD_META[k].chipTx};">${PROD_META[k].label}: ${st.byProd[k]}</span>`)
       .join('');
     return `
       <div class="worker-card">
         <div class="worker-top">
           <div>
             <div class="worker-name">👩 ${w.name}</div>
-            <div class="worker-soc">${w.society || ''}</div>
+            <div class="worker-soc">${sName}</div>
           </div>
           <span class="due-badge">હાલ બાકી: ${st.pendingB} બાંધા</span>
         </div>
@@ -791,30 +815,29 @@ function renderWorkers() {
         ${chips ? `<div class="prod-chips">${chips}</div>` : ''}
         <div class="worker-stats">
           <div class="w-stat">📤 આપેલ<br>${st.giveB} (${fmtKg(st.giveKg)})</div>
-          <div class="w-stat ret">📥 પરત<br>${st.takeB} (${fmtKg(st.takeKg)})</div>
+          <div class="w-stat ret">📥 પરત<br>${st.retB} (${fmtKg(st.retKg)})</div>
           <div class="w-stat pay">💰 બાકી મજૂરી<br>${fmtRs(st.dueRs)}</div>
         </div>
         <div class="w-actions">
           <button class="btn btn-blue btn-sm" onclick="openTxn('${w.id}','give')">📤 માલ આપો</button>
-          <button class="btn btn-green btn-sm" onclick="openTxn('${w.id}','take')">📥 પરત લો</button>
+          <button class="btn btn-green btn-sm" onclick="openTxn('${w.id}','return')">📥 પરત લો</button>
           <button class="btn btn-amber btn-sm" onclick="openTxn('${w.id}','pay')">₹ ચૂકવો</button>
         </div>
       </div>
     `;
   }).join('');
 }
-
-function pickSociety(s) { selectedSociety = s; renderWorkers(); }
+function pickSociety(id) { selectedSocietyId = id; renderWorkers(); }
 
 function openTxn(workerId, type) {
   const w = db.workers.find(x => x.id === workerId);
   if (!w) return;
   activeTxn = { workerId, type };
-  document.getElementById('txnTitle').textContent = `${w.name} — ${type === 'give' ? 'માલ આપો' : type === 'take' ? 'પરત લો' : '₹ ચૂકવો'}`;
+  document.getElementById('txnTitle').textContent = `${w.name} — ${type === 'give' ? 'માલ આપો' : type === 'return' ? 'પરત લો' : '₹ ચૂકવો'}`;
   document.getElementById('txnDate').value = document.getElementById('rojDate').value || todayIso();
   document.getElementById('txnBandha').value = type === 'pay' ? 0 : 1;
-  document.getElementById('txnKg').value = type === 'pay' ? 0 : 8.9;
-  document.getElementById('txnColor').value = db.activeProduct || 'eagle';
+  document.getElementById('txnWeight').value = type === 'pay' ? 0 : 9;
+  document.getElementById('txnProduct').value = normProd(db.activeProduct);
   document.getElementById('txnAmt').value = type === 'pay' ? 125 : 0;
   document.getElementById('txnNote').value = '';
   document.getElementById('txnModal').classList.add('open');
@@ -822,41 +845,45 @@ function openTxn(workerId, type) {
 
 function saveTxn() {
   if (!activeTxn) return;
-  const w = db.workers.find(x => x.id === activeTxn.workerId);
-  const entry = {
+  const prod = normProd(document.getElementById('txnProduct').value);
+  const bandha = Number(document.getElementById('txnBandha').value || 0);
+  const rate = Number(db.rates[prod] || 125);
+  const tx = {
     id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     workerId: activeTxn.workerId,
-    workerName: w ? w.name : '',
-    society: w ? w.society : '',
     type: activeTxn.type,
     date: document.getElementById('txnDate').value || todayIso(),
-    bandha: Number(document.getElementById('txnBandha').value || 0),
-    kg: Number(document.getElementById('txnKg').value || 0),
-    color: document.getElementById('txnColor').value,
-    amount: Number(document.getElementById('txnAmt').value || 0),
+    time: new Date().toTimeString().slice(0, 5),
+    bandha,
+    weight: Number(document.getElementById('txnWeight').value || 0),
+    product: prod,
+    rate: activeTxn.type === 'pay' ? 0 : rate,
+    wageAmount: activeTxn.type === 'give' ? bandha * rate : 0,
+    paidAmount: Number(document.getElementById('txnAmt').value || 0),
     note: document.getElementById('txnNote').value.trim(),
-    createdAt: new Date().toISOString()
+    createdBy: '👑 એડમિન',
+    createdAt: Date.now()
   };
-  db.entries.unshift(entry);
+  db.transactions.unshift(tx);
   saveDb();
 
-  if (entry.type === 'take') {
+  if (tx.type === 'return') {
+    const w = db.workers.find(x => x.id === tx.workerId);
     const q = loadQueue();
     q.push({
-      id: entry.id,
-      date: entry.date,
-      workerId: entry.workerId,
-      workerName: entry.workerName,
-      bandha: entry.bandha,
-      weight: entry.kg,
-      color: entry.color,
-      note: entry.note || 'લેડીઝ પરત',
-      createdAt: entry.createdAt
+      id: tx.id,
+      date: tx.date,
+      workerId: tx.workerId,
+      workerName: w ? w.name : '',
+      bandha: tx.bandha,
+      weight: tx.weight,
+      product: tx.product,
+      note: tx.note || 'લેડીઝ પરત',
+      createdAt: tx.createdAt
     });
     saveQueue(q);
     syncNow();
   }
-
   closeModal('txnModal');
   renderAll();
   showToast('✅ એન્ટ્રી સેવ થઈ');
@@ -877,36 +904,40 @@ function setRange(mode) {
 function renderReports() {
   const from = document.getElementById('repFrom').value || '2000-01-01';
   const to = document.getElementById('repTo').value || '2099-12-31';
-  const rows = db.entries.filter(e => e.date >= from && e.date <= to);
+  const rows = db.transactions.filter(t => t.date >= from && t.date <= to && ['give', 'return', 'pay'].includes(t.type));
   let gB = 0, gKg = 0, tB = 0, tKg = 0, workRs = 0, paidRs = 0, lossKg = 0;
-  const prodMap = { green: [0,0,0], red: [0,0,0], eagle: [0,0,0], blue: [0,0,0] };
+  const prodMap = { green: [0,0,0], red: [0,0,0], redeagle: [0,0,0], blue: [0,0,0] };
   const socMap = {};
 
-  rows.forEach(e => {
-    const c = PROD_META[e.color] ? e.color : 'eagle';
-    const s = e.society || 'અન્ય';
+  rows.forEach(t => {
+    const p = normProd(t.product);
+    const wObj = db.workers.find(x => x.id === t.workerId);
+    const s = wObj ? (getSocietyName(wObj.societyId) || 'અન્ય') : 'અન્ય';
     if (!socMap[s]) socMap[s] = { gB: 0, gKg: 0, tB: 0, tKg: 0, amt: 0 };
-    if (e.type === 'give') {
-      gB += +e.bandha || 0; gKg += +e.kg || 0; prodMap[c][0] += +e.bandha || 0;
-      socMap[s].gB += +e.bandha || 0; socMap[s].gKg += +e.kg || 0;
-    } else if (e.type === 'take') {
-      tB += +e.bandha || 0; tKg += +e.kg || 0; prodMap[c][1] += +e.bandha || 0;
-      const w = (+e.bandha || 0) * (db.rates[c] || 125);
-      workRs += w; prodMap[c][2] += w;
-      socMap[s].tB += +e.bandha || 0; socMap[s].tKg += +e.kg || 0; socMap[s].amt += w;
-    } else if (e.type === 'pay') {
-      paidRs += +e.amount || 0;
+    const b = Number(t.bandha || 0);
+    const kg = Number(t.weight || 0);
+    const r = Number(t.rate || db.rates[p] || 125);
+    if (t.type === 'give') {
+      gB += b; gKg += kg; prodMap[p][0] += b;
+      socMap[s].gB += b; socMap[s].gKg += kg;
+    } else if (t.type === 'return') {
+      tB += b; tKg += kg; prodMap[p][1] += b;
+      const wAmt = b * r;
+      workRs += wAmt; prodMap[p][2] += wAmt;
+      socMap[s].tB += b; socMap[s].tKg += kg; socMap[s].amt += wAmt;
+      paidRs += Number(t.paidAmount || 0);
+      lossKg += Number(t.shortageWeight || 0);
+    } else if (t.type === 'pay') {
+      paidRs += Number(t.paidAmount || 0);
     }
   });
 
-  const diffB = Math.max(0, gB - tB);
-  const diffKg = Math.max(0, gKg - tKg);
-  document.getElementById('repGiveVal').textContent = gB + ' બાંધા';
+  document.getElementById('repGiveVal').textContent = Math.round(gB * 100) / 100 + ' બાંધા';
   document.getElementById('repGiveKg').textContent = fmtKg(gKg);
-  document.getElementById('repTakeVal').textContent = tB + ' બાંધા';
+  document.getElementById('repTakeVal').textContent = Math.round(tB * 100) / 100 + ' બાંધા';
   document.getElementById('repTakeKg').textContent = fmtKg(tKg);
-  document.getElementById('repDiffVal').textContent = diffB + ' બાંધા';
-  document.getElementById('repDiffKg').textContent = fmtKg(diffKg);
+  document.getElementById('repDiffVal').textContent = Math.max(0, Math.round((gB - tB) * 100) / 100) + ' બાંધા';
+  document.getElementById('repDiffKg').textContent = fmtKg(Math.max(0, gKg - tKg));
   document.getElementById('repWorkRs').textContent = fmtRs(workRs);
   document.getElementById('repPaidRs').textContent = fmtRs(paidRs);
   document.getElementById('repShortageKg').textContent = fmtKg(lossKg);
@@ -931,12 +962,12 @@ function renderReports() {
     return `
       <div style="border:1px solid var(--border); border-radius:14px; padding:10px; margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <b>👩 ${w.name} <span style="color:var(--muted); font-size:12px;">(${w.society || ''})</span></b>
+          <b>👩 ${w.name} <span style="color:var(--muted); font-size:12px;">(${getSocietyName(w.societyId)})</span></b>
           <span class="due-badge">હાલ બાકી: ${st.pendingB} બાંધા</span>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:8px; font-size:12px;">
           <div class="w-stat">📤 આપેલ<br>${st.giveB} (${fmtKg(st.giveKg)})</div>
-          <div class="w-stat ret">📥 પરત<br>${st.takeB} (${fmtKg(st.takeKg)})</div>
+          <div class="w-stat ret">📥 પરત<br>${st.retB} (${fmtKg(st.retKg)})</div>
           <div class="w-stat pay">💰 મજૂરી<br>${fmtRs(st.dueRs)}</div>
         </div>
       </div>
@@ -946,12 +977,13 @@ function renderReports() {
 
 function renderRojmel() {
   const dt = document.getElementById('rojDate').value || todayIso();
-  const rows = db.entries.filter(e => e.date === dt);
+  const rows = db.transactions.filter(t => t.date === dt && ['give', 'return', 'pay'].includes(t.type));
   let gB = 0, gKg = 0, tB = 0, tKg = 0, workRs = 0, paidRs = 0;
-  rows.forEach(e => {
-    if (e.type === 'give') { gB += +e.bandha || 0; gKg += +e.kg || 0; }
-    else if (e.type === 'take') { tB += +e.bandha || 0; tKg += +e.kg || 0; workRs += (+e.bandha || 0) * (db.rates[e.color] || 125); }
-    else if (e.type === 'pay') { paidRs += +e.amount || 0; }
+  rows.forEach(t => {
+    const p = normProd(t.product);
+    if (t.type === 'give') { gB += +t.bandha || 0; gKg += +t.weight || 0; }
+    else if (t.type === 'return') { tB += +t.bandha || 0; tKg += +t.weight || 0; workRs += (+t.bandha || 0) * (+t.rate || db.rates[p] || 125); paidRs += +t.paidAmount || 0; }
+    else if (t.type === 'pay') { paidRs += +t.paidAmount || 0; }
   });
   document.getElementById('rojGive').textContent = `${gB} બાંધા (${fmtKg(gKg)})`;
   document.getElementById('rojTake').textContent = `${tB} બાંધા (${fmtKg(tKg)})`;
@@ -963,43 +995,46 @@ function renderRojmel() {
     el.innerHTML = '<div class="card empty">આ તારીખે કોઈ એન્ટ્રી નથી.</div>';
     return;
   }
-  el.innerHTML = rows.map(e => {
-    const c = e.color || 'eagle';
-    const lbl = e.type === 'give' ? '📤 માલ આપ્યો' : e.type === 'take' ? '📥 પરત લીધો' : '💵 મજૂરી ચૂકવી';
+  el.innerHTML = rows.map(t => {
+    const p = normProd(t.product);
+    const wObj = db.workers.find(x => x.id === t.workerId);
+    const wName = wObj ? wObj.name : '';
+    const lbl = t.type === 'give' ? '📤 માલ આપ્યો' : t.type === 'return' ? '📥 પરત લીધો' : '💵 મજૂરી ચૂકવી';
     return `
-      <div class="entry-card c-${c}">
+      <div class="entry-card c-${p}">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-          <div><span class="due-badge">${lbl}</span> <span class="p-chip" style="background:${PROD_META[c].chipBg}; color:${PROD_META[c].chipTx};">${PROD_META[c].label}</span></div>
-          <span style="font-size:12px; font-weight:700; color:var(--muted);">📅 ${e.date}</span>
+          <div><span class="due-badge">${lbl}</span> <span class="p-chip" style="background:${PROD_META[p].chipBg}; color:${PROD_META[p].chipTx};">${PROD_META[p].label}</span></div>
+          <span style="font-size:12px; font-weight:700; color:var(--muted);">📅 ${t.date} ${t.time || ''}</span>
         </div>
-        <div style="font-size:16px; font-weight:900; margin-top:8px;">${e.workerName || ''} — બાંધા: ${e.bandha || 0} | kg: ${e.kg || 0} ${e.amount ? '| ' + fmtRs(e.amount) : ''}</div>
-        ${e.note ? `<div style="font-size:12px; color:var(--muted); margin-top:4px;">✏️ ${e.note}</div>` : ''}
+        <div style="font-size:16px; font-weight:900; margin-top:8px;">${wName} — બાંધા: ${t.bandha || 0} | kg: ${t.weight || 0} ${t.paidAmount ? '| ' + fmtRs(t.paidAmount) : ''}</div>
+        ${t.note ? `<div style="font-size:12px; color:var(--muted); margin-top:4px;">✏️ ${t.note}</div>` : ''}
         <div class="color-btns">
-          ${Object.keys(PROD_META).map(k => `<button class="c-btn ${c === k ? 'active' : ''}" onclick="setEntryColor('${e.id}','${k}')">${PROD_META[k].label}${c === k ? ' ✓' : ''}</button>`).join('')}
+          ${Object.keys(PROD_META).map(k => `<button class="c-btn ${p === k ? 'active' : ''}" onclick="setEntryColor('${t.id}','${k}')">${PROD_META[k].label}${p === k ? ' ✓' : ''}</button>`).join('')}
         </div>
       </div>
     `;
   }).join('');
 }
 
-function setEntryColor(id, color) {
-  const e = db.entries.find(x => x.id === id);
-  if (!e) return;
-  e.color = color; saveDb(); renderAll(); showToast('કલર બદલાયો');
+function setEntryColor(id, prod) {
+  const t = db.transactions.find(x => x.id === id);
+  if (!t) return;
+  t.product = prod; t.rate = db.rates[prod] || 125;
+  saveDb(); renderAll(); showToast('કલર બદલાયો');
 }
 function bulkChangeColor() {
   const dt = document.getElementById('rojDate').value || todayIso();
   const fromC = document.getElementById('bulkFromColor').value;
   const toC = document.getElementById('bulkToColor').value;
   let cnt = 0;
-  db.entries.forEach(e => { if (e.date === dt && e.color === fromC) { e.color = toC; cnt++; } });
+  db.transactions.forEach(t => { if (t.date === dt && normProd(t.product) === fromC) { t.product = toC; cnt++; } });
   saveDb(); renderAll(); showToast(`${cnt} એન્ટ્રીનો કલર બદલાયો`);
 }
 
 function openRatesModal() {
   document.getElementById('rateGreen').value = db.rates.green;
   document.getElementById('rateRed').value = db.rates.red;
-  document.getElementById('rateEagle').value = db.rates.eagle;
+  document.getElementById('rateRedeagle').value = db.rates.redeagle;
   document.getElementById('rateBlue').value = db.rates.blue;
   document.getElementById('ratesModal').classList.add('open');
 }
@@ -1007,7 +1042,7 @@ function saveRates() {
   db.rates = {
     green: Number(document.getElementById('rateGreen').value || 125),
     red: Number(document.getElementById('rateRed').value || 125),
-    eagle: Number(document.getElementById('rateEagle').value || 140),
+    redeagle: Number(document.getElementById('rateRedeagle').value || 140),
     blue: Number(document.getElementById('rateBlue').value || 125)
   };
   saveDb(); closeModal('ratesModal'); renderAll(); showToast('✅ ભાવ સેવ થયા');
@@ -1016,22 +1051,22 @@ function saveRates() {
 function addSocietyPrompt() {
   const name = prompt('નવી સોસાયટીનું નામ લખો:');
   if (!name || !name.trim()) return;
-  if (!db.societies.includes(name.trim())) db.societies.push(name.trim());
+  db.societies.push({ id: 'soc_' + Date.now(), name: name.trim() });
   saveDb(); renderWorkers(); showToast('✅ સોસાયટી ઉમેરાઈ');
 }
 function openWorkerModal() {
   document.getElementById('wName').value = '';
   document.getElementById('wPhone').value = '';
-  document.getElementById('wSociety').innerHTML = db.societies.map(s => `<option value="${s}">${s}</option>`).join('');
+  document.getElementById('wSociety').innerHTML = db.societies.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
   document.getElementById('workerModal').classList.add('open');
 }
 function saveWorker() {
   const name = document.getElementById('wName').value.trim();
   if (!name) return showToast('નામ લખો');
   db.workers.push({
-    id: 'w_' + Date.now(),
+    id: 'wrk_' + Date.now(),
     name,
-    society: document.getElementById('wSociety').value,
+    societyId: document.getElementById('wSociety').value,
     phone: document.getElementById('wPhone').value.trim()
   });
   saveDb(); closeModal('workerModal'); renderAll(); showToast('✅ બહેન ઉમેરાઈ');
@@ -1060,8 +1095,13 @@ function shareReportWhatsApp() {
   window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
 }
 function exportCsv() {
-  const hdr = 'Date,Worker,Society,Type,Color,Bandha,Kg,Amount,Note\n';
-  const body = db.entries.map(e => [e.date, e.workerName, e.society, e.type, e.color, e.bandha, e.kg, e.amount, e.note].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const hdr = 'Date,Worker,Society,Type,Product,Bandha,Weight,PaidAmount,Note\n';
+  const body = db.transactions.filter(t => ['give', 'return', 'pay'].includes(t.type)).map(t => {
+    const w = db.workers.find(x => x.id === t.workerId);
+    const s = w ? getSocietyName(w.societyId) : '';
+    return [t.date, w ? w.name : '', s, t.type, t.product, t.bandha, t.weight, t.paidAmount, t.note]
+      .map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(',');
+  }).join('\n');
   const blob = new Blob([hdr + body], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ladies_report_${todayIso()}.csv`; a.click();
 }
@@ -1075,22 +1115,45 @@ function importJson(ev) {
   r.onload = e => {
     try {
       const data = JSON.parse(e.target.result);
-      if (data.rates) db.rates = { ...db.rates, ...data.rates };
-      if (Array.isArray(data.societies)) db.societies = data.societies;
-      const rawW = data.workers || data.salaryWorkers || [];
-      if (Array.isArray(rawW) && rawW.length) {
-        db.workers = rawW.map((w, i) => ({
-          id: w.id || ('w_' + i),
-          name: w.name || w.workerName || ('બહેન ' + (i + 1)),
-          society: w.society || w.societyName || db.societies[0] || '',
-          phone: w.phone || ''
+      if (data.companyCode) db.companyCode = data.companyCode;
+      if (data.activeProduct) db.activeProduct = normProd(data.activeProduct);
+      if (data.rates) {
+        db.rates = {
+          green: Number(data.rates.green || 125),
+          red: Number(data.rates.red || 125),
+          redeagle: Number(data.rates.redeagle || data.rates.eagle || 140),
+          blue: Number(data.rates.blue || 125)
+        };
+      }
+      if (Array.isArray(data.societies)) {
+        db.societies = data.societies.map((s, i) => typeof s === 'string'
+          ? { id: 'soc_' + i, name: s }
+          : { id: s.id || ('soc_' + i), name: s.name || '' }
+        );
+      }
+      if (Array.isArray(data.workers)) {
+        db.workers = data.workers.map((w, i) => ({
+          id: w.id || ('wrk_' + i),
+          name: w.name || '',
+          phone: w.phone || '',
+          societyId: w.societyId || (db.societies[0] ? db.societies[0].id : '')
         }));
       }
-      const rawE = data.entries || data.transactions || data.ladiesReturns || [];
-      if (Array.isArray(rawE) && rawE.length) db.entries = rawE;
-      if (data.pocket) db.pocket = { ...db.pocket, ...data.pocket };
-      saveDb(); renderAll(); showToast('✅ JSON ડેટા લોડ થયો');
-    } catch (err) { showToast('❌ JSON વાંચવામાં ભૂલ'); }
+      if (Array.isArray(data.transactions)) {
+        db.transactions = data.transactions.map(t => ({
+          ...t,
+          product: normProd(t.product),
+          bandha: Number(t.bandha || 0),
+          weight: Number(t.weight || t.kg || 0),
+          paidAmount: Number(t.paidAmount || 0)
+        }));
+      }
+      saveDb();
+      renderAll();
+      showToast(`✅ લોડ થયું: ${db.societies.length} સોસાયટી, ${db.workers.length} બહેનો, ${db.transactions.length} એન્ટ્રી`);
+    } catch (err) {
+      showToast('❌ JSON વાંચવામાં ભૂલ');
+    }
   };
   r.readAsText(f); ev.target.value = '';
 }
