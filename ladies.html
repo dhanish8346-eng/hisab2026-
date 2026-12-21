@@ -107,7 +107,7 @@
   .prod-top { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 14px; }
   .rate-tag { background: rgba(255,255,255,0.85); padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; }
   .prod-num { font-size: 20px; font-weight: 900; margin-top: 6px; }
-  .prod-sub { font-size: 12px; font-weight: 700; opacity: 0.9; margin-top: 2px; }
+  .prod-sub { font-size: 12px; font-weight: 700; opacity: 0.9; margin-top: 2px; display: flex; justify-content: space-between; align-items: center; }
 
   .salary-banner {
     margin-top: 12px;
@@ -212,10 +212,14 @@
   .nav button.active { color: #2563eb; background: #eff6ff; }
   .modal-bg {
     position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 80;
-    display: none; align-items: center; justify-content: center; padding: 14px;
+    display: none; align-items: center; justify-content: center; padding: 12px;
   }
   .modal-bg.open { display: flex; }
-  .modal { background: #fff; border-radius: 20px; width: 100%; max-width: 480px; padding: 16px; max-height: 88vh; overflow-y: auto; }
+  .modal { background: #fff; border-radius: 20px; width: 100%; max-width: 560px; padding: 16px; max-height: 90vh; overflow-y: auto; }
+  .pending-row {
+    border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px;
+    background: #f8fafc; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
   .toast {
     position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%);
     background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px;
@@ -515,6 +519,41 @@
   <button data-tab="backup" onclick="switchTab('backup')"><span>💾</span>બેકઅપ</button>
 </div>
 
+<!-- COLOR PENDING MODAL (Society + Date + Color filter) -->
+<div class="modal-bg" id="colorPendingModal">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+      <h3 id="cpTitle" style="margin:0; font-size:17px;">લેવાના બાકી બાંધા</h3>
+      <button class="btn btn-sm btn-outline" onclick="closeModal('colorPendingModal')">✕ બંધ</button>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div>
+        <label style="font-size:12px; font-weight:700; color:var(--muted);">સોસાયટી ફિલ્ટર</label>
+        <select id="cpSociety" onchange="renderColorPendingModal()"></select>
+      </div>
+      <div>
+        <label style="font-size:12px; font-weight:700; color:var(--muted);">તારીખ (આ તારીખ સુધી/મુજબ)</label>
+        <input type="date" id="cpDate" onchange="renderColorPendingModal()">
+      </div>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+      <button class="btn btn-sm btn-outline" onclick="clearCpDate()">બધી તારીખ</button>
+      <button class="btn btn-sm btn-green" onclick="shareColorPendingWhatsApp()">💬 WhatsApp લિસ્ટ</button>
+    </div>
+    <div class="grid-2" style="margin-bottom:10px;">
+      <div class="dark-stat" style="padding:10px;">
+        <div class="lbl">કુલ બાકી બાંધા</div>
+        <div class="val" id="cpTotalB" style="font-size:18px;">0</div>
+      </div>
+      <div class="dark-stat green" style="padding:10px;">
+        <div class="lbl">કુલ બાકી વજન</div>
+        <div class="val" id="cpTotalKg" style="font-size:18px;">0 kg</div>
+      </div>
+    </div>
+    <div id="cpList"></div>
+  </div>
+</div>
+
 <!-- TXN MODAL -->
 <div class="modal-bg" id="txnModal">
   <div class="modal">
@@ -630,6 +669,7 @@ let db = loadDb();
 let cfg = loadCfg();
 let selectedSocietyId = 'ALL';
 let activeTxn = null;
+let cpProduct = 'green';
 
 function todayIso() { return new Date().toISOString().slice(0, 10); }
 function fmtRs(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
@@ -679,14 +719,11 @@ function switchTab(name) {
 function setLang(l) { showToast('ભાષા: ' + l.toUpperCase()); }
 function openSalesLink() { window.location.href = 'sales.html'; }
 
-// Exact legacy wage rule:
-// - 'give' creates wageAmount = bandha * rate
-// - 'return' and 'pay' record paidAmount
-// - Due wage = total give wageAmount - total paidAmount
-function computeWorkerStats(workerId) {
-  const recs = db.transactions.filter(t => t.workerId === workerId);
+function computeWorkerStats(workerId, maxDate = '') {
+  const recs = db.transactions.filter(t => t.workerId === workerId && (!maxDate || t.date <= maxDate));
   let giveB = 0, retB = 0, giveKg = 0, retKg = 0, workRs = 0, paidRs = 0;
   const byProd = { green: 0, red: 0, redeagle: 0, blue: 0 };
+  const kgByProd = { green: 0, red: 0, redeagle: 0, blue: 0 };
   recs.forEach(t => {
     const p = normProd(t.product);
     const b = Number(t.bandha || 0);
@@ -694,11 +731,11 @@ function computeWorkerStats(workerId) {
     const r = Number(t.rate || db.rates[p] || 125);
     if (t.type === 'give') {
       giveB += b; giveKg += w;
-      byProd[p] += b;
+      byProd[p] += b; kgByProd[p] += w;
       workRs += Number(t.wageAmount != null ? t.wageAmount : (b * r));
     } else if (t.type === 'return') {
       retB += b; retKg += w;
-      byProd[p] -= b;
+      byProd[p] -= b; kgByProd[p] -= w;
       paidRs += Number(t.paidAmount || 0);
     } else if (t.type === 'pay') {
       paidRs += Number(t.paidAmount || 0);
@@ -710,7 +747,8 @@ function computeWorkerStats(workerId) {
     giveB, retB, giveKg, retKg,
     workRs, paidRs,
     dueRs: Math.max(0, workRs - paidRs),
-    byProd
+    byProd,
+    kgByProd
   };
 }
 
@@ -722,10 +760,8 @@ function computePocketAuto() {
       advanceRs: Number(db.pocket.advanceRs || 0)
     };
   }
-  const staffId = 'stf_9624529384'; // Vijay bhai
-  let boraIn = 0, givenFromPocket = 0, retCollected = 0, retSettled = 0;
-  let fundIn = 0, paidByStaff = 0;
-
+  const staffId = 'stf_9624529384';
+  let boraIn = 0, givenFromPocket = 0, retCollected = 0, retSettled = 0, fundIn = 0, paidByStaff = 0;
   db.transactions.forEach(t => {
     const b = Number(t.bandha || 0);
     if (t.type === 'staff_bora_in' && (!t.staffId || t.staffId === staffId)) boraIn += b;
@@ -735,7 +771,6 @@ function computePocketAuto() {
     if (t.type === 'staff_fund' && (!t.staffId || t.staffId === staffId)) fundIn += Number(t.paidAmount || 0);
     if ((t.type === 'return' || t.type === 'pay') && t.paidByStaffId === staffId) paidByStaff += Number(t.paidAmount || 0);
   });
-
   return {
     toGive: Math.max(0, Math.round((boraIn - givenFromPocket) * 100) / 100),
     returned: Math.max(0, Math.round((retCollected - retSettled) * 100) / 100),
@@ -763,7 +798,7 @@ function renderDashboard() {
     Object.keys(prodTotals).forEach(k => {
       const v = Math.max(0, st.byProd[k] || 0);
       prodTotals[k].b += v;
-      prodTotals[k].kg += v * 8.95;
+      prodTotals[k].kg += Math.max(0, st.kgByProd[k] || (v * 8.95));
     });
   });
   totB = Math.round(totB * 100) / 100;
@@ -779,10 +814,10 @@ function renderDashboard() {
   document.getElementById('dashProductGrid').innerHTML = Object.keys(PROD_META).map(k => {
     const m = PROD_META[k];
     return `
-      <div class="prod-box ${m.cls}" onclick="selectActiveProd('${k}')">
+      <div class="prod-box ${m.cls}" onclick="openColorPendingModal('${k}')">
         <div class="prod-top"><span>${m.label}</span><span class="rate-tag">₹${db.rates[k] || 125}</span></div>
         <div class="prod-num">${Math.round(prodTotals[k].b * 100) / 100} બાંધા</div>
-        <div class="prod-sub">${fmtKg(prodTotals[k].kg)}</div>
+        <div class="prod-sub"><span>${fmtKg(prodTotals[k].kg)}</span><span>લિસ્ટ જુઓ →</span></div>
       </div>
     `;
   }).join('');
@@ -797,6 +832,69 @@ function renderDashboard() {
     `;
   }).join('');
   document.getElementById('activeProdBadge').textContent = PROD_META[normProd(db.activeProduct)].label;
+}
+
+function openColorPendingModal(prodKey) {
+  cpProduct = normProd(prodKey);
+  document.getElementById('cpTitle').textContent = `${PROD_META[cpProduct].label} — લેવાના બાકી બાંધા`;
+  const sel = document.getElementById('cpSociety');
+  sel.innerHTML = '<option value="ALL">બધી સોસાયટી</option>' + db.societies.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  sel.value = selectedSocietyId || 'ALL';
+  document.getElementById('cpDate').value = '';
+  renderColorPendingModal();
+  document.getElementById('colorPendingModal').classList.add('open');
+}
+function clearCpDate() {
+  document.getElementById('cpDate').value = '';
+  renderColorPendingModal();
+}
+function getColorPendingRows() {
+  const socId = document.getElementById('cpSociety').value || 'ALL';
+  const maxDate = document.getElementById('cpDate').value || '';
+  const rows = [];
+  db.workers.forEach(w => {
+    if (socId !== 'ALL' && w.societyId !== socId) return;
+    const st = computeWorkerStats(w.id, maxDate);
+    const b = Math.max(0, Math.round((st.byProd[cpProduct] || 0) * 100) / 100);
+    if (b > 0) {
+      const kg = Math.max(0, st.kgByProd[cpProduct] || (b * 8.95));
+      rows.push({ worker: w, socName: getSocietyName(w.societyId), bandha: b, kg });
+    }
+  });
+  rows.sort((a, b) => b.bandha - a.bandha);
+  return rows;
+}
+function renderColorPendingModal() {
+  const rows = getColorPendingRows();
+  let totB = 0, totKg = 0;
+  rows.forEach(r => { totB += r.bandha; totKg += r.kg; });
+  document.getElementById('cpTotalB').textContent = (Math.round(totB * 100) / 100) + ' બાંધા';
+  document.getElementById('cpTotalKg').textContent = fmtKg(totKg);
+  const el = document.getElementById('cpList');
+  if (!rows.length) {
+    el.innerHTML = '<div class="empty">આ ફિલ્ટર મુજબ કોઈ બાકી બાંધા નથી.</div>';
+    return;
+  }
+  el.innerHTML = rows.map(r => `
+    <div class="pending-row">
+      <div>
+        <div style="font-weight:900; font-size:14px;">👩 ${r.worker.name}</div>
+        <div style="font-size:12px; color:var(--muted);">${r.socName || 'અન્ય'}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:900; color:#1e3a8a;">${r.bandha} બાંધા</div>
+        <div style="font-size:11px; color:var(--muted);">${fmtKg(r.kg)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+function shareColorPendingWhatsApp() {
+  const rows = getColorPendingRows();
+  const socTxt = document.getElementById('cpSociety').selectedOptions[0]?.textContent || 'બધી સોસાયટી';
+  const dtTxt = document.getElementById('cpDate').value || 'બધી તારીખ';
+  const lines = rows.map(r => `• ${r.worker.name} (${r.socName}): ${r.bandha} બાંધા (${fmtKg(r.kg)})`);
+  const msg = `*${PROD_META[cpProduct].label} બાકી લિસ્ટ*\nસોસાયટી: ${socTxt} | તારીખ: ${dtTxt}\n${lines.join('\n') || 'કોઈ બાકી નથી'}`;
+  window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
 }
 
 function selectActiveProd(k) {
@@ -939,7 +1037,6 @@ function renderReports() {
   let gB = 0, gKg = 0, tB = 0, tKg = 0, workRs = 0, paidRs = 0, lossKg = 0;
   const prodMap = { green: [0,0,0], red: [0,0,0], redeagle: [0,0,0], blue: [0,0,0] };
   const socMap = {};
-
   rows.forEach(t => {
     const p = normProd(t.product);
     const wObj = db.workers.find(x => x.id === t.workerId);
@@ -962,7 +1059,6 @@ function renderReports() {
       paidRs += Number(t.paidAmount || 0);
     }
   });
-
   document.getElementById('repMeta').textContent = `તારીખ: ${from} થી ${to} (${rows.length} એન્ટ્રી)`;
   document.getElementById('repGiveVal').textContent = Math.round(gB * 100) / 100 + ' બાંધા';
   document.getElementById('repGiveKg').textContent = fmtKg(gKg);
@@ -1070,8 +1166,7 @@ function bulkChangeColor() {
   let cnt = 0;
   db.transactions.forEach(t => {
     if (t.date === dt && normProd(t.product) === fromC) {
-      t.product = toC;
-      t.rate = db.rates[toC] || 125;
+      t.product = toC; t.rate = db.rates[toC] || 125;
       if (t.type === 'give') t.wageAmount = Number(t.bandha || 0) * t.rate;
       cnt++;
     }
