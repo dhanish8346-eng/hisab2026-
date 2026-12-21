@@ -3,590 +3,1129 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>લેડીઝ જોબ વર્ક હિસાબ</title>
+<title>જોબ વર્ક હિસાબ — લેડીઝ</title>
 <style>
   :root {
-    --bg: #f4f6f9;
+    --bg: #eef2ff;
+    --header-bg: linear-gradient(135deg, #2563eb 0%, #3730a3 100%);
+    --dark-card: linear-gradient(145deg, #0f172a 0%, #1e293b 100%);
     --card: #ffffff;
-    --primary: #1e40af;
-    --primary-dark: #1e3a8a;
-    --success: #059669;
-    --danger: #dc2626;
-    --warn: #d97706;
     --text: #0f172a;
     --muted: #64748b;
     --border: #e2e8f0;
-    --radius: 14px;
+    --green-bg: #ecfdf5;
+    --green-bd: #10b981;
+    --green-tx: #065f46;
+    --red-bg: #fff1f2;
+    --red-bd: #fda4af;
+    --red-tx: #9f1239;
+    --eagle-bg: #fffbeb;
+    --eagle-bd: #f59e0b;
+    --eagle-tx: #92400e;
+    --blue-bg: #eff6ff;
+    --blue-bd: #93c5fd;
+    --blue-tx: #1e40af;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans Gujarati", "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); padding-bottom: 84px;
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans Gujarati", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 84px;
   }
   header {
-    background: var(--primary); color: #fff; padding: 14px 16px;
-    position: sticky; top: 0; z-index: 40; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
-    display: flex; align-items: center; justify-content: space-between;
+    background: var(--header-bg);
+    color: #fff;
+    padding: 14px 16px 18px;
+    border-bottom-left-radius: 22px;
+    border-bottom-right-radius: 22px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    box-shadow: 0 6px 18px rgba(30, 58, 138, 0.22);
   }
-  header h1 { margin: 0; font-size: 18px; font-weight: 700; }
-  .pill {
-    font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
-    background: rgba(255,255,255,0.2); display: inline-flex; align-items: center; gap: 5px;
+  header h1 { margin: 0 0 8px; font-size: 20px; font-weight: 800; }
+  .hdr-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+  .hdr-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip {
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.25);
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
   }
-  .pill.online { background: #10b981; color: #fff; }
-  .pill.offline { background: #f59e0b; color: #fff; }
-  .container { max-width: 720px; margin: 0 auto; padding: 12px; }
+  .chip.live { background: rgba(16,185,129,0.25); border-color: #34d399; }
+  .hdr-sub { font-size: 12px; opacity: 0.92; margin-top: 8px; font-weight: 600; }
+
+  .container { max-width: 760px; margin: 0 auto; padding: 12px; }
   .card {
-    background: var(--card); border-radius: var(--radius); padding: 14px;
-    margin-bottom: 12px; box-shadow: 0 1px 4px rgba(15,23,42,0.06); border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 18px;
+    padding: 14px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
   }
-  .card h2 { margin: 0 0 10px; font-size: 16px; color: var(--primary-dark); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  label { font-size: 12px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 4px; }
-  input, select, textarea {
-    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
-    font-size: 15px; background: #fff; color: var(--text); font-family: inherit;
+  .dark-summary {
+    background: var(--dark-card);
+    color: #fff;
+    border-radius: 20px;
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.2);
   }
-  input:focus, select:focus { outline: 2px solid var(--primary); border-color: transparent; }
+  .dark-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .dark-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .dark-stat {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px;
+    padding: 12px;
+  }
+  .dark-stat .lbl { font-size: 11px; color: #cbd5e1; font-weight: 700; }
+  .dark-stat .val { font-size: 20px; font-weight: 900; margin-top: 4px; color: #38bdf8; }
+  .dark-stat.green .val { color: #34d399; }
+
+  .prod-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .prod-box {
+    border-radius: 16px;
+    padding: 12px;
+    border: 1.5px solid var(--border);
+    cursor: pointer;
+    transition: transform 0.12s;
+  }
+  .prod-box:active { transform: scale(0.98); }
+  .prod-box.p-green { background: var(--green-bg); border-color: var(--green-bd); color: var(--green-tx); }
+  .prod-box.p-red { background: var(--red-bg); border-color: var(--red-bd); color: var(--red-tx); }
+  .prod-box.p-eagle { background: var(--eagle-bg); border-color: var(--eagle-bd); color: var(--eagle-tx); }
+  .prod-box.p-blue { background: var(--blue-bg); border-color: var(--blue-bd); color: var(--blue-tx); }
+  .prod-top { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 14px; }
+  .rate-tag { background: rgba(255,255,255,0.85); padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+  .prod-num { font-size: 20px; font-weight: 900; margin-top: 6px; }
+  .prod-sub { font-size: 12px; font-weight: 700; opacity: 0.9; margin-top: 2px; }
+
+  .salary-banner {
+    margin-top: 12px;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 16px;
+    padding: 12px 14px;
+  }
+  .salary-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+  .salary-line:last-child { margin-bottom: 0; font-weight: 800; font-size: 15px; color: #fde047; }
+
+  .pocket-card {
+    background: linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%);
+    border: 1.5px solid #d8b4fe;
+    border-radius: 18px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .pocket-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .pocket-box { background: #fff; border: 1px solid #e9d5ff; border-radius: 12px; padding: 10px; }
+
+  .section-title { font-size: 16px; font-weight: 800; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .search-input, input, select {
+    width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+    font-size: 14px; background: #fff; color: var(--text); font-family: inherit;
+  }
+  .pill-row { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 4px; scrollbar-width: none; }
+  .pill-row::-webkit-scrollbar { display: none; }
+  .soc-pill {
+    white-space: nowrap; border: 1px solid var(--border); background: #f8fafc; color: var(--text);
+    padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .soc-pill.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+  .worker-card {
+    background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 14px;
+    margin-bottom: 10px; box-shadow: 0 2px 8px rgba(15,23,42,0.04);
+  }
+  .worker-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .worker-name { font-size: 16px; font-weight: 900; }
+  .worker-soc { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .due-badge { background: #fef3c7; color: #92400e; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+  .prod-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .p-chip { font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 999px; border: 1px solid transparent; }
+  .worker-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 8px 0 10px; }
+  .w-stat { border-radius: 12px; padding: 8px; font-size: 12px; font-weight: 800; border: 1px solid var(--border); background: #f8fafc; }
+  .w-stat.ret { background: var(--green-bg); border-color: #a7f3d0; color: var(--green-tx); }
+  .w-stat.pay { background: var(--blue-bg); border-color: #bfdbfe; color: var(--blue-tx); }
+  .w-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+
   .btn {
-    border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 700;
-    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    font-family: inherit; transition: opacity 0.15s;
+    border: none; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 800;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    font-family: inherit;
   }
-  .btn:active { opacity: 0.8; }
-  .btn-primary { background: var(--primary); color: #fff; }
-  .btn-success { background: var(--success); color: #fff; }
-  .btn-danger { background: var(--danger); color: #fff; }
+  .btn:active { opacity: 0.85; }
+  .btn-blue { background: #2563eb; color: #fff; }
+  .btn-green { background: #059669; color: #fff; }
+  .btn-amber { background: #f59e0b; color: #fff; }
+  .btn-dark { background: #0f172a; color: #fff; }
   .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
-  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
-  .btn-block { width: 100%; }
-  .stat-box {
-    background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
-    padding: 10px; text-align: center;
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 10px; }
+
+  .roj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .roj-box { border-radius: 16px; padding: 12px; border: 1.5px solid var(--border); }
+  .roj-box.give { background: var(--blue-bg); border-color: var(--blue-bd); color: var(--blue-tx); }
+  .roj-box.take { background: var(--green-bg); border-color: var(--green-bd); color: var(--green-tx); }
+  .roj-box.work { background: #f5f3ff; border-color: #c4b5fd; color: #5b21b6; }
+  .roj-box.paid { background: var(--eagle-bg); border-color: #fcd34d; color: var(--eagle-tx); }
+
+  .entry-card {
+    border-radius: 16px; padding: 12px; margin-bottom: 10px; border: 2px solid var(--eagle-bd);
+    background: var(--eagle-bg);
   }
-  .stat-box .lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
-  .stat-box .val { font-size: 18px; font-weight: 800; color: var(--text); margin-top: 2px; }
-  .list-item {
-    border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
-    margin-bottom: 8px; background: #fff; display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  .entry-card.c-green { border-color: var(--green-bd); background: var(--green-bg); }
+  .entry-card.c-red { border-color: var(--red-bd); background: var(--red-bg); }
+  .entry-card.c-blue { border-color: var(--blue-bd); background: var(--blue-bg); }
+  .color-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .c-btn { border: 1.5px solid rgba(15,23,42,0.18); background: #fff; border-radius: 10px; padding: 5px 10px; font-size: 12px; font-weight: 800; cursor: pointer; }
+  .c-btn.active { outline: 2px solid #0f172a; }
+
+  .report-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .range-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .export-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .loss-card {
+    background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+    border: 1.5px solid #fda4af; border-radius: 18px; padding: 14px; margin-bottom: 12px;
   }
-  .list-item .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .badge {
-    font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700;
-    background: #e0e7ff; color: #1e40af; display: inline-block;
-  }
-  .badge-green { background: #d1fae5; color: #065f46; }
-  .badge-amber { background: #fef3c7; color: #92400e; }
+
+  .tab { display: none; }
+  .tab.active { display: block; }
   .nav {
     position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
     border-top: 1px solid var(--border); display: flex; z-index: 50;
-    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+    box-shadow: 0 -4px 14px rgba(15,23,42,0.08);
   }
   .nav button {
-    flex: 1; border: none; background: transparent; padding: 10px 4px;
-    font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; gap: 3px; font-family: inherit;
+    flex: 1; border: none; background: transparent; padding: 8px 2px;
+    font-size: 11px; font-weight: 800; color: var(--muted); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; font-family: inherit;
   }
-  .nav button.active { color: var(--primary); background: #eff6ff; }
-  .nav button .ico { font-size: 18px; }
-  .tab { display: none; }
-  .tab.active { display: block; }
+  .nav button.active { color: #2563eb; background: #eff6ff; }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 80;
+    display: none; align-items: center; justify-content: center; padding: 14px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal { background: #fff; border-radius: 20px; width: 100%; max-width: 480px; padding: 16px; max-height: 88vh; overflow-y: auto; }
   .toast {
     position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%);
     background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px;
-    font-size: 13px; font-weight: 700; z-index: 100; display: none; max-width: 90%; text-align: center;
+    font-size: 13px; font-weight: 800; z-index: 120; display: none; max-width: 92%; text-align: center;
   }
-  .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 14px; }
+  .empty { text-align: center; padding: 20px; color: var(--muted); font-size: 13px; font-weight: 700; }
 </style>
 </head>
 <body>
 
 <header>
-  <h1>🧵 લેડીઝ જોબ વર્ક</h1>
-  <span id="livePill" class="pill online">● તૈયાર</span>
+  <h1>જોબ વર્ક હિસાબ</h1>
+  <div class="hdr-row">
+    <div class="hdr-badges">
+      <span class="chip" id="roleChip">👑 એડમિન (JW-7731)</span>
+      <span class="chip live" id="syncChip" onclick="syncNow()">● લાઈવ સિંક ચાલુ</span>
+    </div>
+    <div class="hdr-badges">
+      <button class="chip" onclick="setLang('gu')">ગુ</button>
+      <button class="chip" onclick="setLang('hi')">હિ</button>
+      <button class="chip" onclick="setLang('en')">EN</button>
+      <button class="chip" onclick="openRatesModal()">₹ ભાવ</button>
+      <button class="chip" onclick="showToast('લેડીઝ મોડ સક્રિય')">🚪 બહાર</button>
+    </div>
+  </div>
+  <div class="hdr-sub" id="hdrCounts">0 સોસાયટી • 0 બહેનો</div>
 </header>
 
 <div class="container">
 
-  <!-- TAB 1: RETURNS (બાંધા રિટર્ન) -->
-  <div id="tab-returns" class="tab active">
-    <div class="card">
-      <div class="row" style="justify-content:space-between; margin-bottom:10px;">
-        <h2 style="margin:0;">બાંધા / બોરા રિટર્ન એન્ટ્રી</h2>
-        <span id="pendingSyncBadge" class="badge badge-amber" style="display:none;">ઓફલાઈન ક્યુ: 0</span>
-      </div>
-      <div class="grid-2" style="margin-bottom:8px;">
-        <div>
-          <label>તારીખ</label>
-          <input type="date" id="retDate">
-        </div>
-        <div>
-          <label>બહેનનું નામ</label>
-          <select id="retWorker"></select>
+  <!-- TAB 1: DASHBOARD -->
+  <div id="tab-dashboard" class="tab active">
+    <div class="dark-summary">
+      <div class="dark-head">
+        <h2>📊 બજારમાં લેડીઝ પાસે લેવાના બાકી બાંધા</h2>
+        <div style="display:flex; gap:6px;">
+          <button class="chip" onclick="switchTab('reports')">📊 રિપોર્ટ</button>
+          <button class="chip" onclick="openRatesModal()">₹ ભાવ</button>
         </div>
       </div>
-      <div class="grid-2" style="margin-bottom:8px;">
-        <div>
-          <label>બાંધા (નંગ)</label>
-          <input type="number" id="retBandha" placeholder="0" min="0" step="1">
-        </div>
-        <div>
-          <label>વજન (કિલો)</label>
-          <input type="number" id="retWeight" placeholder="0.00" min="0" step="0.01">
-        </div>
-      </div>
-      <div class="grid-2" style="margin-bottom:10px;">
-        <div>
-          <label>મજૂરી દર (₹/બાંધા અથવા કિલો)</label>
-          <input type="number" id="retRate" placeholder="0" min="0" step="0.5">
-        </div>
-        <div>
-          <label>નોંધ (વૈકલ્પિક)</label>
-          <input type="text" id="retNote" placeholder="દા.ત. બોરા-2">
-        </div>
-      </div>
-      <button class="btn btn-primary btn-block" onclick="addReturnEntry()">+ રિટર્ન સેવ કરો & સેલ્સમાં લિંક કરો</button>
-    </div>
-
-    <div class="card">
-      <div class="row" style="justify-content:space-between; margin-bottom:10px;">
-        <h2 style="margin:0;">રિટર્ન લિસ્ટ (Date-wise)</h2>
-        <button class="btn btn-outline btn-sm" onclick="clearDateFilter()">બધી તારીખ</button>
-      </div>
-      <div class="grid-2" style="margin-bottom:10px;">
-        <div>
-          <label>તારીખથી ફિલ્ટર</label>
-          <input type="date" id="filterDate" onchange="renderReturns()">
-        </div>
-        <div>
-          <label>બહેનથી ફિલ્ટર</label>
-          <select id="filterWorker" onchange="renderReturns()"></select>
-        </div>
-      </div>
-      <div class="grid-2" style="margin-bottom:12px;">
-        <div class="stat-box">
-          <div class="lbl">કુલ બાંધા</div>
-          <div class="val" id="sumBandha">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="lbl">કુલ વજન (કિલો)</div>
-          <div class="val" id="sumWeight">0.00</div>
-        </div>
-      </div>
-      <div id="returnsList"></div>
-    </div>
-  </div>
-
-  <!-- TAB 2: WORKERS & SALARY -->
-  <div id="tab-workers" class="tab">
-    <div class="card">
-      <h2>નવું નામ ઉમેરો</h2>
-      <div class="grid-2" style="margin-bottom:8px;">
-        <div>
-          <label>બહેનનું નામ</label>
-          <input type="text" id="newWorkerName" placeholder="દા.ત. ગીતાબેન">
-        </div>
-        <div>
-          <label>મોબાઈલ નં. (WhatsApp)</label>
-          <input type="tel" id="newWorkerPhone" placeholder="10 આંકડાનો નંબર">
-        </div>
-      </div>
-      <button class="btn btn-success btn-block" onclick="addWorker()">+ બહેનનું નામ ઉમેરો</button>
-    </div>
-
-    <div class="card">
-      <h2>બહેનોનો હિસાબ & WhatsApp સ્લિપ</h2>
-      <div id="workersList"></div>
-    </div>
-  </div>
-
-  <!-- TAB 3: SETTINGS & JSON BACKUP -->
-  <div id="tab-settings" class="tab">
-    <div class="card">
-      <h2>JSON બેકઅપ / Import</h2>
-      <p style="font-size:13px; color:var(--muted); margin-top:0;">
-        તમારી જૂની એપમાંથી ડાઉનલોડ કરેલી JSON ફાઈલ અહીં Import કરો — એમાંથી ફક્ત લેડીઝ અને રિટર્નનો ડેટા આપમેળે આવી જશે.
-      </p>
-      <div class="row" style="margin-bottom:10px;">
-        <input type="file" id="jsonFileInput" accept=".json,application/json" onchange="importJsonFile(event)">
-      </div>
-      <button class="btn btn-primary btn-block" onclick="exportJsonBackup()">⬇️ આ એપનો JSON બેકઅપ ડાઉનલોડ કરો</button>
-    </div>
-
-    <div class="card">
-      <h2>Firebase Live Link (ઓટો-રિટર્ન સિંક)</h2>
-      <label>Firebase Database URL</label>
-      <input type="text" id="fbUrl" placeholder="https://hisab2026-e422e-default-rtdb.firebaseio.com" style="margin-bottom:8px;">
-      <label>કંપની કોડ / પાથ</label>
-      <input type="text" id="fbCode" placeholder="દા.ત. main_shop" style="margin-bottom:10px;">
       <div class="grid-2">
-        <button class="btn btn-success" onclick="saveFirebaseConfig()">સેવ કરો</button>
-        <button class="btn btn-outline" onclick="syncSharedEvents()">🔄 સિંક ચેક કરો</button>
+        <div class="dark-stat">
+          <div class="lbl">કુલ લેવાના બાકી બાંધા</div>
+          <div class="val" id="dashPendingBandha">0 બાંધા</div>
+        </div>
+        <div class="dark-stat green">
+          <div class="lbl">કુલ બાકી વજન</div>
+          <div class="val" id="dashPendingWeight">0 kg</div>
+        </div>
       </div>
+
+      <div class="prod-grid" id="dashProductGrid"></div>
+
+      <div class="salary-banner">
+        <div class="salary-line">
+          <span>કુલ ચૂકવવાપાત્ર બાકી મજૂરી:</span>
+          <span id="dashGrossSalary">₹0</span>
+        </div>
+        <div class="salary-line">
+          <span>👜 વિજય ભાઈ (પોકેટમાં આપેલા):</span>
+          <span id="dashPocketAdvance">- ₹0</span>
+        </div>
+        <div class="salary-line">
+          <span>હજુ ચૂકવવાના બાકી (માઇનસ કર્યા પછી):</span>
+          <span id="dashNetSalary">₹0</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pocket-card">
+      <div class="section-title" style="margin-bottom:4px;">
+        <span>🧺 સ્ટાફ માલ પોકેટ (બાકી આપવાના & પરત બાંધા)</span>
+        <button class="btn btn-sm" style="background:#7e22ce; color:#fff;" onclick="openPocketModal()">+ બોરા પોકેટ</button>
+      </div>
+      <div style="font-size:12px; color:#6b21a8; font-weight:700;">બોરા નાખવા અથવા સેટલ કરવા ટચ કરો</div>
+      <div class="card" style="margin:10px 0 0; padding:12px;">
+        <div class="section-title" style="margin-bottom:6px;">
+          <span>🧑 વિજય ભાઈ</span>
+          <button class="btn btn-sm" style="background:#7e22ce; color:#fff;" onclick="openPocketModal()">⚙️ પોકેટ</button>
+        </div>
+        <div class="pocket-grid">
+          <div class="pocket-box">
+            <div style="font-size:12px; font-weight:800; color:#9f1239;">📤 આપવાના બાકી: <span id="pocketToGive">0</span></div>
+            <div style="font-size:11px; color:var(--muted); margin-top:2px;">કોને-કોને દીધા →</div>
+          </div>
+          <div class="pocket-box">
+            <div style="font-size:12px; font-weight:800; color:#065f46;">📥 પરત (2x): <span id="pocketReturned">0</span></div>
+            <div style="font-size:11px; color:var(--muted); margin-top:2px;">કોના-કોના લીધા →</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>🔒 આજની ચાલુ પ્રોડક્ટ (લોક):</span>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-sm" style="background:#9333ea; color:#fff;" onclick="openRatesModal()">🏭 મેન્યુફેક્ચરિંગ</button>
+          <button class="btn btn-sm btn-amber" id="activeProdBadge">3. Red+Eagle</button>
+        </div>
+      </div>
+      <div class="prod-grid" id="activeProdPicker"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>🏘️ સોસાયટી મુજબ કારીગર બહેનો</span>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-sm btn-outline" onclick="addSocietyPrompt()">+ સોસાયટી</button>
+          <button class="btn btn-sm btn-blue" onclick="openWorkerModal()">+ કારીગર બહેન</button>
+        </div>
+      </div>
+      <input type="text" id="workerSearch" placeholder="🔍 બહેનનું નામ શોધો..." oninput="renderWorkers()">
+      <div class="pill-row" id="societyPills"></div>
+      <div id="workersList" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: REPORTS -->
+  <div id="tab-reports" class="tab">
+    <div class="card">
+      <div class="report-tabs">
+        <button class="btn btn-blue" id="repModeLadies" onclick="setReportMode('ladies')">🧵 લેડીઝ મજૂરી રિપોર્ટ</button>
+        <button class="btn btn-outline" id="repModeSales" onclick="openSalesLink()">📒 સેલ્સ & એકાઉન્ટ રિપોર્ટ</button>
+      </div>
+      <h2 style="margin:0 0 4px; font-size:18px;">🧵 લેડીઝ માલ & મજૂરી રિપોર્ટ</h2>
+      <div style="font-size:12px; color:var(--muted); margin-bottom:10px;" id="repMeta">તારીખ મુજબ સારાંશ</div>
+
+      <div class="range-grid">
+        <button class="btn btn-blue" onclick="setRange('today')">📅 આજનો (૧ દિવસ)</button>
+        <button class="btn btn-outline" onclick="setRange('week')">📅 અઠવાડિયું (૭ દિવસ)</button>
+        <button class="btn btn-outline" onclick="setRange('month')">🗓️ આ મહિનો</button>
+        <button class="btn btn-outline" onclick="setRange('all')">🌐 કુલ ટોટલ (બધો જ)</button>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <label style="font-size:12px; font-weight:700; color:var(--muted);">તારીખથી (From)</label>
+          <input type="date" id="repFrom" onchange="renderReports()">
+        </div>
+        <div>
+          <label style="font-size:12px; font-weight:700; color:var(--muted);">તારીખ સુધી (To)</label>
+          <input type="date" id="repTo" onchange="renderReports()">
+        </div>
+      </div>
+
+      <div class="export-grid">
+        <button class="btn btn-green" onclick="shareReportWhatsApp()">💬 WhatsApp</button>
+        <button class="btn btn-sm" style="background:#7c3aed; color:#fff;" onclick="exportCsv()">📥 Excel (CSV)</button>
+        <button class="btn btn-dark" onclick="window.print()">🖨️ પ્રિન્ટ / PDF</button>
+      </div>
+
+      <div class="pill-row">
+        <button class="soc-pill active" onclick="renderReports()">📋 બધા રિપોર્ટ</button>
+        <button class="soc-pill" onclick="scrollToLoss()">📉 ઘટ / ખોટ રિપોર્ટ</button>
+        <button class="soc-pill" onclick="scrollToProd()">🎨 પ્રોડક્ટ વાઈઝ</button>
+        <button class="soc-pill" onclick="scrollToSoc()">🏘️ સોસાયટી</button>
+      </div>
+    </div>
+
+    <div class="dark-summary">
+      <div class="dark-head"><h2>📌 સારાંશ રિપોર્ટ</h2></div>
+      <div class="grid-2">
+        <div class="dark-stat">
+          <div class="lbl">📤 કુલ આપેલ માલ</div>
+          <div class="val" id="repGiveVal">0 બાંધા</div>
+          <div style="font-size:12px; color:#cbd5e1;" id="repGiveKg">0 kg</div>
+        </div>
+        <div class="dark-stat green">
+          <div class="lbl">📥 કુલ પરત લીધેલ માલ</div>
+          <div class="val" id="repTakeVal">0 બાંધા</div>
+          <div style="font-size:12px; color:#cbd5e1;" id="repTakeKg">0 kg</div>
+        </div>
+        <div class="dark-stat">
+          <div class="lbl">⚖️ તફાવત (આપેલ - લીધેલ)</div>
+          <div class="val" id="repDiffVal">0 બાંધા</div>
+          <div style="font-size:12px; color:#cbd5e1;" id="repDiffKg">0 kg</div>
+        </div>
+        <div class="dark-stat">
+          <div class="lbl">💰 મજૂરી હિસાબ</div>
+          <div style="font-size:13px; margin-top:4px;">કામ: <b id="repWorkRs">₹0</b></div>
+          <div style="font-size:13px;">ચૂકવેલ: <b id="repPaidRs">₹0</b></div>
+        </div>
+      </div>
+      <div class="salary-banner">
+        <div class="salary-line">
+          <span>📉 કુલ માલ ઘટ / ખૂટેલ વજન:</span>
+          <span id="repShortageKg">0 kg</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="loss-card" id="lossSection">
+      <div class="section-title">
+        <span>📉 ઘટ / ખૂટેલ માલનો અલગ રિપોર્ટ</span>
+        <span class="due-badge" id="lossBadge">કુલ ઘટ: 0 kg</span>
+      </div>
+      <div id="lossList" class="empty">આ સમયગાળામાં કોઈ બહેનના ખાતે ઘટ નોંધાયેલી નથી.</div>
+    </div>
+
+    <div class="card" id="prodReportSection">
+      <h3 style="margin:0 0 8px;">🎨 પ્રોડક્ટ વાઈઝ રિપોર્ટ</h3>
+      <div id="prodReportList"></div>
+    </div>
+
+    <div class="card" id="socReportSection">
+      <h3 style="margin:0 0 8px;">🏘️ સોસાયટી વાઈઝ રિપોર્ટ</h3>
+      <div id="socReportList"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px;">👩 કારીગર બહેન વાઈઝ રિપોર્ટ</h3>
+      <div id="workerReportList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: ROJMEL -->
+  <div id="tab-rojmel" class="tab">
+    <div class="card">
+      <div class="section-title">
+        <span>📅 દૈનિક રોજમેળ</span>
+        <input type="date" id="rojDate" style="width:auto;" onchange="renderRojmel()">
+      </div>
+      <div class="card" style="background:#f8fafc; margin-bottom:10px;">
+        <div style="font-size:13px; font-weight:800; margin-bottom:8px;">🎨 રોજમેળની એન્ટ્રીનો કલર એકસાથે બદલો:</div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <select id="bulkFromColor" style="width:auto;">
+            <option value="green">1. Green</option>
+            <option value="red">2. Red</option>
+            <option value="eagle">3. Red+Eagle</option>
+            <option value="blue">4. Blue</option>
+          </select>
+          <span>→</span>
+          <select id="bulkToColor" style="width:auto;">
+            <option value="red">2. Red</option>
+            <option value="green">1. Green</option>
+            <option value="eagle">3. Red+Eagle</option>
+            <option value="blue">4. Blue</option>
+          </select>
+          <button class="btn btn-sm" style="background:#4f46e5; color:#fff;" onclick="bulkChangeColor()">બદલો</button>
+        </div>
+      </div>
+
+      <div class="roj-grid">
+        <div class="roj-box give">
+          <div style="font-size:12px; font-weight:800;">📤 આપેલ માલ</div>
+          <div style="font-size:18px; font-weight:900; margin-top:4px;" id="rojGive">0 બાંધા (0 kg)</div>
+        </div>
+        <div class="roj-box take">
+          <div style="font-size:12px; font-weight:800;">📥 પરત લીધેલ માલ</div>
+          <div style="font-size:18px; font-weight:900; margin-top:4px;" id="rojTake">0 બાંધા (0 kg)</div>
+        </div>
+        <div class="roj-box work">
+          <div style="font-size:12px; font-weight:800;">💰 આજની કુલ મજૂરી</div>
+          <div style="font-size:18px; font-weight:900; margin-top:4px;" id="rojWork">₹0</div>
+        </div>
+        <div class="roj-box paid">
+          <div style="font-size:12px; font-weight:800;">💵 આજની ચૂકવણી</div>
+          <div style="font-size:18px; font-weight:900; margin-top:4px;" id="rojPaid">₹0</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="rojmelList"></div>
+  </div>
+
+  <!-- TAB 4: ACCOUNTS / BACKUP -->
+  <div id="tab-backup" class="tab">
+    <div class="card">
+      <h2 style="margin:0 0 8px;">💾 JSON બેકઅપ / Import</h2>
+      <p style="font-size:13px; color:var(--muted); margin-top:0;">
+        જૂની એપમાંથી ડાઉનલોડ કરેલી JSON ફાઈલ અહીં Import કરો — સોસાયટી, બહેનો, ભાવ, એન્ટ્રીઓ અને પોકેટ બધું સીધું લોડ થશે.
+      </p>
+      <input type="file" id="jsonImportInput" accept=".json,application/json" onchange="importJson(event)" style="margin-bottom:10px;">
+      <div class="grid-2">
+        <button class="btn btn-blue" onclick="exportJson()">⬇️ JSON બેકઅપ</button>
+        <button class="btn btn-green" onclick="syncNow()">🔄 Firebase સિંક</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 8px;">🔥 Firebase Live Link (ઓટો-રિટર્ન સિંક)</h2>
+      <label style="font-size:12px; font-weight:700; color:var(--muted);">Firebase Database URL</label>
+      <input type="text" id="fbUrl" style="margin-bottom:8px;">
+      <label style="font-size:12px; font-weight:700; color:var(--muted);">કંપની કોડ / પાથ</label>
+      <input type="text" id="fbCode" style="margin-bottom:10px;">
+      <button class="btn btn-dark" style="width:100%;" onclick="saveFbConfig()">સેવ કરો</button>
     </div>
   </div>
 
 </div>
 
 <div class="nav">
-  <button class="active" onclick="switchTab('returns', this)"><span class="ico">📦</span>રિટર્ન</button>
-  <button onclick="switchTab('workers', this)"><span class="ico">👩</span>બહેનો</button>
-  <button onclick="switchTab('settings', this)"><span class="ico">⚙️</span>ડેટા/સિંક</button>
+  <button class="active" data-tab="dashboard" onclick="switchTab('dashboard')"><span>🏠</span>ડેશબોર્ડ</button>
+  <button data-tab="reports" onclick="switchTab('reports')"><span>📊</span>રિપોર્ટ</button>
+  <button data-tab="rojmel" onclick="switchTab('rojmel')"><span>📅</span>રોજમેળ</button>
+  <button data-tab="backup" onclick="switchTab('backup')"><span>💾</span>બેકઅપ</button>
+</div>
+
+<!-- TXN MODAL -->
+<div class="modal-bg" id="txnModal">
+  <div class="modal">
+    <h3 id="txnTitle" style="margin:0 0 10px;">એન્ટ્રી</h3>
+    <div style="margin-bottom:8px;">
+      <label style="font-size:12px; font-weight:700;">તારીખ</label>
+      <input type="date" id="txnDate">
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div>
+        <label style="font-size:12px; font-weight:700;">બાંધા</label>
+        <input type="number" id="txnBandha" step="0.5" value="0">
+      </div>
+      <div>
+        <label style="font-size:12px; font-weight:700;">વજન (kg)</label>
+        <input type="number" id="txnKg" step="0.01" value="0">
+      </div>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div>
+        <label style="font-size:12px; font-weight:700;">પ્રોડક્ટ / કલર</label>
+        <select id="txnColor">
+          <option value="green">1. Green</option>
+          <option value="red">2. Red</option>
+          <option value="eagle">3. Red+Eagle</option>
+          <option value="blue">4. Blue</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:12px; font-weight:700;">રકમ (₹)</label>
+        <input type="number" id="txnAmt" step="1" value="0">
+      </div>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label style="font-size:12px; font-weight:700;">નોંધ</label>
+      <input type="text" id="txnNote" placeholder="દા.ત. સેલિંગ બાંધા પોકેટમાં જમા">
+    </div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('txnModal')">રદ કરો</button>
+      <button class="btn btn-green" onclick="saveTxn()">સેવ કરો</button>
+    </div>
+  </div>
+</div>
+
+<!-- RATES MODAL -->
+<div class="modal-bg" id="ratesModal">
+  <div class="modal">
+    <h3 style="margin:0 0 10px;">₹ પ્રોડક્ટ ભાવ (દર બાંધા)</h3>
+    <div class="grid-2" style="margin-bottom:10px;">
+      <div><label>1. Green</label><input type="number" id="rateGreen"></div>
+      <div><label>2. Red</label><input type="number" id="rateRed"></div>
+      <div><label>3. Red+Eagle</label><input type="number" id="rateEagle"></div>
+      <div><label>4. Blue</label><input type="number" id="rateBlue"></div>
+    </div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('ratesModal')">બંધ કરો</button>
+      <button class="btn btn-blue" onclick="saveRates()">સેવ કરો</button>
+    </div>
+  </div>
+</div>
+
+<!-- WORKER MODAL -->
+<div class="modal-bg" id="workerModal">
+  <div class="modal">
+    <h3 style="margin:0 0 10px;">+ નવી કારીગર બહેન</h3>
+    <div style="margin-bottom:8px;"><label>નામ</label><input type="text" id="wName"></div>
+    <div style="margin-bottom:8px;"><label>સોસાયટી</label><select id="wSociety"></select></div>
+    <div style="margin-bottom:10px;"><label>WhatsApp નં.</label><input type="tel" id="wPhone"></div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('workerModal')">રદ કરો</button>
+      <button class="btn btn-blue" onclick="saveWorker()">ઉમેરો</button>
+    </div>
+  </div>
+</div>
+
+<!-- POCKET MODAL -->
+<div class="modal-bg" id="pocketModal">
+  <div class="modal">
+    <h3 style="margin:0 0 10px;">🧺 સ્ટાફ માલ પોકેટ (વિજય ભાઈ)</h3>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div><label>આપવાના બાકી (બાંધા)</label><input type="number" id="pGive"></div>
+      <div><label>પરત (2x બાંધા)</label><input type="number" id="pRet"></div>
+    </div>
+    <div style="margin-bottom:10px;"><label>પોકેટમાં આપેલ એડવાન્સ (₹)</label><input type="number" id="pAdv"></div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('pocketModal')">રદ કરો</button>
+      <button class="btn btn-green" onclick="savePocket()">સેવ કરો</button>
+    </div>
+  </div>
 </div>
 
 <div id="toast" class="toast"></div>
 
 <script>
-const STORAGE_KEY = 'ladies_hisab_v1_data';
-const QUEUE_KEY = 'ladies_hisab_v1_queue';
-const CFG_KEY = 'ladies_hisab_v1_cfg';
+const DATA_KEY = 'jw_ladies_v2_data';
+const QUEUE_KEY = 'jw_ladies_v2_queue';
+const CFG_KEY = 'jw_ladies_v2_cfg';
 
-let state = loadState();
+const PROD_META = {
+  green: { label: '1. Green', cls: 'p-green', chipBg: '#d1fae5', chipTx: '#065f46' },
+  red:   { label: '2. Red', cls: 'p-red', chipBg: '#ffe4e6', chipTx: '#9f1239' },
+  eagle: { label: '3. Red+Eagle', cls: 'p-eagle', chipBg: '#fef3c7', chipTx: '#92400e' },
+  blue:  { label: '4. Blue', cls: 'p-blue', chipBg: '#dbeafe', chipTx: '#1e40af' }
+};
+
+let db = loadDb();
 let cfg = loadCfg();
+let selectedSociety = 'ALL';
+let activeTxn = null;
 
-function todayIso() {
-  const d = new Date();
-  return d.toISOString().slice(0, 10);
+function todayIso() { return new Date().toISOString().slice(0, 10); }
+function fmtRs(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 }); }
+function fmtKg(n) { return Number(n || 0).toFixed(2).replace(/\.00$/, '') + ' kg'; }
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(window._tt); window._tt = setTimeout(() => t.style.display = 'none', 2500);
 }
-function uid() {
-  return 'ret_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-}
-function fmtRs(n) {
-  return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-}
-function loadState() {
+function loadDb() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  return { workers: [], returns: [] };
-}
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-}
-function loadCfg() {
-  try {
-    const raw = localStorage.getItem(CFG_KEY);
+    const raw = localStorage.getItem(DATA_KEY);
     if (raw) return JSON.parse(raw);
   } catch (e) {}
   return {
-    fbUrl: 'https://hisab2026-e422e-default-rtdb.firebaseio.com',
-    fbCode: 'hisab_v2'
+    activeProduct: 'eagle',
+    rates: { green: 125, red: 125, eagle: 140, blue: 125 },
+    societies: ['સમર્પણ વિલા', 'મારુતિ ધામ', 'વ્રજ નંદિની'],
+    workers: [],
+    entries: [],
+    pocket: { staffName: 'વિજય ભાઈ', toGive: 0, returned: 0, advanceRs: 0 }
   };
 }
-function saveCfg() {
-  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+function saveDb() { localStorage.setItem(DATA_KEY, JSON.stringify(db)); }
+function loadCfg() {
+  try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null') || defaultCfg(); } catch (e) { return defaultCfg(); }
 }
-function loadQueue() {
-  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch (e) { return []; }
+function defaultCfg() {
+  return { fbUrl: 'https://hisab2026-e422e-default-rtdb.firebaseio.com', fbCode: 'hisab_v2' };
 }
-function saveQueue(q) {
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
-  updateQueueBadge();
-}
-function updateQueueBadge() {
-  const q = loadQueue();
-  const b = document.getElementById('pendingSyncBadge');
-  if (q.length > 0) {
-    b.style.display = 'inline-block';
-    b.textContent = 'ઓફલાઈન ક્યુ: ' + q.length;
-  } else {
-    b.style.display = 'none';
-  }
-}
-function setPill(status, text) {
-  const p = document.getElementById('livePill');
-  p.className = 'pill ' + status;
-  p.textContent = text;
-}
-function showToast(msg) {
-  const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.style.display = 'block';
-  clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2600);
-}
+function saveCfg() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+function loadQueue() { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch (e) { return []; } }
+function saveQueue(q) { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); }
 
-function switchTab(name, btn) {
+function switchTab(name) {
   document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
-  document.querySelectorAll('.nav button').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav button').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
   document.getElementById('tab-' + name).classList.add('active');
-  if (btn) btn.classList.add('active');
-  if (name === 'returns') renderReturns();
-  if (name === 'workers') renderWorkers();
+  renderAll();
 }
+function setLang(l) { showToast('ભાષા: ' + l.toUpperCase()); }
+function openSalesLink() { window.location.href = 'sales.html'; }
 
-function populateWorkerSelects() {
-  const sel1 = document.getElementById('retWorker');
-  const sel2 = document.getElementById('filterWorker');
-  const opts = state.workers.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
-  sel1.innerHTML = state.workers.length ? opts : '<option value="">પહેલાં બહેનનું નામ ઉમેરો</option>';
-  sel2.innerHTML = '<option value="">બધી બહેનો</option>' + opts;
-}
-
-function addWorker() {
-  const name = document.getElementById('newWorkerName').value.trim();
-  const phone = document.getElementById('newWorkerPhone').value.trim();
-  if (!name) return showToast('કૃપા કરીને નામ લખો');
-  state.workers.push({ id: 'w_' + Date.now(), name, phone });
-  saveState();
-  document.getElementById('newWorkerName').value = '';
-  document.getElementById('newWorkerPhone').value = '';
-  populateWorkerSelects();
-  renderWorkers();
-  showToast('✅ ' + name + ' ઉમેરાઈ ગયા');
-}
-
-function addReturnEntry() {
-  const date = document.getElementById('retDate').value || todayIso();
-  const workerId = document.getElementById('retWorker').value;
-  const bandha = Number(document.getElementById('retBandha').value || 0);
-  const weight = Number(document.getElementById('retWeight').value || 0);
-  const rate = Number(document.getElementById('retRate').value || 0);
-  const note = document.getElementById('retNote').value.trim();
-
-  if (!workerId) return showToast('પહેલાં બહેનનું નામ પસંદ કરો');
-  if (bandha <= 0 && weight <= 0) return showToast('બાંધા અથવા વજન લખો');
-
-  const worker = state.workers.find(w => w.id === workerId) || { name: 'અજ્ઞાત' };
-  const amount = Math.round((bandha * rate) * 100) / 100;
-  const entry = {
-    id: uid(),
-    date,
-    workerId,
-    workerName: worker.name,
-    bandha,
-    weight,
-    rate,
-    amount,
-    note,
-    createdAt: new Date().toISOString()
-  };
-
-  state.returns.unshift(entry);
-  saveState();
-
-  // Push to sharedStockEvents queue for sales.html
-  const q = loadQueue();
-  q.push({ type: 'upsert', payload: entry });
-  saveQueue(q);
-  syncSharedEvents();
-
-  document.getElementById('retBandha').value = '';
-  document.getElementById('retWeight').value = '';
-  document.getElementById('retNote').value = '';
-  renderReturns();
-  showToast('✅ રિટર્ન સેવ થઈ ગયું');
-}
-
-function deleteReturn(id) {
-  if (!confirm('આ રિટર્ન એન્ટ્રી કાઢી નાખવી છે?')) return;
-  const idx = state.returns.findIndex(r => r.id === id);
-  if (idx === -1) return;
-  const removed = state.returns.splice(idx, 1)[0];
-  saveState();
-  const q = loadQueue();
-  q.push({ type: 'reverse', payload: { id: removed.id, status: 'reversed', updatedAt: new Date().toISOString() } });
-  saveQueue(q);
-  syncSharedEvents();
-  renderReturns();
-  showToast('🗑️ એન્ટ્રી રદ કરી');
-}
-
-function clearDateFilter() {
-  document.getElementById('filterDate').value = '';
-  document.getElementById('filterWorker').value = '';
-  renderReturns();
-}
-
-function renderReturns() {
-  populateWorkerSelects();
-  const fd = document.getElementById('filterDate').value;
-  const fw = document.getElementById('filterWorker').value;
-  const list = state.returns.filter(r => {
-    if (fd && r.date !== fd) return false;
-    if (fw && r.workerId !== fw) return false;
-    return true;
+function computeWorkerStats(workerId) {
+  const recs = db.entries.filter(e => e.workerId === workerId);
+  let giveB = 0, takeB = 0, giveKg = 0, takeKg = 0, workRs = 0, paidRs = 0;
+  const byColor = { green: 0, red: 0, eagle: 0, blue: 0 };
+  recs.forEach(e => {
+    const c = PROD_META[e.color] ? e.color : 'eagle';
+    if (e.type === 'give') {
+      giveB += Number(e.bandha || 0); giveKg += Number(e.kg || 0);
+      byColor[c] += Number(e.bandha || 0);
+    } else if (e.type === 'take') {
+      takeB += Number(e.bandha || 0); takeKg += Number(e.kg || 0);
+      byColor[c] -= Number(e.bandha || 0);
+      workRs += Number(e.bandha || 0) * Number(db.rates[c] || 125);
+    } else if (e.type === 'pay') {
+      paidRs += Number(e.amount || 0);
+    }
   });
+  return {
+    pendingB: Math.max(0, giveB - takeB),
+    pendingKg: Math.max(0, giveKg - takeKg),
+    giveB, takeB, giveKg, takeKg,
+    workRs, paidRs,
+    dueRs: Math.max(0, workRs - paidRs),
+    byColor
+  };
+}
 
-  const sumB = list.reduce((s, r) => s + Number(r.bandha || 0), 0);
-  const sumW = list.reduce((s, r) => s + Number(r.weight || 0), 0);
-  document.getElementById('sumBandha').textContent = sumB;
-  document.getElementById('sumWeight').textContent = sumW.toFixed(2);
+function renderAll() {
+  document.getElementById('hdrCounts').textContent = `${db.societies.length} સોસાયટી • ${db.workers.length} બહેનો`;
+  renderDashboard();
+  renderWorkers();
+  renderReports();
+  renderRojmel();
+}
 
-  const el = document.getElementById('returnsList');
-  if (!list.length) {
-    el.innerHTML = '<div class="empty">કોઈ રિટર્ન એન્ટ્રી મળી નથી.</div>';
-    return;
-  }
-  el.innerHTML = list.map(r => `
-    <div class="list-item">
-      <div>
-        <div style="font-weight:700; font-size:15px;">${r.workerName} <span class="badge">${r.date}</span></div>
-        <div class="meta">બાંધા: <b>${r.bandha}</b> | વજન: <b>${Number(r.weight).toFixed(2)} kg</b> ${r.amount ? '| ' + fmtRs(r.amount) : ''} ${r.note ? '| ' + r.note : ''}</div>
+function renderDashboard() {
+  let totB = 0, totKg = 0, grossSal = 0;
+  const prodTotals = { green: { b: 0, kg: 0 }, red: { b: 0, kg: 0 }, eagle: { b: 0, kg: 0 }, blue: { b: 0, kg: 0 } };
+  db.workers.forEach(w => {
+    const st = computeWorkerStats(w.id);
+    totB += st.pendingB; totKg += st.pendingKg; grossSal += st.dueRs;
+    Object.keys(prodTotals).forEach(k => {
+      const v = Math.max(0, st.byColor[k] || 0);
+      prodTotals[k].b += v;
+      prodTotals[k].kg += v * 8.9;
+    });
+  });
+  document.getElementById('dashPendingBandha').textContent = totB + ' બાંધા';
+  document.getElementById('dashPendingWeight').textContent = fmtKg(totKg);
+  document.getElementById('dashGrossSalary').textContent = fmtRs(grossSal);
+  const adv = Number(db.pocket.advanceRs || 0);
+  document.getElementById('dashPocketAdvance').textContent = '- ' + fmtRs(adv);
+  document.getElementById('dashNetSalary').textContent = fmtRs(Math.max(0, grossSal - adv));
+
+  document.getElementById('pocketToGive').textContent = db.pocket.toGive || 0;
+  document.getElementById('pocketReturned').textContent = db.pocket.returned || 0;
+
+  const cardsHtml = Object.keys(PROD_META).map(k => {
+    const m = PROD_META[k];
+    return `
+      <div class="prod-box ${m.cls}" onclick="selectActiveProd('${k}')">
+        <div class="prod-top"><span>${m.label}</span><span class="rate-tag">₹${db.rates[k] || 125}</span></div>
+        <div class="prod-num">${prodTotals[k].b} બાંધા</div>
+        <div class="prod-sub">${fmtKg(prodTotals[k].kg)}</div>
       </div>
-      <button class="btn btn-danger btn-sm" onclick="deleteReturn('${r.id}')">ડીલીટ</button>
-    </div>
-  `).join('');
+    `;
+  }).join('');
+  document.getElementById('dashProductGrid').innerHTML = cardsHtml;
+
+  const pickerHtml = Object.keys(PROD_META).map(k => {
+    const m = PROD_META[k];
+    const active = db.activeProduct === k ? ' ✓' : '';
+    return `
+      <div class="prod-box ${m.cls}" onclick="selectActiveProd('${k}')">
+        <div class="prod-top"><span>${m.label}${active}</span><span class="rate-tag">₹${db.rates[k] || 125}</span></div>
+      </div>
+    `;
+  }).join('');
+  document.getElementById('activeProdPicker').innerHTML = pickerHtml;
+  document.getElementById('activeProdBadge').textContent = PROD_META[db.activeProduct]?.label || '3. Red+Eagle';
+}
+
+function selectActiveProd(k) {
+  db.activeProduct = k; saveDb(); renderDashboard(); showToast('ચાલુ પ્રોડક્ટ: ' + PROD_META[k].label);
 }
 
 function renderWorkers() {
+  const q = (document.getElementById('workerSearch').value || '').trim().toLowerCase();
+  const pills = ['ALL', ...db.societies].map(s => {
+    const cnt = s === 'ALL' ? db.workers.length : db.workers.filter(w => w.society === s).length;
+    const lbl = s === 'ALL' ? `બધી (${cnt})` : `${s} (${cnt})`;
+    return `<button class="soc-pill ${selectedSociety === s ? 'active' : ''}" onclick="pickSociety('${s.replace(/'/g, "\'")}')">${lbl}</button>`;
+  }).join('');
+  document.getElementById('societyPills').innerHTML = pills;
+
+  const list = db.workers.filter(w => {
+    if (selectedSociety !== 'ALL' && w.society !== selectedSociety) return false;
+    if (q && !w.name.toLowerCase().includes(q) && !(w.society || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
   const el = document.getElementById('workersList');
-  if (!state.workers.length) {
-    el.innerHTML = '<div class="empty">હજુ કોઈ બહેનનું નામ ઉમેરાયું નથી.</div>';
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">કોઈ બહેન મળી નથી. બેકઅપમાંથી JSON Import કરો અથવા + કારીગર બહેન દબાવો.</div>';
     return;
   }
-  el.innerHTML = state.workers.map(w => {
-    const recs = state.returns.filter(r => r.workerId === w.id);
-    const totalB = recs.reduce((s, r) => s + Number(r.bandha || 0), 0);
-    const totalW = recs.reduce((s, r) => s + Number(r.weight || 0), 0);
-    const totalAmt = recs.reduce((s, r) => s + Number(r.amount || 0), 0);
+  el.innerHTML = list.map(w => {
+    const st = computeWorkerStats(w.id);
+    const chips = Object.keys(PROD_META)
+      .filter(k => (st.byColor[k] || 0) > 0)
+      .map(k => `<span class="p-chip" style="background:${PROD_META[k].chipBg}; color:${PROD_META[k].chipTx};">${PROD_META[k].label}: ${st.byColor[k]}</span>`)
+      .join('');
     return `
-      <div class="list-item" style="flex-direction:column; align-items:stretch;">
-        <div class="row" style="justify-content:space-between;">
+      <div class="worker-card">
+        <div class="worker-top">
           <div>
-            <div style="font-weight:800; font-size:16px;">${w.name}</div>
-            <div class="meta">બાંધા: <b>${totalB}</b> | વજન: <b>${totalW.toFixed(2)} kg</b> | કુલ મજૂરી: <b>${fmtRs(totalAmt)}</b></div>
+            <div class="worker-name">👩 ${w.name}</div>
+            <div class="worker-soc">${w.society || ''}</div>
           </div>
-          <button class="btn btn-success btn-sm" onclick="shareWhatsAppSlip('${w.id}')">💬 WhatsApp સ્લિપ</button>
+          <span class="due-badge">હાલ બાકી: ${st.pendingB} બાંધા</span>
+        </div>
+        <div style="text-align:right; font-weight:800; font-size:13px; color:#1e3a8a; margin-top:4px;">${st.pendingB} બાંધા • ${fmtKg(st.pendingKg)}</div>
+        ${chips ? `<div class="prod-chips">${chips}</div>` : ''}
+        <div class="worker-stats">
+          <div class="w-stat">📤 આપેલ<br>${st.giveB} (${fmtKg(st.giveKg)})</div>
+          <div class="w-stat ret">📥 પરત<br>${st.takeB} (${fmtKg(st.takeKg)})</div>
+          <div class="w-stat pay">💰 બાકી મજૂરી<br>${fmtRs(st.dueRs)}</div>
+        </div>
+        <div class="w-actions">
+          <button class="btn btn-blue btn-sm" onclick="openTxn('${w.id}','give')">📤 માલ આપો</button>
+          <button class="btn btn-green btn-sm" onclick="openTxn('${w.id}','take')">📥 પરત લો</button>
+          <button class="btn btn-amber btn-sm" onclick="openTxn('${w.id}','pay')">₹ ચૂકવો</button>
         </div>
       </div>
     `;
   }).join('');
 }
 
-function shareWhatsAppSlip(workerId) {
-  const w = state.workers.find(x => x.id === workerId);
+function pickSociety(s) { selectedSociety = s; renderWorkers(); }
+
+function openTxn(workerId, type) {
+  const w = db.workers.find(x => x.id === workerId);
   if (!w) return;
-  const recs = state.returns.filter(r => r.workerId === workerId);
-  const totalB = recs.reduce((s, r) => s + Number(r.bandha || 0), 0);
-  const totalW = recs.reduce((s, r) => s + Number(r.weight || 0), 0);
-  const totalAmt = recs.reduce((s, r) => s + Number(r.amount || 0), 0);
-  const msg = `*લેડીઝ જોબ વર્ક સ્લિપ*\nનામ: ${w.name}\nકુલ બાંધા: ${totalB}\nકુલ વજન: ${totalW.toFixed(2)} kg\nકુલ મજૂરી: ${fmtRs(totalAmt)}\nતારીખ: ${todayIso()}`;
-  const phone = (w.phone || '').replace(/\D/g, '');
-  const url = phone ? `https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-  window.open(url, '_blank');
+  activeTxn = { workerId, type };
+  document.getElementById('txnTitle').textContent = `${w.name} — ${type === 'give' ? 'માલ આપો' : type === 'take' ? 'પરત લો' : '₹ ચૂકવો'}`;
+  document.getElementById('txnDate').value = document.getElementById('rojDate').value || todayIso();
+  document.getElementById('txnBandha').value = type === 'pay' ? 0 : 1;
+  document.getElementById('txnKg').value = type === 'pay' ? 0 : 8.9;
+  document.getElementById('txnColor').value = db.activeProduct || 'eagle';
+  document.getElementById('txnAmt').value = type === 'pay' ? 125 : 0;
+  document.getElementById('txnNote').value = '';
+  document.getElementById('txnModal').classList.add('open');
 }
 
-function saveFirebaseConfig() {
-  cfg.fbUrl = document.getElementById('fbUrl').value.trim().replace(/\/+$/, '');
-  cfg.fbCode = document.getElementById('fbCode').value.trim() || 'hisab_v2';
-  saveCfg();
-  showToast('✅ Firebase સેટિંગ સેવ થયા');
-  syncSharedEvents();
+function saveTxn() {
+  if (!activeTxn) return;
+  const w = db.workers.find(x => x.id === activeTxn.workerId);
+  const entry = {
+    id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    workerId: activeTxn.workerId,
+    workerName: w ? w.name : '',
+    society: w ? w.society : '',
+    type: activeTxn.type,
+    date: document.getElementById('txnDate').value || todayIso(),
+    bandha: Number(document.getElementById('txnBandha').value || 0),
+    kg: Number(document.getElementById('txnKg').value || 0),
+    color: document.getElementById('txnColor').value,
+    amount: Number(document.getElementById('txnAmt').value || 0),
+    note: document.getElementById('txnNote').value.trim(),
+    createdAt: new Date().toISOString()
+  };
+  db.entries.unshift(entry);
+  saveDb();
+
+  if (entry.type === 'take') {
+    const q = loadQueue();
+    q.push({
+      id: entry.id,
+      date: entry.date,
+      workerId: entry.workerId,
+      workerName: entry.workerName,
+      bandha: entry.bandha,
+      weight: entry.kg,
+      color: entry.color,
+      note: entry.note || 'લેડીઝ પરત',
+      createdAt: entry.createdAt
+    });
+    saveQueue(q);
+    syncNow();
+  }
+
+  closeModal('txnModal');
+  renderAll();
+  showToast('✅ એન્ટ્રી સેવ થઈ');
 }
 
-async function syncSharedEvents() {
-  const q = loadQueue();
-  if (!q.length) {
-    setPill('online', '● સિંક OK');
+function setRange(mode) {
+  const to = todayIso();
+  let from = to;
+  const d = new Date();
+  if (mode === 'week') { d.setDate(d.getDate() - 7); from = d.toISOString().slice(0, 10); }
+  else if (mode === 'month') { from = to.slice(0, 8) + '01'; }
+  else if (mode === 'all') { from = '2000-01-01'; }
+  document.getElementById('repFrom').value = from;
+  document.getElementById('repTo').value = to;
+  renderReports();
+}
+
+function renderReports() {
+  const from = document.getElementById('repFrom').value || '2000-01-01';
+  const to = document.getElementById('repTo').value || '2099-12-31';
+  const rows = db.entries.filter(e => e.date >= from && e.date <= to);
+  let gB = 0, gKg = 0, tB = 0, tKg = 0, workRs = 0, paidRs = 0, lossKg = 0;
+  const prodMap = { green: [0,0,0], red: [0,0,0], eagle: [0,0,0], blue: [0,0,0] };
+  const socMap = {};
+
+  rows.forEach(e => {
+    const c = PROD_META[e.color] ? e.color : 'eagle';
+    const s = e.society || 'અન્ય';
+    if (!socMap[s]) socMap[s] = { gB: 0, gKg: 0, tB: 0, tKg: 0, amt: 0 };
+    if (e.type === 'give') {
+      gB += +e.bandha || 0; gKg += +e.kg || 0; prodMap[c][0] += +e.bandha || 0;
+      socMap[s].gB += +e.bandha || 0; socMap[s].gKg += +e.kg || 0;
+    } else if (e.type === 'take') {
+      tB += +e.bandha || 0; tKg += +e.kg || 0; prodMap[c][1] += +e.bandha || 0;
+      const w = (+e.bandha || 0) * (db.rates[c] || 125);
+      workRs += w; prodMap[c][2] += w;
+      socMap[s].tB += +e.bandha || 0; socMap[s].tKg += +e.kg || 0; socMap[s].amt += w;
+    } else if (e.type === 'pay') {
+      paidRs += +e.amount || 0;
+    }
+  });
+
+  const diffB = Math.max(0, gB - tB);
+  const diffKg = Math.max(0, gKg - tKg);
+  document.getElementById('repGiveVal').textContent = gB + ' બાંધા';
+  document.getElementById('repGiveKg').textContent = fmtKg(gKg);
+  document.getElementById('repTakeVal').textContent = tB + ' બાંધા';
+  document.getElementById('repTakeKg').textContent = fmtKg(tKg);
+  document.getElementById('repDiffVal').textContent = diffB + ' બાંધા';
+  document.getElementById('repDiffKg').textContent = fmtKg(diffKg);
+  document.getElementById('repWorkRs').textContent = fmtRs(workRs);
+  document.getElementById('repPaidRs').textContent = fmtRs(paidRs);
+  document.getElementById('repShortageKg').textContent = fmtKg(lossKg);
+  document.getElementById('lossBadge').textContent = 'કુલ ઘટ: ' + fmtKg(lossKg);
+
+  document.getElementById('prodReportList').innerHTML = Object.keys(PROD_META).map(k => `
+    <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px;">
+      <b>${PROD_META[k].label} (@₹${db.rates[k]})</b>
+      <span>આપેલ: <b>${prodMap[k][0]}</b> | પરત: <b>${prodMap[k][1]}</b> | <b>${fmtRs(prodMap[k][2])}</b></span>
+    </div>
+  `).join('');
+
+  document.getElementById('socReportList').innerHTML = Object.keys(socMap).map(s => `
+    <div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px;">
+      <div><b>${s}</b><br><span style="color:var(--muted); font-size:11px;">આપેલ: ${socMap[s].gB} (${fmtKg(socMap[s].gKg)}) • પરત: ${socMap[s].tB} (${fmtKg(socMap[s].tKg)})</span></div>
+      <b>${fmtRs(socMap[s].amt)}</b>
+    </div>
+  `).join('') || '<div class="empty">કોઈ ડેટા નથી.</div>';
+
+  document.getElementById('workerReportList').innerHTML = db.workers.map(w => {
+    const st = computeWorkerStats(w.id);
+    return `
+      <div style="border:1px solid var(--border); border-radius:14px; padding:10px; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <b>👩 ${w.name} <span style="color:var(--muted); font-size:12px;">(${w.society || ''})</span></b>
+          <span class="due-badge">હાલ બાકી: ${st.pendingB} બાંધા</span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:8px; font-size:12px;">
+          <div class="w-stat">📤 આપેલ<br>${st.giveB} (${fmtKg(st.giveKg)})</div>
+          <div class="w-stat ret">📥 પરત<br>${st.takeB} (${fmtKg(st.takeKg)})</div>
+          <div class="w-stat pay">💰 મજૂરી<br>${fmtRs(st.dueRs)}</div>
+        </div>
+      </div>
+    `;
+  }).join('') || '<div class="empty">કોઈ બહેન નથી.</div>';
+}
+
+function renderRojmel() {
+  const dt = document.getElementById('rojDate').value || todayIso();
+  const rows = db.entries.filter(e => e.date === dt);
+  let gB = 0, gKg = 0, tB = 0, tKg = 0, workRs = 0, paidRs = 0;
+  rows.forEach(e => {
+    if (e.type === 'give') { gB += +e.bandha || 0; gKg += +e.kg || 0; }
+    else if (e.type === 'take') { tB += +e.bandha || 0; tKg += +e.kg || 0; workRs += (+e.bandha || 0) * (db.rates[e.color] || 125); }
+    else if (e.type === 'pay') { paidRs += +e.amount || 0; }
+  });
+  document.getElementById('rojGive').textContent = `${gB} બાંધા (${fmtKg(gKg)})`;
+  document.getElementById('rojTake').textContent = `${tB} બાંધા (${fmtKg(tKg)})`;
+  document.getElementById('rojWork').textContent = fmtRs(workRs);
+  document.getElementById('rojPaid').textContent = fmtRs(paidRs);
+
+  const el = document.getElementById('rojmelList');
+  if (!rows.length) {
+    el.innerHTML = '<div class="card empty">આ તારીખે કોઈ એન્ટ્રી નથી.</div>';
     return;
   }
-  if (!navigator.onLine) {
-    setPill('offline', '● ઓફલાઈન');
-    return;
-  }
-  const base = (cfg.fbUrl || '').replace(/\/+$/, '');
-  if (!base) return;
-  try {
-    const remaining = [];
-    for (const item of q) {
-      const id = item.payload.id;
-      const endpoint = `${base}/sharedStockEvents/${cfg.fbCode}/${id}.json`;
-      const res = await fetch(endpoint, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item.payload)
-      });
-      if (!res.ok) remaining.push(item);
-    }
-    saveQueue(remaining);
-    if (remaining.length === 0) {
-      setPill('online', '● સિંક OK');
-    } else {
-      setPill('offline', '● બાકી: ' + remaining.length);
-    }
-  } catch (e) {
-    setPill('offline', '● ઓફલાઈન');
-  }
+  el.innerHTML = rows.map(e => {
+    const c = e.color || 'eagle';
+    const lbl = e.type === 'give' ? '📤 માલ આપ્યો' : e.type === 'take' ? '📥 પરત લીધો' : '💵 મજૂરી ચૂકવી';
+    return `
+      <div class="entry-card c-${c}">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <div><span class="due-badge">${lbl}</span> <span class="p-chip" style="background:${PROD_META[c].chipBg}; color:${PROD_META[c].chipTx};">${PROD_META[c].label}</span></div>
+          <span style="font-size:12px; font-weight:700; color:var(--muted);">📅 ${e.date}</span>
+        </div>
+        <div style="font-size:16px; font-weight:900; margin-top:8px;">${e.workerName || ''} — બાંધા: ${e.bandha || 0} | kg: ${e.kg || 0} ${e.amount ? '| ' + fmtRs(e.amount) : ''}</div>
+        ${e.note ? `<div style="font-size:12px; color:var(--muted); margin-top:4px;">✏️ ${e.note}</div>` : ''}
+        <div class="color-btns">
+          ${Object.keys(PROD_META).map(k => `<button class="c-btn ${c === k ? 'active' : ''}" onclick="setEntryColor('${e.id}','${k}')">${PROD_META[k].label}${c === k ? ' ✓' : ''}</button>`).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
-function importJsonFile(ev) {
-  const file = ev.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function(e) {
+function setEntryColor(id, color) {
+  const e = db.entries.find(x => x.id === id);
+  if (!e) return;
+  e.color = color; saveDb(); renderAll(); showToast('કલર બદલાયો');
+}
+function bulkChangeColor() {
+  const dt = document.getElementById('rojDate').value || todayIso();
+  const fromC = document.getElementById('bulkFromColor').value;
+  const toC = document.getElementById('bulkToColor').value;
+  let cnt = 0;
+  db.entries.forEach(e => { if (e.date === dt && e.color === fromC) { e.color = toC; cnt++; } });
+  saveDb(); renderAll(); showToast(`${cnt} એન્ટ્રીનો કલર બદલાયો`);
+}
+
+function openRatesModal() {
+  document.getElementById('rateGreen').value = db.rates.green;
+  document.getElementById('rateRed').value = db.rates.red;
+  document.getElementById('rateEagle').value = db.rates.eagle;
+  document.getElementById('rateBlue').value = db.rates.blue;
+  document.getElementById('ratesModal').classList.add('open');
+}
+function saveRates() {
+  db.rates = {
+    green: Number(document.getElementById('rateGreen').value || 125),
+    red: Number(document.getElementById('rateRed').value || 125),
+    eagle: Number(document.getElementById('rateEagle').value || 140),
+    blue: Number(document.getElementById('rateBlue').value || 125)
+  };
+  saveDb(); closeModal('ratesModal'); renderAll(); showToast('✅ ભાવ સેવ થયા');
+}
+
+function addSocietyPrompt() {
+  const name = prompt('નવી સોસાયટીનું નામ લખો:');
+  if (!name || !name.trim()) return;
+  if (!db.societies.includes(name.trim())) db.societies.push(name.trim());
+  saveDb(); renderWorkers(); showToast('✅ સોસાયટી ઉમેરાઈ');
+}
+function openWorkerModal() {
+  document.getElementById('wName').value = '';
+  document.getElementById('wPhone').value = '';
+  document.getElementById('wSociety').innerHTML = db.societies.map(s => `<option value="${s}">${s}</option>`).join('');
+  document.getElementById('workerModal').classList.add('open');
+}
+function saveWorker() {
+  const name = document.getElementById('wName').value.trim();
+  if (!name) return showToast('નામ લખો');
+  db.workers.push({
+    id: 'w_' + Date.now(),
+    name,
+    society: document.getElementById('wSociety').value,
+    phone: document.getElementById('wPhone').value.trim()
+  });
+  saveDb(); closeModal('workerModal'); renderAll(); showToast('✅ બહેન ઉમેરાઈ');
+}
+
+function openPocketModal() {
+  document.getElementById('pGive').value = db.pocket.toGive || 0;
+  document.getElementById('pRet').value = db.pocket.returned || 0;
+  document.getElementById('pAdv').value = db.pocket.advanceRs || 0;
+  document.getElementById('pocketModal').classList.add('open');
+}
+function savePocket() {
+  db.pocket.toGive = Number(document.getElementById('pGive').value || 0);
+  db.pocket.returned = Number(document.getElementById('pRet').value || 0);
+  db.pocket.advanceRs = Number(document.getElementById('pAdv').value || 0);
+  saveDb(); closeModal('pocketModal'); renderDashboard(); showToast('✅ પોકેટ અપડેટ થયું');
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function scrollToLoss() { switchTab('reports'); document.getElementById('lossSection').scrollIntoView({ behavior: 'smooth' }); }
+function scrollToProd() { switchTab('reports'); document.getElementById('prodReportSection').scrollIntoView({ behavior: 'smooth' }); }
+function scrollToSoc() { switchTab('reports'); document.getElementById('socReportSection').scrollIntoView({ behavior: 'smooth' }); }
+
+function shareReportWhatsApp() {
+  const msg = `*જોબ વર્ક રિપોર્ટ (${todayIso()})*\n${document.getElementById('hdrCounts').textContent}\nબાકી બાંધા: ${document.getElementById('dashPendingBandha').textContent}\nચૂકવવાના બાકી: ${document.getElementById('dashNetSalary').textContent}`;
+  window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+}
+function exportCsv() {
+  const hdr = 'Date,Worker,Society,Type,Color,Bandha,Kg,Amount,Note\n';
+  const body = db.entries.map(e => [e.date, e.workerName, e.society, e.type, e.color, e.bandha, e.kg, e.amount, e.note].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob([hdr + body], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ladies_report_${todayIso()}.csv`; a.click();
+}
+function exportJson() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ladies_backup_${todayIso()}.json`; a.click();
+}
+function importJson(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = e => {
     try {
       const data = JSON.parse(e.target.result);
-      let importedW = 0, importedR = 0;
-
-      // Support legacy keys cleanly
-      const rawWorkers = data.salaryWorkers || data.workers || data.ladiesWorkers || [];
-      if (Array.isArray(rawWorkers)) {
-        rawWorkers.forEach(w => {
-          const id = w.id || w.workerId || ('w_' + Math.random().toString(36).slice(2,8));
-          const name = w.name || w.workerName || '';
-          if (name && !state.workers.some(x => x.id === id || x.name === name)) {
-            state.workers.push({ id, name, phone: w.phone || w.mobile || '' });
-            importedW++;
-          }
-        });
+      if (data.rates) db.rates = { ...db.rates, ...data.rates };
+      if (Array.isArray(data.societies)) db.societies = data.societies;
+      const rawW = data.workers || data.salaryWorkers || [];
+      if (Array.isArray(rawW) && rawW.length) {
+        db.workers = rawW.map((w, i) => ({
+          id: w.id || ('w_' + i),
+          name: w.name || w.workerName || ('બહેન ' + (i + 1)),
+          society: w.society || w.societyName || db.societies[0] || '',
+          phone: w.phone || ''
+        }));
       }
-
-      const rawReturns = data.ladiesReturns || data.returnedBandha || data.returns || [];
-      if (Array.isArray(rawReturns)) {
-        rawReturns.forEach(r => {
-          const id = r.id || ('ret_' + Math.random().toString(36).slice(2,9));
-          if (!state.returns.some(x => x.id === id)) {
-            state.returns.push({
-              id,
-              date: r.date || todayIso(),
-              workerId: r.workerId || '',
-              workerName: r.workerName || r.name || 'અજ્ઞાત',
-              bandha: Number(r.bandha || r.qty || 0),
-              weight: Number(r.weight || 0),
-              rate: Number(r.rate || 0),
-              amount: Number(r.amount || 0),
-              note: r.note || '',
-              createdAt: r.createdAt || new Date().toISOString()
-            });
-            importedR++;
-          }
-        });
-      }
-
-      saveState();
-      populateWorkerSelects();
-      renderReturns();
-      renderWorkers();
-      showToast(`✅ ઇમ્પોર્ટ થયું: ${importedW} બહેનો, ${importedR} રિટર્ન`);
-    } catch (err) {
-      showToast('❌ JSON ફાઈલ વાંચવામાં ભૂલ');
-    }
+      const rawE = data.entries || data.transactions || data.ladiesReturns || [];
+      if (Array.isArray(rawE) && rawE.length) db.entries = rawE;
+      if (data.pocket) db.pocket = { ...db.pocket, ...data.pocket };
+      saveDb(); renderAll(); showToast('✅ JSON ડેટા લોડ થયો');
+    } catch (err) { showToast('❌ JSON વાંચવામાં ભૂલ'); }
   };
-  reader.readAsText(file);
-  ev.target.value = '';
+  r.readAsText(f); ev.target.value = '';
 }
-
-function exportJsonBackup() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `ladies_hisab_backup_${todayIso()}.json`;
-  a.click();
-  showToast('⬇️ બેકઅપ ડાઉનલોડ થયો');
+function saveFbConfig() {
+  cfg.fbUrl = document.getElementById('fbUrl').value.trim().replace(/\/+$/, '');
+  cfg.fbCode = document.getElementById('fbCode').value.trim() || 'hisab_v2';
+  saveCfg(); showToast('✅ Firebase સેવ થયું'); syncNow();
+}
+async function syncNow() {
+  const q = loadQueue();
+  const chip = document.getElementById('syncChip');
+  if (!q.length) { chip.textContent = '● લાઈવ સિંક ચાલુ'; return; }
+  if (!navigator.onLine || !cfg.fbUrl) { chip.textContent = '● ઓફલાઈન (' + q.length + ')'; return; }
+  const rem = [];
+  for (const item of q) {
+    try {
+      const res = await fetch(`${cfg.fbUrl}/sharedStockEvents/${cfg.fbCode}/${item.id}.json`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item)
+      });
+      if (!res.ok) rem.push(item);
+    } catch (e) { rem.push(item); }
+  }
+  saveQueue(rem);
+  chip.textContent = rem.length ? `● બાકી (${rem.length})` : '● લાઈવ સિંક ચાલુ';
 }
 
 // Init
-document.getElementById('retDate').value = todayIso();
+document.getElementById('rojDate').value = todayIso();
+document.getElementById('repFrom').value = todayIso();
+document.getElementById('repTo').value = todayIso();
 document.getElementById('fbUrl').value = cfg.fbUrl;
 document.getElementById('fbCode').value = cfg.fbCode;
-populateWorkerSelects();
-renderReturns();
-updateQueueBadge();
-window.addEventListener('online', syncSharedEvents);
-syncSharedEvents();
+renderAll();
+window.addEventListener('online', syncNow);
+syncNow();
 </script>
 </body>
 </html>
