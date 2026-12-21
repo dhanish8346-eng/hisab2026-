@@ -13018,6 +13018,26 @@ function getRawMaterialStockSummary() {
             <button type="button" onclick="submitStaffSellingRawLoad('${targetId}')" class="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow">
               ✅ પોકેટમાં રો-મટીરીયલ જમા કરો
             </button>
+            ${(() => {
+              const loadedRaw = ((db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [])
+                .filter(e => e && e.kind === 'sales_pocket_in' && e.staffId === targetId && e.purchaseItemId && (Number(e.qty) || 0) > 0);
+              if (!loadedRaw.length) return '';
+              const agg = {};
+              loadedRaw.forEach(e => {
+                const k = e.purchaseItemId || e.itemName;
+                if (!agg[k]) agg[k] = { name: e.itemName || 'Raw Material', qty: 0 };
+                agg[k].qty = Math.round((agg[k].qty + (Number(e.qty) || 0)) * 1000) / 1000;
+              });
+              return `<div class="mt-2 pt-2 border-t border-emerald-200 space-y-1">
+                <div class="text-[10px] font-extrabold text-emerald-900">📦 પોકેટમાં લોડ કરેલ રો-મટીરીયલ:</div>
+                ${Object.values(agg).map(r => `
+                  <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-emerald-200 text-[11px] font-extrabold">
+                    <span class="text-slate-800">🧶 ${escapeHtml(dispName(r.name))}</span>
+                    <span class="text-emerald-700">${fmtNum(r.qty)}</span>
+                  </div>
+                `).join('')}
+              </div>`;
+            })()}
           </div>
 
           </div>
@@ -13029,8 +13049,11 @@ function getRawMaterialStockSummary() {
 
     async function submitStaffSellingBandhaIn(staffId) {
       if (!session || session.role !== 'admin') return;
-      const stf = (db.staffUsers || []).find(u => u.id === staffId);
-      if (!stf) return;
+      const isAdm = (staffId === ADMIN_POCKET_ID || staffId === 'admin_self');
+      const stf = isAdm
+        ? { id: ADMIN_POCKET_ID, name: '👑 Admin (My Pocket)', phone: '' }
+        : (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return showToast('સ્ટાફ મળ્યો નથી');
       const pid = document.getElementById('ssbProdSel')?.value || getLockedSalesProductId();
       const bandha = Number(document.getElementById('ssbBandhaInp')?.value) || 0;
       const note = (document.getElementById('ssbNoteInp')?.value || '').trim();
