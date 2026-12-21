@@ -1886,6 +1886,91 @@
       };
     }
 
+
+    // v121: Complete Sales Bill Source (Godown vs Loaded Pocket), Multi-Item Total & Routing
+    function getPocketRawBalance(pocketKey, itemName) {
+      const pKey = normalizeCode(pocketKey || 'ADMIN_SELF');
+      const target = String(itemName || '').trim().toLowerCase();
+      let total = 0;
+      const entries = (db.accounts && Array.isArray(db.accounts.entries)) ? db.accounts.entries : [];
+      entries.forEach(e => {
+        if (!e) return;
+        const eKey = normalizeCode(e.pocketKey || e.staffId || e.partyName || '');
+        if (e.kind === 'sales_pocket_raw_in' || (e.note && String(e.note).includes('Poket Ro-mateereeyal Lod'))) {
+          const matchP = !pocketKey || eKey === pKey || (pKey === 'ADMIN_SELF' && String(e.partyName || '').toLowerCase().includes('admin'));
+          if (matchP) {
+            const m = String(e.note || '').match(/\(([^)]+)\)/);
+            const nm = String(e.itemName || (m ? m[1] : '')).trim().toLowerCase();
+            if (!target || nm.includes(target)) total += Number(e.qty) || 0;
+          }
+        } else if (e.kind === 'sales_pocket_raw_out') {
+          const matchP = !pocketKey || eKey === pKey;
+          if (matchP) {
+            const nm = String(e.itemName || '').trim().toLowerCase();
+            if (!target || nm.includes(target)) total += Number(e.qty) || 0;
+          }
+        }
+      });
+      return Math.round(total * 1000) / 1000;
+    }
+
+    function recalcSalesModalTotal(items, forceOverwrite) {
+      const bandha = Number(document.getElementById('salesBandhaInp')?.value) || 0;
+      const rate = Number(document.getElementById('salesRateInp')?.value) || 0;
+      const bandhaAmt = Math.round(bandha * rate * 100) / 100;
+      const list = Array.isArray(items) ? items : (window._salesMultiItems || []);
+      const itemsTotal = Math.round(list.reduce((s, it) => s + (Number(it.total) || ((Number(it.qty) || 0) * (Number(it.rate) || 0))), 0) * 100) / 100;
+      const grandTotal = Math.round((bandhaAmt + itemsTotal) * 100) / 100;
+
+      const prev = document.getElementById('salesGrandTotalPreview');
+      if (prev) prev.textContent = `${fmtRs(bandhaAmt)} + ${fmtRs(itemsTotal)} = ${fmtRs(grandTotal)}`;
+
+      const amtInp = document.getElementById('salesAmountInp');
+      if (amtInp && (forceOverwrite || amtInp.dataset.userEdited !== 'true')) {
+        amtInp.value = grandTotal > 0 ? String(grandTotal) : '';
+      }
+      return { bandhaAmt, itemsTotal, grandTotal };
+    }
+
+    function onSalesModeChange() {
+      const mode = document.getElementById('salesModeSel')?.value || 'cash';
+      document.getElementById('salesCashHolderWrap')?.classList.toggle('hidden', mode !== 'cash');
+      document.getElementById('salesBankSelectWrap')?.classList.toggle('hidden', mode !== 'bank');
+    }
+
+    function onSalesSourceChange() {
+      const src = document.getElementById('salesSourceSel')?.value || 'godown';
+      document.getElementById('salesPocketPickerWrap')?.classList.toggle('hidden', src !== 'pocket');
+      if (typeof renderSalesPocketRawHint === 'function') renderSalesPocketRawHint();
+    }
+
+    function deductPocketRawMaterialOnSale(pocketKey, saleRawItems, nowTs) {
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) return;
+      const pKey = normalizeCode(pocketKey || 'ADMIN_SELF');
+      const dt = document.getElementById('salesDateInp')?.value || getTodayISO();
+      const tm = document.getElementById('salesTimeInp')?.value || getNowTime24();
+      (saleRawItems || []).forEach(it => {
+        const qty = Number(it.qty) || 0;
+        if (!it.name || qty <= 0) return;
+        db.accounts.entries.push({
+          id: 'acc_' + nowTs + '_rm_' + Math.random().toString(36).slice(2, 6),
+          kind: 'sales_pocket_raw_out',
+          pocketKey: pKey,
+          itemId: it.itemId || '',
+          itemName: it.name,
+          unit: it.unit || '',
+          qty: -Math.abs(qty),
+          amount: 0,
+          date: dt,
+          time: tm,
+          note: `Pocket Sale Raw Deduct: ${it.name} (-${qty})`,
+          createdAt: nowTs,
+          createdBy: (session && session.name) || 'Admin',
+          offlinePending: true
+        });
+      });
+    }
+
     async function cloudAutoPush() {
       isPushing = true;
       const cleanCode = normalizeCode(db.companyCode || (session && session.companyCode) || 'JW-7731');
