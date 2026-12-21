@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>સેલ્સ & એકાઉન્ટ હિસાબ — સેલ્સ</title>
+<style>
+  :root {
+    --bg: #ecfdf5;
+    --header-bg: linear-gradient(135deg, #059669 0%, #047857 100%);
+    --dark-card: linear-gradient(145deg, #064e3b 0%, #0f172a 100%);
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #d1fae5;
+    --accent: #059669;
+    --accent-soft: #d1fae5;
+    --blue-bg: #eff6ff;
+    --blue-tx: #1e40af;
+    --amber-bg: #fffbeb;
+    --amber-tx: #92400e;
+    --rose-bg: #fff1f2;
+    --rose-tx: #9f1239;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans Gujarati", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 84px;
+  }
+  header {
+    background: var(--header-bg);
+    color: #fff;
+    padding: 14px 16px 18px;
+    border-bottom-left-radius: 22px;
+    border-bottom-right-radius: 22px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    box-shadow: 0 6px 18px rgba(4, 120, 87, 0.25);
+  }
+  header h1 { margin: 0 0 8px; font-size: 20px; font-weight: 800; }
+  .hdr-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+  .hdr-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip {
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.28);
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .chip.live { background: rgba(16,185,129,0.3); border-color: #6ee7b7; }
+  .hdr-sub { font-size: 12px; opacity: 0.94; margin-top: 8px; font-weight: 600; }
+
+  .container { max-width: 820px; margin: 0 auto; padding: 12px; }
+  .card {
+    background: var(--card);
+    border-radius: 18px;
+    padding: 14px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    box-shadow: 0 2px 10px rgba(6, 78, 59, 0.05);
+  }
+  .dark-summary {
+    background: var(--dark-card);
+    color: #fff;
+    border-radius: 20px;
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 10px 24px rgba(6, 78, 59, 0.22);
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .stat-box {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px;
+    padding: 12px;
+  }
+  .stat-box .lbl { font-size: 11px; color: #a7f3d0; font-weight: 700; }
+  .stat-box .val { font-size: 19px; font-weight: 900; margin-top: 4px; color: #ffffff; }
+
+  .section-title { font-size: 16px; font-weight: 800; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  input, select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #cbd5e1;
+    font-size: 14px; background: #fff; color: var(--text); font-family: inherit;
+  }
+  .pill-row { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: none; }
+  .pill-row::-webkit-scrollbar { display: none; }
+  .pill {
+    white-space: nowrap; border: 1px solid #cbd5e1; background: #f8fafc; color: var(--text);
+    padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .pill.active { background: #047857; color: #fff; border-color: #047857; }
+
+  .btn {
+    border: none; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 800;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    font-family: inherit;
+  }
+  .btn-green { background: #059669; color: #fff; }
+  .btn-blue { background: #2563eb; color: #fff; }
+  .btn-amber { background: #d97706; color: #fff; }
+  .btn-dark { background: #0f172a; color: #fff; }
+  .btn-outline { background: #fff; color: var(--text); border: 1px solid #cbd5e1; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 10px; }
+
+  .item-row {
+    border: 1px solid #e2e8f0; border-radius: 14px; padding: 11px 12px; margin-bottom: 8px;
+    background: #fff; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; display: inline-block; }
+  .b-sales { background: #d1fae5; color: #065f46; }
+  .b-purchase { background: #fef3c7; color: #92400e; }
+  .b-bank { background: #dbeafe; color: #1e40af; }
+  .b-cash { background: #f1f5f9; color: #0f172a; }
+  .b-expense { background: #ffe4e6; color: #9f1239; }
+  .b-pocket { background: #f3e8ff; color: #6b21a8; }
+
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .nav {
+    position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+    border-top: 1px solid #cbd5e1; display: flex; z-index: 50;
+    box-shadow: 0 -4px 14px rgba(15,23,42,0.08);
+  }
+  .nav button {
+    flex: 1; border: none; background: transparent; padding: 8px 2px;
+    font-size: 11px; font-weight: 800; color: var(--muted); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; font-family: inherit;
+  }
+  .nav button.active { color: #059669; background: #ecfdf5; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 80;
+    display: none; align-items: center; justify-content: center; padding: 12px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal { background: #fff; border-radius: 20px; width: 100%; max-width: 520px; padding: 16px; max-height: 90vh; overflow-y: auto; }
+  .toast {
+    position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px;
+    font-size: 13px; font-weight: 800; z-index: 120; display: none; max-width: 92%; text-align: center;
+  }
+  .empty { text-align: center; padding: 20px; color: var(--muted); font-size: 13px; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>સેલ્સ & એકાઉન્ટ હિસાબ</h1>
+  <div class="hdr-row">
+    <div class="hdr-badges">
+      <span class="chip" id="roleChip">👑 એડમિન (JW-7731)</span>
+      <span class="chip live" id="syncChip" onclick="syncReturnsNow()">● રિટર્ન સિંક</span>
+    </div>
+    <div class="hdr-badges">
+      <a class="chip" href="ladies.html">🧵 લેડીઝ</a>
+      <button class="chip" onclick="openSaleModal()">+ નવું બિલ</button>
+    </div>
+  </div>
+  <div class="hdr-sub" id="hdrSummary">0 રૂટ • 0 પાર્ટી • 0 એન્ટ્રી</div>
+</header>
+
+<div class="container">
+
+  <!-- TAB 1: SALES & POCKET -->
+  <div id="tab-sales" class="tab active">
+    <div class="dark-summary">
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="stat-box">
+          <div class="lbl">કુલ સેલ્સ (accounts.entries)</div>
+          <div class="val" id="sumSalesRs">₹0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">વેચાયેલ બાંધા</div>
+          <div class="val" id="sumSalesBandha">0</div>
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="stat-box">
+          <div class="lbl">રોકડ (Admin Cash)</div>
+          <div class="val" id="sumCashRs" style="font-size:15px;">₹0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">બેંક કુલ</div>
+          <div class="val" id="sumBankRs" style="font-size:15px;">₹0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">ખરીદી (Purchase)</div>
+          <div class="val" id="sumPurchaseRs" style="font-size:15px;">₹0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>🧺 લેડીઝ રિટર્ન રિસીવર (Firebase / Queue)</span>
+        <button class="btn btn-sm btn-green" onclick="syncReturnsNow()">🔄 સિંક કરો</button>
+      </div>
+      <div id="returnReceiverList" class="empty">કોઈ નવું રિટર્ન પેન્ડિંગ નથી.</div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>🧾 સેલ્સ & એકાઉન્ટ એન્ટ્રીઓ</span>
+        <select id="kindFilter" style="width:auto;" onchange="renderEntries()">
+          <option value="ALL">બધી એન્ટ્રી</option>
+          <option value="sales">Sales</option>
+          <option value="purchase">Purchase</option>
+          <option value="cash">Cash</option>
+          <option value="bank">Bank</option>
+          <option value="expense">Expense</option>
+          <option value="sales_pocket_in">Pocket In</option>
+          <option value="admin_adj">Admin Adj</option>
+        </select>
+      </div>
+      <input type="text" id="entrySearch" placeholder="🔍 પાર્ટી / નોંધ / તારીખ શોધો..." oninput="renderEntries()" style="margin-bottom:8px;">
+      <div id="entriesList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: PARTIES & ROUTES -->
+  <div id="tab-parties" class="tab">
+    <div class="card">
+      <div class="section-title">
+        <span>🗺️ રૂટ મુજબ સેલ્સ પાર્ટીઓ (salesParties)</span>
+        <button class="btn btn-sm btn-green" onclick="openPartyModal()">+ પાર્ટી</button>
+      </div>
+      <div class="pill-row" id="routePills"></div>
+      <div id="partiesList" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>🏭 ખરીદી પાર્ટીઓ (purchaseParties)</span></div>
+      <div id="purchasePartiesList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: STOCK & RATES -->
+  <div id="tab-stock" class="tab">
+    <div class="card">
+      <div class="section-title"><span>₹ સેલ્સ રેટ (salesRates)</span></div>
+      <div class="grid-2" id="salesRatesBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>📦 રો-મટીરીયલ / આઈટમ્સ (purchaseItems)</span></div>
+      <div id="purchaseItemsList"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>🏦 બેંક ખાતા (bankAccounts)</span></div>
+      <div id="banksList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: BACKUP -->
+  <div id="tab-backup" class="tab">
+    <div class="card">
+      <h2 style="margin:0 0 8px;">💾 JSON બેકઅપ / Import (સેમ કી)</h2>
+      <p style="font-size:13px; color:var(--muted); margin-top:0;">
+        તમારી જૂની <b>jobwork_backup_...json</b> ફાઈલ અહીં Import કરો — <code>salesRoutes</code>, <code>salesParties</code>, <code>salesRates</code>, <code>accounts.entries</code>, <code>purchaseItems</code>, <code>purchaseParties</code>, <code>bankAccounts</code>, <code>staffUsers</code>, <code>salaryPocketEntries</code>, <code>partnerDrawings</code> બધું સેમ કીમાં સચવાશે.
+      </p>
+      <input type="file" id="jsonImportInput" accept=".json,application/json" onchange="importJson(event)" style="margin-bottom:10px;">
+      <div class="grid-2">
+        <button class="btn btn-green" onclick="exportJson()">⬇️ JSON Export</button>
+        <button class="btn btn-blue" onclick="syncReturnsNow()">🔄 રિટર્ન સિંક</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 8px;">🔥 Firebase Live Link</h2>
+      <label style="font-size:12px; font-weight:700; color:var(--muted);">Firebase Database URL</label>
+      <input type="text" id="fbUrl" style="margin-bottom:8px;">
+      <label style="font-size:12px; font-weight:700; color:var(--muted);">કંપની કોડ / પાથ</label>
+      <input type="text" id="fbCode" style="margin-bottom:10px;">
+      <button class="btn btn-dark" style="width:100%;" onclick="saveFbConfig()">સેવ કરો</button>
+    </div>
+  </div>
+
+</div>
+
+<div class="nav">
+  <button class="active" data-tab="sales" onclick="switchTab('sales')"><span>🧾</span>સેલ્સ</button>
+  <button data-tab="parties" onclick="switchTab('parties')"><span>🏪</span>પાર્ટી</button>
+  <button data-tab="stock" onclick="switchTab('stock')"><span>📦</span>સ્ટોક/રેટ</button>
+  <button data-tab="backup" onclick="switchTab('backup')"><span>💾</span>બેકઅપ</button>
+</div>
+
+<!-- NEW SALE MODAL -->
+<div class="modal-bg" id="saleModal">
+  <div class="modal">
+    <h3 style="margin:0 0 10px;">+ નવું સેલ્સ બિલ</h3>
+    <div style="margin-bottom:8px;">
+      <label style="font-size:12px; font-weight:700;">પાર્ટી (salesParties)</label>
+      <select id="saleParty"></select>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div>
+        <label style="font-size:12px; font-weight:700;">પ્રોડક્ટ (product)</label>
+        <select id="saleProduct">
+          <option value="redeagle">3. Red+Eagle</option>
+          <option value="green">1. Green</option>
+          <option value="red">2. Red</option>
+          <option value="blue">4. Blue</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:12px; font-weight:700;">બાંધા (bandha)</label>
+        <input type="number" id="saleBandha" value="1" min="0" step="0.5" oninput="calcSaleAmt()">
+      </div>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div>
+        <label style="font-size:12px; font-weight:700;">ભાવ (saleRate)</label>
+        <input type="number" id="saleRate" value="1950" oninput="calcSaleAmt()">
+      </div>
+      <div>
+        <label style="font-size:12px; font-weight:700;">રકમ (amount)</label>
+        <input type="number" id="saleAmt" value="1950">
+      </div>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div>
+        <label style="font-size:12px; font-weight:700;">પેમેન્ટ મોડ</label>
+        <select id="saleMode">
+          <option value="cash">Cash</option>
+          <option value="bank">Bank</option>
+          <option value="pocket">Pocket</option>
+          <option value="credit">Credit (ઉધાર)</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:12px; font-weight:700;">તારીખ</label>
+        <input type="date" id="saleDate">
+      </div>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label style="font-size:12px; font-weight:700;">નોંધ (note)</label>
+      <input type="text" id="saleNote" placeholder="દા.ત. + રો-મટીરીયલ: સોપરિ">
+    </div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('saleModal')">રદ કરો</button>
+      <button class="btn btn-green" onclick="saveSale()">સેવ કરો</button>
+    </div>
+  </div>
+</div>
+
+<!-- NEW PARTY MODAL -->
+<div class="modal-bg" id="partyModal">
+  <div class="modal">
+    <h3 style="margin:0 0 10px;">+ નવી સેલ્સ પાર્ટી</h3>
+    <div style="margin-bottom:8px;"><label>નામ</label><input type="text" id="ptName"></div>
+    <div style="margin-bottom:8px;"><label>ફોન</label><input type="tel" id="ptPhone"></div>
+    <div style="margin-bottom:10px;"><label>રૂટ</label><select id="ptRoute"></select></div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('partyModal')">રદ કરો</button>
+      <button class="btn btn-green" onclick="saveParty()">ઉમેરો</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+// Exact same keys as jobwork_backup_2026-12-21.json
+const SALES_KEY = 'jw_sales_exact_v1';
+const CFG_KEY = 'jw_sales_cfg_v1';
+const LADIES_QUEUE_KEY = 'jw_ladies_v4_queue';
+
+let sdb = loadSalesDb();
+let cfg = loadCfg();
+let selectedRouteId = 'ALL';
+
+function todayIso() { return new Date().toISOString().slice(0, 10); }
+function fmtRs(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(window._tt); window._tt = setTimeout(() => t.style.display = 'none', 2800);
+}
+
+function loadSalesDb() {
+  try {
+    const raw = localStorage.getItem(SALES_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return {
+    companyCode: 'JW-7731',
+    updatedAt: Date.now(),
+    activeProduct: 'redeagle',
+    rates: { green: 125, red: 125, redeagle: 140, blue: 125 },
+    salesRates: { green: 1250, red: 1240, redeagle: 1950, blue: 1240 },
+    routeFreePerBandha: { rt_surat: 1 },
+    staffUsers: [],
+    accounts: { entries: [] },
+    salesRoutes: [],
+    salesParties: [],
+    purchaseParties: [],
+    purchaseItems: [],
+    partners: [],
+    bankAccounts: [],
+    deletedEntryIds: [],
+    salaryWorkers: [],
+    salaryPocketEntries: [],
+    partnerDrawings: [],
+    receivedLadiesReturns: []
+  };
+}
+function saveSalesDb() {
+  sdb.updatedAt = Date.now();
+  localStorage.setItem(SALES_KEY, JSON.stringify(sdb));
+}
+function loadCfg() {
+  try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null') || defaultCfg(); } catch (e) { return defaultCfg(); }
+}
+function defaultCfg() {
+  return { fbUrl: 'https://hisab2026-e422e-default-rtdb.firebaseio.com', fbCode: 'hisab_v2' };
+}
+function saveCfg() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav button').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  document.getElementById('tab-' + name).classList.add('active');
+  renderAll();
+}
+
+function renderAll() {
+  const entries = (sdb.accounts && sdb.accounts.entries) || [];
+  document.getElementById('roleChip').textContent = `👑 એડમિન (${sdb.companyCode || 'JW-7731'})`;
+  document.getElementById('hdrSummary').textContent = `${(sdb.salesRoutes||[]).length} રૂટ • ${(sdb.salesParties||[]).length} પાર્ટી • ${entries.length} એન્ટ્રી`;
+  renderSummary(entries);
+  renderReturnReceiver();
+  renderEntries();
+  renderParties();
+  renderStockAndRates();
+}
+
+function renderSummary(entries) {
+  let salesRs = 0, salesBandha = 0, cashRs = 0, bankRs = 0, purchaseRs = 0;
+  entries.forEach(e => {
+    const amt = Number(e.amount || 0);
+    if (e.kind === 'sales') { salesRs += amt; salesBandha += Number(e.bandha || 0); }
+    else if (e.kind === 'purchase') { purchaseRs += amt; }
+    else if (e.kind === 'cash') { cashRs += (e.dir === 'out' ? -amt : amt); }
+    else if (e.kind === 'bank') { bankRs += (e.dir === 'out' ? -amt : amt); }
+    else if (e.kind === 'admin_adj') {
+      if (e.adjTarget === 'cash') cashRs += (e.adjDir === 'sub' ? -amt : amt);
+      if (e.adjTarget === 'bank') bankRs += (e.adjDir === 'sub' ? -amt : amt);
+    }
+  });
+  document.getElementById('sumSalesRs').textContent = fmtRs(salesRs);
+  document.getElementById('sumSalesBandha').textContent = salesBandha + ' બાંધા';
+  document.getElementById('sumCashRs').textContent = fmtRs(cashRs);
+  document.getElementById('sumBankRs').textContent = fmtRs(bankRs);
+  document.getElementById('sumPurchaseRs').textContent = fmtRs(purchaseRs);
+}
+
+function renderReturnReceiver() {
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem(LADIES_QUEUE_KEY) || '[]'); } catch (e) {}
+  const el = document.getElementById('returnReceiverList');
+  if (!q.length) {
+    el.innerHTML = '<div class="empty">કોઈ નવું રિટર્ન પેન્ડિંગ નથી.</div>';
+    return;
+  }
+  el.innerHTML = q.map((item, idx) => `
+    <div class="item-row">
+      <div>
+        <b>👩 ${item.workerName || ''}</b> <span class="badge b-pocket">${item.product || 'green'}</span>
+        <div style="font-size:12px; color:var(--muted);">📅 ${item.date} • ${item.bandha} બાંધા • ${item.weight} kg</div>
+      </div>
+      <button class="btn btn-sm btn-green" onclick="acceptReturn(${idx})">✅ સ્વીકારો</button>
+    </div>
+  `).join('');
+}
+
+function acceptReturn(idx) {
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem(LADIES_QUEUE_KEY) || '[]'); } catch (e) {}
+  const item = q[idx];
+  if (!item) return;
+  sdb.receivedLadiesReturns = sdb.receivedLadiesReturns || [];
+  sdb.receivedLadiesReturns.unshift({ ...item, receivedAt: Date.now() });
+  q.splice(idx, 1);
+  localStorage.setItem(LADIES_QUEUE_KEY, JSON.stringify(q));
+  saveSalesDb();
+  renderAll();
+  showToast('✅ રિટર્ન સ્વીકારાયું');
+}
+
+function renderEntries() {
+  const kind = document.getElementById('kindFilter').value;
+  const q = (document.getElementById('entrySearch').value || '').trim().toLowerCase();
+  const entries = ((sdb.accounts && sdb.accounts.entries) || []).filter(e => {
+    if (kind !== 'ALL' && e.kind !== kind) return false;
+    const hay = `${e.partyName || ''} ${e.note || ''} ${e.date || ''} ${e.kind || ''}`.toLowerCase();
+    if (q && !hay.includes(q)) return false;
+    return true;
+  }).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const el = document.getElementById('entriesList');
+  if (!entries.length) {
+    el.innerHTML = '<div class="empty">કોઈ એન્ટ્રી નથી. બેકઅપમાંથી JSON Import કરો.</div>';
+    return;
+  }
+  const badgeCls = { sales:'b-sales', purchase:'b-purchase', bank:'b-bank', cash:'b-cash', expense:'b-expense', sales_pocket_in:'b-pocket' };
+  el.innerHTML = entries.slice(0, 80).map(e => `
+    <div class="item-row">
+      <div>
+        <span class="badge ${badgeCls[e.kind] || 'b-cash'}">${e.kind}</span>
+        <b style="margin-left:6px;">${e.partyName || e.note || ''}</b>
+        <div style="font-size:12px; color:var(--muted); margin-top:3px;">
+          📅 ${e.date || ''} ${e.time || ''} ${e.bandha ? '• ' + e.bandha + ' બાંધા' : ''} ${e.paymentMode ? '• ' + e.paymentMode : ''}
+        </div>
+        ${e.note ? `<div style="font-size:12px; color:var(--muted);">${e.note}</div>` : ''}
+      </div>
+      <div style="text-align:right; font-weight:900; white-space:nowrap;">${fmtRs(e.amount)}</div>
+    </div>
+  `).join('');
+}
+
+function renderParties() {
+  const routes = sdb.salesRoutes || [];
+  document.getElementById('routePills').innerHTML = [
+    { id: 'ALL', name: 'બધા રૂટ' }, ...routes
+  ].map(r => `<button class="pill ${selectedRouteId === r.id ? 'active' : ''}" onclick="pickRoute('${r.id}')">${r.name}</button>`).join('');
+
+  const parties = (sdb.salesParties || []).filter(p => selectedRouteId === 'ALL' || p.routeId === selectedRouteId);
+  document.getElementById('partiesList').innerHTML = parties.map(p => `
+    <div class="item-row">
+      <div><b>🏪 ${p.name}</b><div style="font-size:12px; color:var(--muted);">${p.phone || ''} ${p.address || ''}</div></div>
+      <span class="badge b-sales">#${p.seq || ''}</span>
+    </div>
+  `).join('') || '<div class="empty">કોઈ સેલ્સ પાર્ટી નથી.</div>';
+
+  document.getElementById('purchasePartiesList').innerHTML = (sdb.purchaseParties || []).map(p => `
+    <div class="item-row">
+      <div><b>🏭 ${p.name}</b><div style="font-size:12px; color:var(--muted);">Opening: ${fmtRs(p.openingBalance)} (${p.openingType || ''})</div></div>
+    </div>
+  `).join('') || '<div class="empty">કોઈ ખરીદી પાર્ટી નથી.</div>';
+}
+function pickRoute(id) { selectedRouteId = id; renderParties(); }
+
+function renderStockAndRates() {
+  const sr = sdb.salesRates || {};
+  document.getElementById('salesRatesBox').innerHTML = ['green','red','redeagle','blue'].map(k => `
+    <div class="item-row"><b>${k}</b><b>${fmtRs(sr[k] || 0)}</b></div>
+  `).join('');
+
+  document.getElementById('purchaseItemsList').innerHTML = (sdb.purchaseItems || []).map(it => `
+    <div class="item-row">
+      <div><b>${it.name}</b><div style="font-size:12px; color:var(--muted);">Unit: ${it.unit} • Rate: ${fmtRs(it.rate)}</div></div>
+    </div>
+  `).join('') || '<div class="empty">કોઈ આઈટમ નથી.</div>';
+
+  document.getElementById('banksList').innerHTML = (sdb.bankAccounts || []).map(b => `
+    <div class="item-row"><b>🏦 ${b.name}</b><span class="badge b-bank">${b.holderId || 'company'}</span></div>
+  `).join('') || '<div class="empty">કોઈ બેંક નથી.</div>';
+}
+
+function openSaleModal() {
+  document.getElementById('saleParty').innerHTML = (sdb.salesParties || []).map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  document.getElementById('saleProduct').value = sdb.activeProduct || 'redeagle';
+  document.getElementById('saleBandha').value = 1;
+  calcSaleAmt();
+  document.getElementById('saleDate').value = todayIso();
+  document.getElementById('saleNote').value = '';
+  document.getElementById('saleModal').classList.add('open');
+}
+function calcSaleAmt() {
+  const prod = document.getElementById('saleProduct').value;
+  const bandha = Number(document.getElementById('saleBandha').value || 0);
+  const rate = Number((sdb.salesRates && sdb.salesRates[prod]) || 1950);
+  document.getElementById('saleRate').value = rate;
+  document.getElementById('saleAmt').value = Math.round(bandha * rate);
+}
+function saveSale() {
+  const pid = document.getElementById('saleParty').value;
+  const party = (sdb.salesParties || []).find(p => p.id === pid);
+  const entry = {
+    id: 'acc_' + Date.now() + '_s',
+    kind: 'sales',
+    dir: 'in',
+    date: document.getElementById('saleDate').value || todayIso(),
+    time: new Date().toTimeString().slice(0, 5),
+    partyId: pid,
+    partyName: party ? party.name : '',
+    routeId: party ? party.routeId : '',
+    product: document.getElementById('saleProduct').value,
+    bandha: Number(document.getElementById('saleBandha').value || 0),
+    saleRate: Number(document.getElementById('saleRate').value || 0),
+    amount: Number(document.getElementById('saleAmt').value || 0),
+    paymentMode: document.getElementById('saleMode').value,
+    note: document.getElementById('saleNote').value.trim(),
+    createdBy: '👑 એડમિન',
+    createdAt: Date.now()
+  };
+  sdb.accounts = sdb.accounts || { entries: [] };
+  sdb.accounts.entries.unshift(entry);
+  saveSalesDb();
+  closeModal('saleModal');
+  renderAll();
+  showToast('✅ સેલ્સ બિલ સેવ થયું');
+}
+
+function openPartyModal() {
+  document.getElementById('ptName').value = '';
+  document.getElementById('ptPhone').value = '';
+  document.getElementById('ptRoute').innerHTML = (sdb.salesRoutes || []).map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+  document.getElementById('partyModal').classList.add('open');
+}
+function saveParty() {
+  const name = document.getElementById('ptName').value.trim();
+  if (!name) return showToast('નામ લખો');
+  sdb.salesParties = sdb.salesParties || [];
+  sdb.salesParties.push({
+    id: 'prt_' + Date.now(),
+    name,
+    phone: document.getElementById('ptPhone').value.trim(),
+    routeId: document.getElementById('ptRoute').value,
+    seq: sdb.salesParties.length + 1,
+    createdAt: Date.now()
+  });
+  saveSalesDb();
+  closeModal('partyModal');
+  renderParties();
+  showToast('✅ પાર્ટી ઉમેરાઈ');
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function importJson(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = e => {
+    try {
+      const d = JSON.parse(e.target.result);
+      if (d.companyCode) sdb.companyCode = d.companyCode;
+      if (d.activeProduct) sdb.activeProduct = d.activeProduct;
+      if (d.rates) sdb.rates = d.rates;
+      if (d.salesRates) sdb.salesRates = d.salesRates;
+      if (d.routeFreePerBandha) sdb.routeFreePerBandha = d.routeFreePerBandha;
+      if (Array.isArray(d.staffUsers)) sdb.staffUsers = d.staffUsers;
+      if (d.accounts && Array.isArray(d.accounts.entries)) sdb.accounts = { entries: d.accounts.entries };
+      if (Array.isArray(d.salesRoutes)) sdb.salesRoutes = d.salesRoutes;
+      if (Array.isArray(d.salesParties)) sdb.salesParties = d.salesParties;
+      if (Array.isArray(d.purchaseParties)) sdb.purchaseParties = d.purchaseParties;
+      if (Array.isArray(d.purchaseItems)) sdb.purchaseItems = d.purchaseItems;
+      if (Array.isArray(d.partners)) sdb.partners = d.partners;
+      if (Array.isArray(d.bankAccounts)) sdb.bankAccounts = d.bankAccounts;
+      if (Array.isArray(d.deletedEntryIds)) sdb.deletedEntryIds = d.deletedEntryIds;
+      if (Array.isArray(d.salaryWorkers)) sdb.salaryWorkers = d.salaryWorkers;
+      if (Array.isArray(d.salaryPocketEntries)) sdb.salaryPocketEntries = d.salaryPocketEntries;
+      if (Array.isArray(d.partnerDrawings)) sdb.partnerDrawings = d.partnerDrawings;
+      saveSalesDb();
+      renderAll();
+      showToast(`✅ સેલ્સ JSON લોડ થયું: ${(sdb.salesParties||[]).length} પાર્ટી, ${((sdb.accounts||{}).entries||[]).length} એન્ટ્રી`);
+    } catch (err) {
+      showToast('❌ JSON વાંચવામાં ભૂલ');
+    }
+  };
+  r.readAsText(f); ev.target.value = '';
+}
+function exportJson() {
+  const blob = new Blob([JSON.stringify(sdb, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `sales_backup_${todayIso()}.json`; a.click();
+}
+function saveFbConfig() {
+  cfg.fbUrl = document.getElementById('fbUrl').value.trim().replace(/\/+$/, '');
+  cfg.fbCode = document.getElementById('fbCode').value.trim() || 'hisab_v2';
+  saveCfg(); showToast('✅ Firebase સેવ થયું'); syncReturnsNow();
+}
+async function syncReturnsNow() {
+  renderReturnReceiver();
+  const chip = document.getElementById('syncChip');
+  if (!navigator.onLine || !cfg.fbUrl) { chip.textContent = '● ઓફલાઈન'; return; }
+  try {
+    const res = await fetch(`${cfg.fbUrl}/sharedStockEvents/${cfg.fbCode}.json`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && typeof data === 'object') {
+        let q = [];
+        try { q = JSON.parse(localStorage.getItem(LADIES_QUEUE_KEY) || '[]'); } catch (e) {}
+        const existingIds = new Set(q.map(x => x.id));
+        const doneIds = new Set((sdb.receivedLadiesReturns || []).map(x => x.id));
+        Object.values(data).forEach(ev => {
+          if (ev && ev.id && !existingIds.has(ev.id) && !doneIds.has(ev.id)) q.push(ev);
+        });
+        localStorage.setItem(LADIES_QUEUE_KEY, JSON.stringify(q));
+        renderReturnReceiver();
+      }
+    }
+    chip.textContent = '● રિટર્ન સિંક';
+  } catch (e) {
+    chip.textContent = '● સિંક બાકી';
+  }
+}
+
+document.getElementById('fbUrl').value = cfg.fbUrl;
+document.getElementById('fbCode').value = cfg.fbCode;
+renderAll();
+syncReturnsNow();
+</script>
+</body>
+</html>
