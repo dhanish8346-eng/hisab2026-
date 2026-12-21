@@ -1914,126 +1914,22 @@
       return Math.round(total * 1000) / 1000;
     }
 
-
-
-    // v123: Sales Cash Holder dropdown (Admin default + Admin Pocket/Wallet only; no Partner/Staff extra options)
-    function getSalesCashRoutingOptions() {
-      const admLbl = appLang === 'en' ? 'Admin (Direct Cash)' : appLang === 'hi' ? 'एडमिन (डायरेक्ट कैश)' : 'એડમિન (ડાયરેક્ટ કેશ)';
-      const pktLbl = appLang === 'en' ? 'Admin Pocket / Wallet' : appLang === 'hi' ? 'एडमिन पॉकेट / वॉलेट' : 'એડમિન પોકેટ / વોલેટ';
-      return [
-        { id: 'admin', label: admLbl },
-        { id: 'admin_pocket', label: pktLbl }
-      ];
-    }
-
-    function renderSalesCashHolderSelectHtml(selectId = 'salesCashHolderSel', selectedVal = 'admin') {
-      const opts = getSalesCashRoutingOptions();
-      const sel = (selectedVal === 'admin_pocket') ? 'admin_pocket' : 'admin';
-      return `
-        <select id="${selectId}" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold text-slate-900">
-          ${opts.map(o => `<option value="${o.id}" ${o.id === sel ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
-        </select>
-      `;
-    }
-
-    // Consolidated sales entry normalizer so both 'Sales Entry' and 'Sell Goods to Party' share:
-    // - Source: Godown vs Loaded Pocket
-    // - Multi-item total (saved items + draft item + bandha total, no missing/double count)
-    // - Cash routing: Admin (default) / Admin Pocket
-    // - Bank account + transfer mode
-    // - Offline-first save
-    function normalizeSalesPayload(rawPayload = {}) {
-      const calc = typeof computeConsolidatedSalesTotal === 'function'
-        ? computeConsolidatedSalesTotal(true)
-        : { bandhaAmt: 0, savedTotal: 0, draftTotal: 0, grandTotal: 0 };
-
-      const sourceMode = (rawPayload.sourceMode === 'pocket') ? 'pocket' : 'godown';
-      const pocketKey = sourceMode === 'pocket' ? normalizeCode(rawPayload.pocketKey || 'ADMIN_SELF') : '';
-      const paymentMode = ['cash', 'bank', 'credit'].includes(rawPayload.paymentMode) ? rawPayload.paymentMode : 'cash';
-      const cashHolderId = (rawPayload.cashHolderId === 'admin_pocket') ? 'admin_pocket' : 'admin';
-
-      const savedList = Array.isArray(window._salesMultiItems) ? window._salesMultiItems.slice() : [];
-      const draft = (typeof getCurrentDraftMultiItem === 'function') ? getCurrentDraftMultiItem() : null;
-      const multiItems = draft ? savedList.concat([draft]) : savedList;
-
-      const amount = Number(rawPayload.amount) > 0 ? Number(rawPayload.amount) : calc.grandTotal;
-      return {
-        ...rawPayload,
-        sourceMode,
-        pocketKey,
-        paymentMode,
-        cashHolderId,
-        multiItems,
-        amount
-      };
-    }
-
-    // v122: Consolidated Sales Multi-Item Total (No missing/double count), Source Mode, Routing & Pocket Raw Deduction
-    if (!Array.isArray(window._salesMultiItems)) window._salesMultiItems = [];
-
-    function getCurrentDraftMultiItem() {
-      const sel = document.getElementById('salesRawItemSel');
-      const qty = Number(document.getElementById('salesRawQtyInp')?.value) || 0;
-      const rate = Number(document.getElementById('salesRawRateInp')?.value) || 0;
-      if (!sel || !sel.value || qty <= 0) return null;
-      const name = sel.options[sel.selectedIndex]?.text || sel.value;
-      const total = Math.round(qty * rate * 100) / 100;
-      return { itemId: sel.value, name, qty, rate, total };
-    }
-
-    function computeConsolidatedSalesTotal(includeDraft) {
+    function recalcSalesModalTotal(items, forceOverwrite) {
       const bandha = Number(document.getElementById('salesBandhaInp')?.value) || 0;
       const rate = Number(document.getElementById('salesRateInp')?.value) || 0;
       const bandhaAmt = Math.round(bandha * rate * 100) / 100;
-
-      const savedList = Array.isArray(window._salesMultiItems) ? window._salesMultiItems : [];
-      const savedTotal = Math.round(savedList.reduce((s, it) => s + (Number(it.total) || ((Number(it.qty) || 0) * (Number(it.rate) || 0))), 0) * 100) / 100;
-
-      const draft = includeDraft ? getCurrentDraftMultiItem() : null;
-      const draftTotal = draft ? (Number(draft.total) || 0) : 0;
-
-      const grandTotal = Math.round((bandhaAmt + savedTotal + draftTotal) * 100) / 100;
-      return { bandhaAmt, savedTotal, draftTotal, grandTotal, savedCount: savedList.length };
-    }
-
-    function addSalesMultiItemToList() {
-      const draft = getCurrentDraftMultiItem();
-      if (!draft) {
-        if (typeof showToast === 'function') showToast('રો-મટીરીયલ અને જથ્થો લખો');
-        return;
-      }
-      window._salesMultiItems.push({
-        id: 'mi_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-        ...draft
-      });
-      const qInp = document.getElementById('salesRawQtyInp');
-      const rInp = document.getElementById('salesRawRateInp');
-      if (qInp) qInp.value = '';
-      if (rInp) rInp.value = '';
-      recalcSalesModalTotal(window._salesMultiItems, true);
-      if (typeof renderSalesMultiItemsList === 'function') renderSalesMultiItemsList();
-    }
-
-    function removeSalesMultiItem(id) {
-      window._salesMultiItems = (window._salesMultiItems || []).filter(it => it.id !== id);
-      recalcSalesModalTotal(window._salesMultiItems, true);
-      if (typeof renderSalesMultiItemsList === 'function') renderSalesMultiItemsList();
-    }
-
-    function recalcSalesModalTotal(items, forceOverwrite) {
-      if (Array.isArray(items)) window._salesMultiItems = items;
-      const calc = computeConsolidatedSalesTotal(true);
+      const list = Array.isArray(items) ? items : (window._salesMultiItems || []);
+      const itemsTotal = Math.round(list.reduce((s, it) => s + (Number(it.total) || ((Number(it.qty) || 0) * (Number(it.rate) || 0))), 0) * 100) / 100;
+      const grandTotal = Math.round((bandhaAmt + itemsTotal) * 100) / 100;
 
       const prev = document.getElementById('salesGrandTotalPreview');
-      if (prev) {
-        prev.textContent = `${fmtRs(calc.bandhaAmt)} + ${fmtRs(calc.savedTotal + calc.draftTotal)} = ${fmtRs(calc.grandTotal)}`;
-      }
+      if (prev) prev.textContent = `${fmtRs(bandhaAmt)} + ${fmtRs(itemsTotal)} = ${fmtRs(grandTotal)}`;
 
       const amtInp = document.getElementById('salesAmountInp');
       if (amtInp && (forceOverwrite || amtInp.dataset.userEdited !== 'true')) {
-        amtInp.value = calc.grandTotal > 0 ? String(calc.grandTotal) : '';
+        amtInp.value = grandTotal > 0 ? String(grandTotal) : '';
       }
-      return calc;
+      return { bandhaAmt, itemsTotal, grandTotal };
     }
 
     function onSalesModeChange() {
@@ -3469,7 +3365,7 @@ function resolvePayerForCurrentSession(selectId) {
       await cloudAutoPush();
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
-      showToast("✅");    }
+      showToast("✅");
     async function clearStaffReturnPocketGhost(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = (db.staffUsers || []).find(u => u.id === staffId);
@@ -3508,6 +3404,7 @@ function resolvePayerForCurrentSession(selectId) {
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
       showToast('✅ 2x Pocket Reset to 0');
+    }
     }
 
     function openStaffBoraSettleModal(staffId) {
@@ -12187,10 +12084,11 @@ function getRawMaterialStockSummary() {
         <div class="mb-2.5">
           <div class="flex items-center justify-between mb-1">
             <label class="text-[11px] font-extrabold text-amber-950">🤝 ${appLang === 'en' ? 'Cash With Whom?' : appLang === 'hi' ? 'कैश किसके पास आया?' : 'કેશ કોની પાસે આવી?'}</label>
-            </div>
+            <button type="button" onclick="openAddPartnerModal('${partyId || ''}', '${routeId || ''}', ${isSaleModal ? 'true' : 'false'})"
+              class="text-[10px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-lg">+ ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}</button>
+          </div>
           <select id="${prefix}CashHolderSel" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-amber-50/30 text-xs font-extrabold">
-            <option value="admin" selected>${appLang === 'en' ? 'Admin (Direct Cash)' : appLang === 'hi' ? 'एडमिन (डायरेक्ट कैश)' : 'એડમિન (ડાયરેક્ટ કેશ)'}</option>
-            <option value="admin_pocket">${appLang === 'en' ? 'Admin Pocket / Wallet' : appLang === 'hi' ? 'एडमिन पॉकेट / वॉलेट' : 'એડમિન પોકેટ / વોલેટ'}</option>
+            ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
           </select>
         </div>
 
@@ -12273,14 +12171,6 @@ function getRawMaterialStockSummary() {
       showToast(`🎁 ${fmtNum(db.routeFreePerBandha[routeId])} / ${t('bandha')}`);
     }
 
-    
-    // v124: Direct UI & Multi-Item Total patch for Party Sale & Sales Entry
-    function getPartySaleDraftAmount() {
-      const qty = Number(document.getElementById('partySaleRawQtyInp')?.value) || 0;
-      const rate = Number(document.getElementById('partySaleRawRateInp')?.value) || 0;
-      return qty > 0 ? Math.round(qty * rate * 100) / 100 : 0;
-    }
-    
     function recalcPartySaleTotal(prodChanged, routeId) {
       const prodSel = document.getElementById('partySaleProdSel');
       const bandhaInp = document.getElementById('partySaleBandhaInp');
@@ -15339,6 +15229,10 @@ function splitBandhaPackets(rawPackets) {
                   class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
                   🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
                 </button>
+                <button type="button" onclick="openAddPartnerModal('', '', false)"
+                  class="text-[10px] font-extrabold bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 px-2 py-1 rounded-xl border border-emerald-400/30">
+                  + ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}
+                </button>
                 <button type="button" onclick="openAddBankAccountModal('', '', false)"
                   class="text-[10px] font-extrabold bg-white/15 hover:bg-white/25 text-white px-2 py-1 rounded-xl border border-white/25">
                   + ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}
@@ -16297,62 +16191,6 @@ function splitBandhaPackets(rawPackets) {
 <body>
   <div class="no-pr"><button type="button" class="pr-btn" onclick="window.print()">🖨️ પ્રિન્ટ / PDF</button></div>
   ${slipHtml}
-<script>
-    // v124: Ensure Sales Entry modal also shows Admin / Admin Pocket + Bank Account & Transfer Mode
-    (function() {
-      if (window._v124ModalObserverInstalled) return;
-      window._v124ModalObserverInstalled = true;
-      const backdrop = document.getElementById('modalBackdrop');
-      if (!backdrop) return;
-      const obs = new MutationObserver(() => {
-        const box = document.getElementById('modalBox');
-        if (!box) return;
-        const modeSel = box.querySelector('select');
-        const hasSalesEntryTitle = /Sales Entry/i.test(box.innerText || '');
-        if (!hasSalesEntryTitle) return;
-
-        // Add Cash Holder (Admin / Admin Pocket) & Bank selector if missing in Sales Entry
-        if (!box.querySelector('#salesEntryCashHolderSel')) {
-          const amtInp = box.querySelector('#salesAmountInp') || Array.from(box.querySelectorAll('input[type="number"]')).pop();
-          const modeSelect = Array.from(box.querySelectorAll('select')).find(s => /Cash/i.test(s.innerText || ''));
-          if (modeSelect && modeSelect.parentElement) {
-            const wrap = document.createElement('div');
-            wrap.className = 'mt-2 mb-2.5 space-y-2 bg-amber-50/70 border border-amber-200 rounded-2xl p-2.5';
-            const banks = (Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0)
-              ? db.bankAccounts
-              : [{ id: 'bnk_company', name: 'Company Bank' }];
-            wrap.innerHTML = `
-              <div>
-                <label class="block text-[11px] font-extrabold text-amber-950 mb-1">🤝 Cash With Whom? (કેશ કોની પાસે)</label>
-                <select id="salesEntryCashHolderSel" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold">
-                  <option value="admin" selected>એડમિન (ડાયરેક્ટ કેશ)</option>
-                  <option value="admin_pocket">એડમિન પોકેટ / વોલેટ</option>
-                </select>
-              </div>
-              <div id="salesEntryBankBox" class="${(modeSelect.value || '').toLowerCase().includes('bank') ? '' : 'hidden'} space-y-1.5">
-                <label class="block text-[11px] font-extrabold text-indigo-950">🏦 Bank Account</label>
-                <select id="salesEntryBankSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
-                  ${banks.map(b => `<option value="${escapeHtml(b.id)}">${escapeHtml(dispName(b.name))}</option>`).join('')}
-                </select>
-                <select id="salesEntryTransferSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
-                  <option value="gpay">Google Pay</option>
-                  <option value="upi">UPI</option>
-                  <option value="neft_rtgs">NEFT / RTGS</option>
-                  <option value="cheque">Cheque</option>
-                </select>
-              </div>
-            `;
-            modeSelect.parentElement.insertBefore(wrap, modeSelect.nextSibling);
-            modeSelect.addEventListener('change', () => {
-              const bBox = box.querySelector('#salesEntryBankBox');
-              if (bBox) bBox.classList.toggle('hidden', !(modeSelect.value || '').toLowerCase().includes('bank'));
-            });
-          }
-        }
-      });
-      obs.observe(backdrop, { childList: true, subtree: true });
-    })();
-</script>
 </body>
 </html>`;
       const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8;' });
