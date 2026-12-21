@@ -468,12 +468,51 @@
     </div>
   </div>
 
+
+  <!-- TAB 5: BALANCE SHEET -->
+  <div id="tab-balancesheet" class="tab">
+    <div class="dark-panel">
+      <div class="panel-top">
+        <div>
+          <h2>⚖️ બેલેન્સ શીટ (સેલ્સ + લેડીઝ લિંક)</h2>
+          <p>કેશ, બેંક, સેલ્સ પોકેટ, રો-મટીરીયલ, લેડીઝ બોરા & વિજય ભાઈ પોકેટ</p>
+        </div>
+        <button class="m-btn green" onclick="refreshBridgeAndRender()">🔄 લિંક રિફ્રેશ</button>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="kpi-card">
+          <div class="lbl">કુલ એસેટ્સ (Assets)</div>
+          <div class="val" id="bsTotalAssets" style="color:#6ee7b7;">₹0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="lbl">કુલ લાયાબિલિટી (Liabilities)</div>
+          <div class="val" id="bsTotalLiab" style="color:#fda4af;">₹0</div>
+        </div>
+      </div>
+      <div class="total-banner" style="margin-bottom:0;">
+        <div style="font-weight:900;">નેટ બેલેન્સ / મૂડી (Net Worth)</div>
+        <div class="big" id="bsNetWorth">₹0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>📥 એસેટ્સ (Assets)</span></div>
+      <div id="bsAssetsList"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>📤 લાયાબિલિટી / દેવાં (Liabilities)</span></div>
+      <div id="bsLiabList"></div>
+    </div>
+  </div>
+
 </div>
 
 <div class="nav">
   <button class="active" data-tab="accounts" onclick="switchTab('accounts')"><span>📒</span>એકાઉન્ટ</button>
   <button data-tab="vouchers" onclick="switchTab('vouchers')"><span>📋</span>વાઉચર</button>
   <button data-tab="staff" onclick="switchTab('staff')"><span>👥</span>સ્ટાફ/રેટ</button>
+  <button data-tab="balancesheet" onclick="switchTab('balancesheet')"><span>⚖️</span>બેલેન્સ શીટ</button>
   <button data-tab="backup" onclick="switchTab('backup')"><span>💾</span>બેકઅપ</button>
 </div>
 
@@ -620,8 +659,60 @@ function switchTab(name) {
   renderAll();
 }
 
+const LADIES_DATA_KEY = 'jw_ladies_v4_exact';
+const BRIDGE_KEY = 'jw_shared_bridge_v1';
+
+function readLadiesBridge() {
+  let ldb = null;
+  try { ldb = JSON.parse(localStorage.getItem(LADIES_DATA_KEY) || 'null'); } catch (e) {}
+  let br = null;
+  try { br = JSON.parse(localStorage.getItem(BRIDGE_KEY) || 'null'); } catch (e) {}
+  const tx = (ldb && Array.isArray(ldb.transactions)) ? ldb.transactions : [];
+  let ladiesPaidCash = 0, ladiesPendingB = 0, ladiesDueWage = 0, vijayPocketB = 0, vijayRet2x = 0, vijayAdvRs = 0;
+  const giveB = {}, retB = {};
+  tx.forEach(t => {
+    const b = Number(t.bandha || 0);
+    const p = (t.product === 'eagle' ? 'redeagle' : (t.product || 'redeagle'));
+    const r = Number(t.rate || (ldb && ldb.rates && ldb.rates[p]) || 125);
+    if (t.type === 'give') {
+      giveB[t.workerId] = (giveB[t.workerId] || 0) + b;
+      ladiesDueWage += Number(t.wageAmount != null ? t.wageAmount : (b * r));
+      if (t.fromStaffPocket) vijayPocketB -= b;
+    } else if (t.type === 'return') {
+      retB[t.workerId] = (retB[t.workerId] || 0) + b;
+      ladiesPaidCash += Number(t.paidAmount || 0);
+      if (t.collectedByStaffId === 'stf_9624529384') vijayRet2x += b;
+    } else if (t.type === 'pay') {
+      ladiesPaidCash += Number(t.paidAmount || 0);
+    } else if (t.type === 'staff_bora_in') {
+      vijayPocketB += b;
+    } else if (t.type === 'staff_ret_settle') {
+      vijayRet2x -= b;
+    } else if (t.type === 'staff_fund') {
+      vijayAdvRs += Number(t.paidAmount || 0);
+    }
+  });
+  Object.keys(giveB).forEach(wid => {
+    ladiesPendingB += Math.max(0, (giveB[wid] || 0) - (retB[wid] || 0));
+  });
+  ladiesDueWage = Math.max(0, ladiesDueWage - ladiesPaidCash);
+  if (br && br.ladiesSummary) {
+    ladiesPendingB = br.ladiesSummary.pendingB ?? ladiesPendingB;
+    ladiesDueWage = br.ladiesSummary.dueWage ?? ladiesDueWage;
+  }
+  return {
+    ladiesPaidCash,
+    ladiesPendingB: Math.round(ladiesPendingB * 100) / 100,
+    ladiesDueWage,
+    vijayPocketB: Math.max(0, Math.round(vijayPocketB * 100) / 100),
+    vijayRet2x: Math.max(0, Math.round(vijayRet2x * 100) / 100),
+    vijayAdvRs: Math.max(0, vijayAdvRs)
+  };
+}
+
 function computeTotals() {
   const entries = (sdb.accounts && sdb.accounts.entries) || [];
+  const bridge = readLadiesBridge();
   let cash = 0, bank = 0, sales = 0, purchase = 0, expense = 0, income = 0;
   let adjAddB = 0, adjAddRs = 0, adjSubB = 0, adjSubRs = 0;
   const pocketMap = {};
@@ -632,13 +723,13 @@ function computeTotals() {
   const purchaseStock = { green: 0, red: 0, redeagle: 0, blue: 0 };
   const partyDue = {};
   const purchaseDue = {};
+  const rmStock = {};
 
-  (sdb.salesParties || []).forEach(p => {
-    partyDue[p.id] = Number(p.openingBalance || 0);
+  (sdb.purchaseItems || []).forEach(it => {
+    rmStock[it.id] = Number(it.stockQty ?? it.openingStock ?? 0);
   });
-  (sdb.purchaseParties || []).forEach(p => {
-    purchaseDue[p.id] = Number(p.openingBalance || 0);
-  });
+  (sdb.salesParties || []).forEach(p => { partyDue[p.id] = Number(p.openingBalance || 0); });
+  (sdb.purchaseParties || []).forEach(p => { purchaseDue[p.id] = Number(p.openingBalance || 0); });
 
   entries.forEach(e => {
     const amt = Number(e.amount || 0);
@@ -656,10 +747,17 @@ function computeTotals() {
       } else if (e.partyId) {
         partyDue[e.partyId] = (partyDue[e.partyId] || 0) + amt;
       }
+    } else if (e.kind === 'sales_pocket_in') {
+      const sid = e.staffId || 'stf_9624529384';
+      if (!pocketMap[sid]) pocketMap[sid] = { rs: 0, bandha: 0, packets: 0 };
+      pocketMap[sid].rs += amt;
     } else if (e.kind === 'purchase') {
       purchase += amt;
       if (purchaseStock[p] != null) purchaseStock[p] += b;
       if (e.partyId) purchaseDue[e.partyId] = (purchaseDue[e.partyId] || 0) + amt;
+      if (Array.isArray(e.items)) {
+        e.items.forEach(it => { if (it.itemId && rmStock[it.itemId] != null) rmStock[it.itemId] += Number(it.qty || 0); });
+      }
     } else if (e.kind === 'party_pay') {
       if (e.partyId && partyDue[e.partyId] != null) partyDue[e.partyId] -= amt;
       if (e.purchasePartyId && purchaseDue[e.purchasePartyId] != null) purchaseDue[e.purchasePartyId] -= amt;
@@ -675,10 +773,6 @@ function computeTotals() {
     } else if (e.kind === 'income') {
       income += amt;
       if (e.paymentMode === 'bank') bank += amt; else cash += amt;
-    } else if (e.kind === 'sales_pocket_in') {
-      const sid = e.staffId || 'stf_9624529384';
-      if (!pocketMap[sid]) pocketMap[sid] = { rs: 0, bandha: 0, packets: 0 };
-      pocketMap[sid].rs += amt;
     } else if (e.kind === 'pocket_transfer') {
       const sid = e.staffId || 'stf_9624529384';
       if (pocketMap[sid]) pocketMap[sid].rs -= amt;
@@ -691,6 +785,11 @@ function computeTotals() {
     }
   });
 
+  // Deduct ladies wage paid from cash if linked
+  if (sdb.linkLadiesWageToCash !== false) {
+    cash -= bridge.ladiesPaidCash;
+  }
+
   const pocketTotal = Object.values(pocketMap).reduce((s, x) => s + Math.max(0, x.rs), 0);
   const retStock = { green: 0, red: 0, redeagle: 0, blue: 0 };
   (sdb.receivedLadiesReturns || []).forEach(r => {
@@ -698,7 +797,17 @@ function computeTotals() {
     if (retStock[p] != null) retStock[p] += Number(r.bandha || 0);
   });
 
-  return { cash, bank, pocketTotal, totalBalance: cash + bank + pocketTotal, sales, purchase, expense, income, pocketMap, salesStock, purchaseStock, retStock, partyDue, purchaseDue, adjAddB, adjAddRs, adjSubB, adjSubRs };
+  let rmValue = 0;
+  (sdb.purchaseItems || []).forEach(it => {
+    rmValue += Math.max(0, rmStock[it.id] || 0) * Number(it.rate || 0);
+  });
+
+  return {
+    cash, bank, pocketTotal, totalBalance: cash + bank + pocketTotal,
+    sales, purchase, expense, income, pocketMap, salesStock, purchaseStock,
+    retStock, partyDue, purchaseDue, rmStock, rmValue, bridge,
+    adjAddB, adjAddRs, adjSubB, adjSubRs
+  };
 }
 
 function renderAll() {
@@ -717,7 +826,6 @@ function renderAll() {
   document.getElementById('kpiExpense').textContent = fmtRs(t.expense);
   document.getElementById('kpiIncome').textContent = fmtRs(t.income);
 
-  // Staff Pockets
   const staffs = [{ id: 'admin', name: 'એડમિન (મારું પોકેટ)' }, ...(sdb.staffUsers || [])];
   document.getElementById('pocketStaffList').innerHTML = staffs.map(s => {
     const pk = t.pocketMap[s.id] || { rs: 0, bandha: 0, packets: 0 };
@@ -735,12 +843,10 @@ function renderAll() {
     `;
   }).join('');
 
-  // Bank Pills
   document.getElementById('bankPills').innerHTML = (sdb.bankAccounts || []).map(b =>
     `<div class="bank-pill">🏦 ${b.name}</div>`
   ).join('');
 
-  // Purchase Parties Due
   const pParties = sdb.purchaseParties || [];
   let pDueSum = 0;
   document.getElementById('purchasePartyCards').innerHTML = pParties.slice(0, 6).map(p => {
@@ -750,7 +856,6 @@ function renderAll() {
   }).join('');
   document.getElementById('purchaseDueTotal').textContent = fmtRs(pDueSum);
 
-  // Sales Parties Due
   const sDueList = (sdb.salesParties || []).map(p => ({ p, due: t.partyDue[p.id] || 0 })).filter(x => x.due > 0).sort((a,b) => b.due - a.due);
   const sDueSum = sDueList.reduce((s, x) => s + x.due, 0);
   document.getElementById('salesDueTotal').textContent = fmtRs(sDueSum);
@@ -759,7 +864,6 @@ function renderAll() {
     `<div class="kpi-card" style="padding:9px;"><div class="lbl">🏢 ${x.p.name}</div><div class="val" style="font-size:14px;">${fmtRs(x.due)}</div></div>`
   ).join('');
 
-  // Stock 4 Boxes
   const meta = [
     { k: 'green', lbl: '1. Green', cls: 'st-green' },
     { k: 'red', lbl: '2. Red', cls: 'st-red' },
@@ -785,11 +889,10 @@ function renderAll() {
   document.getElementById('adjAddText').textContent = `${t.adjAddB} બાંધા • ${fmtRs(t.adjAddRs)}`;
   document.getElementById('adjSubText').textContent = `${t.adjSubB} બાંધા • ${fmtRs(t.adjSubRs)}`;
 
-  // Raw Material Stock
   const items = sdb.purchaseItems || [];
   document.getElementById('rawMaterialList').innerHTML = items.map(it => {
     const unit = it.unit || 'Kg';
-    const qty = Number(it.stockQty || it.openingStock || 0);
+    const qty = Number(t.rmStock[it.id] ?? it.stockQty ?? it.openingStock ?? 0);
     return `
       <div class="rm-row">
         <div><b>📦 ${it.name}</b><div style="font-size:12px; color:var(--muted);">દર: ${fmtRs(it.rate)} / ${unit}</div></div>
@@ -802,6 +905,41 @@ function renderAll() {
   renderReturnReceiver();
   renderVouchers();
   renderStaffAndRates();
+  renderBalanceSheet(t, pDueSum, sDueSum, totCur);
+}
+
+function renderBalanceSheet(t, pDueSum, sDueSum, totCur) {
+  const assets = [
+    { lbl: '💵 રોકડ (Cash — લેડીઝ મજૂરી બાદ)', val: t.cash },
+    { lbl: '🏦 બેંક બેલેન્સ', val: t.bank },
+    { lbl: '👜 સેલ્સ સ્ટાફ પોકેટ', val: t.pocketTotal },
+    { lbl: '📈 સેલ્સ ઉધારી (લેવાના બાકી)', val: sDueSum },
+    { lbl: '📦 રો-મટીરીયલ સ્ટોક કિંમત', val: t.rmValue },
+    { lbl: '🧵 લેડીઝ પાસે બાકી બોરા / બાંધા', val: t.bridge.ladiesPendingB, unit: ' બાંધા' },
+    { lbl: '🧺 વિજય ભાઈ પોકેટ (આપવાના / પરત 2x)', val: t.bridge.vijayPocketB, unit: ' બાંધા' }
+  ];
+  const liab = [
+    { lbl: '🛒 પરચેઝ પાર્ટીઓ (ચૂકવવાના બાકી)', val: pDueSum },
+    { lbl: '👩 લેડીઝ બાકી મજૂરી', val: t.bridge.ladiesDueWage }
+  ];
+  const totA = assets.reduce((s, x) => s + (x.unit ? 0 : Number(x.val || 0)), 0);
+  const totL = liab.reduce((s, x) => s + Number(x.val || 0), 0);
+
+  document.getElementById('bsTotalAssets').textContent = fmtRs(totA);
+  document.getElementById('bsTotalLiab').textContent = fmtRs(totL);
+  document.getElementById('bsNetWorth').textContent = fmtRs(totA - totL);
+
+  document.getElementById('bsAssetsList').innerHTML = assets.map(a =>
+    `<div class="rm-row"><b>${a.lbl}</b><b>${a.unit ? (a.val + a.unit) : fmtRs(a.val)}</b></div>`
+  ).join('');
+  document.getElementById('bsLiabList').innerHTML = liab.map(l =>
+    `<div class="rm-row"><b>${l.lbl}</b><b style="color:#be123c;">${fmtRs(l.val)}</b></div>`
+  ).join('');
+}
+
+function refreshBridgeAndRender() {
+  renderAll();
+  showToast('✅ લેડીઝ & સેલ્સ લિંક રિફ્રેશ થઈ');
 }
 
 function renderRouteSection() {
@@ -848,11 +986,7 @@ function renderRouteSection() {
 }
 function pickRoute(id) { selectedRouteId = id; renderRouteSection(); }
 function setRouteFilter(f) { routeFilter = f; renderRouteSection(); }
-
-function quickPartySale(partyId, mode) {
-  openEntryModal('sales', partyId);
-  document.getElementById('enMode').value = mode === 'pocket' ? 'pocket' : 'cash';
-}
+function quickPartySale(partyId, mode) { openEntryModal('sales', partyId); document.getElementById('enMode').value = mode === 'pocket' ? 'pocket' : 'cash'; }
 
 function renderReturnReceiver() {
   let q = [];
