@@ -1660,7 +1660,15 @@
           if (typeof ensureManufacturingConfig === 'function') ensureManufacturingConfig();
           return true;
         }
-      } catch (e) {}
+      } catch (e) {
+        try {
+          const bak = localStorage.getItem('guj_jw_last_good_db_' + clean);
+          if (bak) {
+            localStorage.setItem(getStorageKeyForCode(clean), bak);
+            return loadLocalDbForCode(clean);
+          }
+        } catch (e2) {}
+      }
       db = createDefaultDb(clean);
       return false;
     }
@@ -1752,6 +1760,51 @@
       } catch (e) {}
     }
 
+
+    // v120: Guaranteed Offline-First Save for both Admin & Karigar/Staff phones
+    function saveOfflineFirst(reason, extraTxIds, extraEntryIds) {
+      try {
+        const code = normalizeCode((db && db.companyCode) || (session && session.companyCode) || 'JW-7731');
+        const nowTs = Date.now();
+        if (!db.companyCode) db.companyCode = code;
+        db.updatedAt = nowTs;
+        pruneDeletedRecords();
+
+        if (Array.isArray(extraTxIds) && extraTxIds.length) {
+          const set = new Set(extraTxIds.map(String));
+          (db.transactions || []).forEach(tx => { if (tx && set.has(String(tx.id))) tx.offlinePending = true; });
+        }
+        if (Array.isArray(extraEntryIds) && extraEntryIds.length) {
+          const set = new Set(extraEntryIds.map(String));
+          if (db.accounts && Array.isArray(db.accounts.entries)) {
+            db.accounts.entries.forEach(e => { if (e && set.has(String(e.id))) e.offlinePending = true; });
+          }
+        }
+
+        // Write to primary key + backup snapshot key so reload/SW never loses offline entries
+        const primaryJson = JSON.stringify(db);
+        localStorage.setItem(getStorageKeyForCode(code), primaryJson);
+        localStorage.setItem('guj_jw_last_good_db_' + code, primaryJson);
+
+        const q = loadPendingQueue(code);
+        q.push({
+          ts: nowTs,
+          reason: reason || 'offline_entry',
+          role: (session && session.role) || 'unknown',
+          by: (session && session.name) || ''
+        });
+        savePendingQueue(code, q);
+
+        if (bcChannel) {
+          bcChannel.postMessage({ type: 'SYNC_UPDATE', code: code, db: db });
+        }
+        setLivePillStatus(navigator.onLine === false ? 'offline' : 'online');
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
     function queueLocalSnapshotChange(reason) {
       const code = normalizeCode((db && db.companyCode) || (session && session.companyCode) || 'JW-7731');
       const nowTs = Date.now();
@@ -1835,11 +1888,13 @@
 
     async function cloudAutoPush() {
       isPushing = true;
-      pruneDeletedRecords();
-      db.updatedAt = Date.now();
-      saveLocalDbOnly();
-
       const cleanCode = normalizeCode(db.companyCode || (session && session.companyCode) || 'JW-7731');
+      saveOfflineFirst('push_attempt');
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        isPushing = false;
+        return false;
+      }
       const url = `${FIREBASE_DB_URL}/companies/${encodeURIComponent(cleanCode)}.json`;
 
       try {
@@ -1927,6 +1982,15 @@
     }
 
 
+    
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.getRegistrations().then(regs => {
+          // Keep existing SW if present; no-op fallback
+        }).catch(() => {});
+      });
+    }
+    
     window.addEventListener('online', () => {
       if (session && session.companyCode) {
         cloudAutoPush().then(() => renderCurrentView());
@@ -1947,6 +2011,12 @@
       const pill = document.getElementById('liveSyncPill');
       if (!pill) return;
       const pCount = getPendingSyncCount();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        pill.textContent = appLang === 'en' ? `📴 Offline Saved (${Math.max(1, pCount)})` : appLang === 'hi' ? `📴 ऑफलाइन सेव (${Math.max(1, pCount)})` : `📴 ઓફલાઇન સેવ (${Math.max(1, pCount)})`;
+        pill.className = 'font-extrabold text-amber-200 bg-slate-900/80 px-2 py-0.5 rounded-full';
+        pill.onclick = null;
+        return;
+      }
       if (pCount > 0) {
         pill.textContent = appLang === 'en'
           ? `⚠️ ${pCount} Pending Sync`
