@@ -3469,7 +3469,7 @@ function resolvePayerForCurrentSession(selectId) {
       await cloudAutoPush();
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
-      showToast("✅");
+      showToast("✅");    }
     async function clearStaffReturnPocketGhost(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = (db.staffUsers || []).find(u => u.id === staffId);
