@@ -130,7 +130,7 @@
   .pocket-box { background: #fff; border: 1px solid #e9d5ff; border-radius: 12px; padding: 10px; }
 
   .section-title { font-size: 16px; font-weight: 800; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .search-input, input, select {
+  input, select {
     width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
     font-size: 14px; background: #fff; color: var(--text); font-family: inherit;
   }
@@ -345,10 +345,10 @@
       <div style="font-size:12px; color:var(--muted); margin-bottom:10px;" id="repMeta">તારીખ મુજબ સારાંશ</div>
 
       <div class="range-grid">
-        <button class="btn btn-blue" onclick="setRange('today')">📅 આજનો (૧ દિવસ)</button>
-        <button class="btn btn-outline" onclick="setRange('week')">📅 અઠવાડિયું (૭ દિવસ)</button>
-        <button class="btn btn-outline" onclick="setRange('month')">🗓️ આ મહિનો</button>
-        <button class="btn btn-outline" onclick="setRange('all')">🌐 કુલ ટોટલ (બધો જ)</button>
+        <button class="btn btn-outline" id="rngToday" onclick="setRange('today')">📅 આજનો (૧ દિવસ)</button>
+        <button class="btn btn-outline" id="rngWeek" onclick="setRange('week')">📅 અઠવાડિયું (૭ દિવસ)</button>
+        <button class="btn btn-outline" id="rngMonth" onclick="setRange('month')">🗓️ આ મહિનો</button>
+        <button class="btn btn-blue" id="rngAll" onclick="setRange('all')">🌐 કુલ ટોટલ (બધો જ)</button>
       </div>
 
       <div class="grid-2" style="margin-bottom:10px;">
@@ -487,7 +487,7 @@
     <div class="card">
       <h2 style="margin:0 0 8px;">💾 JSON બેકઅપ / Import</h2>
       <p style="font-size:13px; color:var(--muted); margin-top:0;">
-        તમારી <b>jobwork_backup_...json</b> ફાઈલ અહીં સીધી Import કરો — 23 સોસાયટી, 116 બહેનો, ભાવ, અને બધી <code>give / return / pay</code> એન્ટ્રીઓ <b>એકસરખી કી સાથે</b> આપમેળે લોડ થઈ જશે.
+        તમારી <b>jobwork_backup_...json</b> ફાઈલ અહીં સીધી Import કરો — 23 સોસાયટી, 116 બહેનો, ભાવ, અને બધી <code>give / return / pay / staff_fund</code> એન્ટ્રીઓ <b>જૂની એપ જેવી જ ગણતરી સાથે</b> આપમેળે લોડ થઈ જશે.
       </p>
       <input type="file" id="jsonImportInput" accept=".json,application/json" onchange="importJson(event)" style="margin-bottom:10px;">
       <div class="grid-2">
@@ -609,11 +609,10 @@
 <div id="toast" class="toast"></div>
 
 <script>
-const DATA_KEY = 'jw_ladies_v3_unified';
-const QUEUE_KEY = 'jw_ladies_v3_queue';
-const CFG_KEY = 'jw_ladies_v3_cfg';
+const DATA_KEY = 'jw_ladies_v4_exact';
+const QUEUE_KEY = 'jw_ladies_v4_queue';
+const CFG_KEY = 'jw_ladies_v4_cfg';
 
-// Unified product keys matching jobwork_backup JSON 100%
 const PROD_META = {
   green:    { label: '1. Green', cls: 'p-green', chipBg: '#d1fae5', chipTx: '#065f46' },
   red:      { label: '2. Red', cls: 'p-red', chipBg: '#ffe4e6', chipTx: '#9f1239' },
@@ -633,14 +632,13 @@ let selectedSocietyId = 'ALL';
 let activeTxn = null;
 
 function todayIso() { return new Date().toISOString().slice(0, 10); }
-function fmtRs(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 }); }
+function fmtRs(n) { return '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN'); }
 function fmtKg(n) { return Number(n || 0).toFixed(2).replace(/\.00$/, '') + ' kg'; }
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
   clearTimeout(window._tt); window._tt = setTimeout(() => t.style.display = 'none', 2800);
 }
-
 function getSocietyName(socId) {
   const s = (db.societies || []).find(x => x.id === socId);
   return s ? s.name : '';
@@ -655,14 +653,10 @@ function loadDb() {
     companyCode: 'JW-7731',
     activeProduct: 'redeagle',
     rates: { green: 125, red: 125, redeagle: 140, blue: 125 },
-    societies: [
-      { id: 'soc_1', name: 'સમર્પણ વિલા' },
-      { id: 'soc_2', name: 'મારુતિ ધામ' },
-      { id: 'soc_3', name: 'વ્રજ નંદિની' }
-    ],
+    societies: [],
     workers: [],
     transactions: [],
-    pocket: { staffName: 'વિજય ભાઈ', toGive: 0, returned: 0, advanceRs: 0 }
+    pocket: { staffName: 'વિજય ભાઈ', toGive: 0, returned: 0, advanceRs: 0, manualOverride: false }
   };
 }
 function saveDb() { localStorage.setItem(DATA_KEY, JSON.stringify(db)); }
@@ -685,6 +679,10 @@ function switchTab(name) {
 function setLang(l) { showToast('ભાષા: ' + l.toUpperCase()); }
 function openSalesLink() { window.location.href = 'sales.html'; }
 
+// Exact legacy wage rule:
+// - 'give' creates wageAmount = bandha * rate
+// - 'return' and 'pay' record paidAmount
+// - Due wage = total give wageAmount - total paidAmount
 function computeWorkerStats(workerId) {
   const recs = db.transactions.filter(t => t.workerId === workerId);
   let giveB = 0, retB = 0, giveKg = 0, retKg = 0, workRs = 0, paidRs = 0;
@@ -697,10 +695,10 @@ function computeWorkerStats(workerId) {
     if (t.type === 'give') {
       giveB += b; giveKg += w;
       byProd[p] += b;
+      workRs += Number(t.wageAmount != null ? t.wageAmount : (b * r));
     } else if (t.type === 'return') {
       retB += b; retKg += w;
       byProd[p] -= b;
-      workRs += b * r;
       paidRs += Number(t.paidAmount || 0);
     } else if (t.type === 'pay') {
       paidRs += Number(t.paidAmount || 0);
@@ -713,6 +711,35 @@ function computeWorkerStats(workerId) {
     workRs, paidRs,
     dueRs: Math.max(0, workRs - paidRs),
     byProd
+  };
+}
+
+function computePocketAuto() {
+  if (db.pocket && db.pocket.manualOverride) {
+    return {
+      toGive: Number(db.pocket.toGive || 0),
+      returned: Number(db.pocket.returned || 0),
+      advanceRs: Number(db.pocket.advanceRs || 0)
+    };
+  }
+  const staffId = 'stf_9624529384'; // Vijay bhai
+  let boraIn = 0, givenFromPocket = 0, retCollected = 0, retSettled = 0;
+  let fundIn = 0, paidByStaff = 0;
+
+  db.transactions.forEach(t => {
+    const b = Number(t.bandha || 0);
+    if (t.type === 'staff_bora_in' && (!t.staffId || t.staffId === staffId)) boraIn += b;
+    if (t.type === 'give' && t.fromStaffPocket && (!t.issuedByStaffId || t.issuedByStaffId === staffId)) givenFromPocket += b;
+    if (t.type === 'return' && t.collectedByStaffId === staffId) retCollected += b;
+    if (t.type === 'staff_ret_settle' && (!t.staffId || t.staffId === staffId)) retSettled += b;
+    if (t.type === 'staff_fund' && (!t.staffId || t.staffId === staffId)) fundIn += Number(t.paidAmount || 0);
+    if ((t.type === 'return' || t.type === 'pay') && t.paidByStaffId === staffId) paidByStaff += Number(t.paidAmount || 0);
+  });
+
+  return {
+    toGive: Math.max(0, Math.round((boraIn - givenFromPocket) * 100) / 100),
+    returned: Math.max(0, Math.round((retCollected - retSettled) * 100) / 100),
+    advanceRs: Math.max(0, Math.round(fundIn - paidByStaff))
   };
 }
 
@@ -740,14 +767,14 @@ function renderDashboard() {
     });
   });
   totB = Math.round(totB * 100) / 100;
+  const pk = computePocketAuto();
   document.getElementById('dashPendingBandha').textContent = totB + ' બાંધા';
   document.getElementById('dashPendingWeight').textContent = fmtKg(totKg);
   document.getElementById('dashGrossSalary').textContent = fmtRs(grossSal);
-  const adv = Number(db.pocket.advanceRs || 0);
-  document.getElementById('dashPocketAdvance').textContent = '- ' + fmtRs(adv);
-  document.getElementById('dashNetSalary').textContent = fmtRs(Math.max(0, grossSal - adv));
-  document.getElementById('pocketToGive').textContent = db.pocket.toGive || 0;
-  document.getElementById('pocketReturned').textContent = db.pocket.returned || 0;
+  document.getElementById('dashPocketAdvance').textContent = '- ' + fmtRs(pk.advanceRs);
+  document.getElementById('dashNetSalary').textContent = fmtRs(Math.max(0, grossSal - pk.advanceRs));
+  document.getElementById('pocketToGive').textContent = pk.toGive;
+  document.getElementById('pocketReturned').textContent = pk.returned;
 
   document.getElementById('dashProductGrid').innerHTML = Object.keys(PROD_META).map(k => {
     const m = PROD_META[k];
@@ -898,6 +925,10 @@ function setRange(mode) {
   else if (mode === 'all') { from = '2000-01-01'; }
   document.getElementById('repFrom').value = from;
   document.getElementById('repTo').value = to;
+  ['Today','Week','Month','All'].forEach(k => {
+    const btn = document.getElementById('rng' + k);
+    if (btn) btn.className = 'btn ' + (k.toLowerCase() === mode ? 'btn-blue' : 'btn-outline');
+  });
   renderReports();
 }
 
@@ -918,13 +949,13 @@ function renderReports() {
     const kg = Number(t.weight || 0);
     const r = Number(t.rate || db.rates[p] || 125);
     if (t.type === 'give') {
-      gB += b; gKg += kg; prodMap[p][0] += b;
-      socMap[s].gB += b; socMap[s].gKg += kg;
+      const wAmt = Number(t.wageAmount != null ? t.wageAmount : (b * r));
+      gB += b; gKg += kg; workRs += wAmt;
+      prodMap[p][0] += b; prodMap[p][2] += wAmt;
+      socMap[s].gB += b; socMap[s].gKg += kg; socMap[s].amt += wAmt;
     } else if (t.type === 'return') {
       tB += b; tKg += kg; prodMap[p][1] += b;
-      const wAmt = b * r;
-      workRs += wAmt; prodMap[p][2] += wAmt;
-      socMap[s].tB += b; socMap[s].tKg += kg; socMap[s].amt += wAmt;
+      socMap[s].tB += b; socMap[s].tKg += kg;
       paidRs += Number(t.paidAmount || 0);
       lossKg += Number(t.shortageWeight || 0);
     } else if (t.type === 'pay') {
@@ -932,6 +963,7 @@ function renderReports() {
     }
   });
 
+  document.getElementById('repMeta').textContent = `તારીખ: ${from} થી ${to} (${rows.length} એન્ટ્રી)`;
   document.getElementById('repGiveVal').textContent = Math.round(gB * 100) / 100 + ' બાંધા';
   document.getElementById('repGiveKg').textContent = fmtKg(gKg);
   document.getElementById('repTakeVal').textContent = Math.round(tB * 100) / 100 + ' બાંધા';
@@ -981,9 +1013,17 @@ function renderRojmel() {
   let gB = 0, gKg = 0, tB = 0, tKg = 0, workRs = 0, paidRs = 0;
   rows.forEach(t => {
     const p = normProd(t.product);
-    if (t.type === 'give') { gB += +t.bandha || 0; gKg += +t.weight || 0; }
-    else if (t.type === 'return') { tB += +t.bandha || 0; tKg += +t.weight || 0; workRs += (+t.bandha || 0) * (+t.rate || db.rates[p] || 125); paidRs += +t.paidAmount || 0; }
-    else if (t.type === 'pay') { paidRs += +t.paidAmount || 0; }
+    const b = +t.bandha || 0;
+    const r = +t.rate || db.rates[p] || 125;
+    if (t.type === 'give') {
+      gB += b; gKg += +t.weight || 0;
+      workRs += Number(t.wageAmount != null ? t.wageAmount : (b * r));
+    } else if (t.type === 'return') {
+      tB += b; tKg += +t.weight || 0;
+      paidRs += +t.paidAmount || 0;
+    } else if (t.type === 'pay') {
+      paidRs += +t.paidAmount || 0;
+    }
   });
   document.getElementById('rojGive').textContent = `${gB} બાંધા (${fmtKg(gKg)})`;
   document.getElementById('rojTake').textContent = `${tB} બાંધા (${fmtKg(tKg)})`;
@@ -1006,7 +1046,7 @@ function renderRojmel() {
           <div><span class="due-badge">${lbl}</span> <span class="p-chip" style="background:${PROD_META[p].chipBg}; color:${PROD_META[p].chipTx};">${PROD_META[p].label}</span></div>
           <span style="font-size:12px; font-weight:700; color:var(--muted);">📅 ${t.date} ${t.time || ''}</span>
         </div>
-        <div style="font-size:16px; font-weight:900; margin-top:8px;">${wName} — બાંધા: ${t.bandha || 0} | kg: ${t.weight || 0} ${t.paidAmount ? '| ' + fmtRs(t.paidAmount) : ''}</div>
+        <div style="font-size:16px; font-weight:900; margin-top:8px;">${wName} — બાંધા: ${t.bandha || 0} | kg: ${t.weight || 0} ${t.paidAmount ? '| ' + fmtRs(t.paidAmount) : (t.wageAmount ? '| મજૂરી: ' + fmtRs(t.wageAmount) : '')}</div>
         ${t.note ? `<div style="font-size:12px; color:var(--muted); margin-top:4px;">✏️ ${t.note}</div>` : ''}
         <div class="color-btns">
           ${Object.keys(PROD_META).map(k => `<button class="c-btn ${p === k ? 'active' : ''}" onclick="setEntryColor('${t.id}','${k}')">${PROD_META[k].label}${p === k ? ' ✓' : ''}</button>`).join('')}
@@ -1020,6 +1060,7 @@ function setEntryColor(id, prod) {
   const t = db.transactions.find(x => x.id === id);
   if (!t) return;
   t.product = prod; t.rate = db.rates[prod] || 125;
+  if (t.type === 'give') t.wageAmount = Number(t.bandha || 0) * t.rate;
   saveDb(); renderAll(); showToast('કલર બદલાયો');
 }
 function bulkChangeColor() {
@@ -1027,7 +1068,14 @@ function bulkChangeColor() {
   const fromC = document.getElementById('bulkFromColor').value;
   const toC = document.getElementById('bulkToColor').value;
   let cnt = 0;
-  db.transactions.forEach(t => { if (t.date === dt && normProd(t.product) === fromC) { t.product = toC; cnt++; } });
+  db.transactions.forEach(t => {
+    if (t.date === dt && normProd(t.product) === fromC) {
+      t.product = toC;
+      t.rate = db.rates[toC] || 125;
+      if (t.type === 'give') t.wageAmount = Number(t.bandha || 0) * t.rate;
+      cnt++;
+    }
+  });
   saveDb(); renderAll(); showToast(`${cnt} એન્ટ્રીનો કલર બદલાયો`);
 }
 
@@ -1073,15 +1121,17 @@ function saveWorker() {
 }
 
 function openPocketModal() {
-  document.getElementById('pGive').value = db.pocket.toGive || 0;
-  document.getElementById('pRet').value = db.pocket.returned || 0;
-  document.getElementById('pAdv').value = db.pocket.advanceRs || 0;
+  const pk = computePocketAuto();
+  document.getElementById('pGive').value = pk.toGive;
+  document.getElementById('pRet').value = pk.returned;
+  document.getElementById('pAdv').value = pk.advanceRs;
   document.getElementById('pocketModal').classList.add('open');
 }
 function savePocket() {
   db.pocket.toGive = Number(document.getElementById('pGive').value || 0);
   db.pocket.returned = Number(document.getElementById('pRet').value || 0);
   db.pocket.advanceRs = Number(document.getElementById('pAdv').value || 0);
+  db.pocket.manualOverride = true;
   saveDb(); closeModal('pocketModal'); renderDashboard(); showToast('✅ પોકેટ અપડેટ થયું');
 }
 
@@ -1095,11 +1145,11 @@ function shareReportWhatsApp() {
   window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
 }
 function exportCsv() {
-  const hdr = 'Date,Worker,Society,Type,Product,Bandha,Weight,PaidAmount,Note\n';
+  const hdr = 'Date,Worker,Society,Type,Product,Bandha,Weight,WageAmount,PaidAmount,Note\n';
   const body = db.transactions.filter(t => ['give', 'return', 'pay'].includes(t.type)).map(t => {
     const w = db.workers.find(x => x.id === t.workerId);
     const s = w ? getSocietyName(w.societyId) : '';
-    return [t.date, w ? w.name : '', s, t.type, t.product, t.bandha, t.weight, t.paidAmount, t.note]
+    return [t.date, w ? w.name : '', s, t.type, t.product, t.bandha, t.weight, t.wageAmount, t.paidAmount, t.note]
       .map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(',');
   }).join('\n');
   const blob = new Blob([hdr + body], { type: 'text/csv;charset=utf-8;' });
@@ -1148,9 +1198,11 @@ function importJson(ev) {
           paidAmount: Number(t.paidAmount || 0)
         }));
       }
+      db.pocket = { ...db.pocket, manualOverride: false };
       saveDb();
+      setRange('all');
       renderAll();
-      showToast(`✅ લોડ થયું: ${db.societies.length} સોસાયટી, ${db.workers.length} બહેનો, ${db.transactions.length} એન્ટ્રી`);
+      showToast(`✅ લોડ થયું: ${db.societies.length} સોસાયટી, ${db.workers.length} બહેનો`);
     } catch (err) {
       showToast('❌ JSON વાંચવામાં ભૂલ');
     }
@@ -1182,10 +1234,9 @@ async function syncNow() {
 
 // Init
 document.getElementById('rojDate').value = todayIso();
-document.getElementById('repFrom').value = todayIso();
-document.getElementById('repTo').value = todayIso();
 document.getElementById('fbUrl').value = cfg.fbUrl;
 document.getElementById('fbCode').value = cfg.fbCode;
+setRange('all');
 renderAll();
 window.addEventListener('online', syncNow);
 syncNow();
