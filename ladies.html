@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>લેડીઝ જોબ વર્ક હિસાબ</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --primary: #1e40af;
+    --primary-dark: #1e3a8a;
+    --success: #059669;
+    --danger: #dc2626;
+    --warn: #d97706;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans Gujarati", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); padding-bottom: 84px;
+  }
+  header {
+    background: var(--primary); color: #fff; padding: 14px 16px;
+    position: sticky; top: 0; z-index: 40; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+  .pill {
+    font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.2); display: inline-flex; align-items: center; gap: 5px;
+  }
+  .pill.online { background: #10b981; color: #fff; }
+  .pill.offline { background: #f59e0b; color: #fff; }
+  .container { max-width: 720px; margin: 0 auto; padding: 12px; }
+  .card {
+    background: var(--card); border-radius: var(--radius); padding: 14px;
+    margin-bottom: 12px; box-shadow: 0 1px 4px rgba(15,23,42,0.06); border: 1px solid var(--border);
+  }
+  .card h2 { margin: 0 0 10px; font-size: 16px; color: var(--primary-dark); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label { font-size: 12px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 4px; }
+  input, select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    font-size: 15px; background: #fff; color: var(--text); font-family: inherit;
+  }
+  input:focus, select:focus { outline: 2px solid var(--primary); border-color: transparent; }
+  .btn {
+    border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-family: inherit; transition: opacity 0.15s;
+  }
+  .btn:active { opacity: 0.8; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+  .btn-block { width: 100%; }
+  .stat-box {
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px; text-align: center;
+  }
+  .stat-box .lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .stat-box .val { font-size: 18px; font-weight: 800; color: var(--text); margin-top: 2px; }
+  .list-item {
+    border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+    margin-bottom: 8px; background: #fff; display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  }
+  .list-item .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700;
+    background: #e0e7ff; color: #1e40af; display: inline-block;
+  }
+  .badge-green { background: #d1fae5; color: #065f46; }
+  .badge-amber { background: #fef3c7; color: #92400e; }
+  .nav {
+    position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+    border-top: 1px solid var(--border); display: flex; z-index: 50;
+    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+  }
+  .nav button {
+    flex: 1; border: none; background: transparent; padding: 10px 4px;
+    font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; font-family: inherit;
+  }
+  .nav button.active { color: var(--primary); background: #eff6ff; }
+  .nav button .ico { font-size: 18px; }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .toast {
+    position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px;
+    font-size: 13px; font-weight: 700; z-index: 100; display: none; max-width: 90%; text-align: center;
+  }
+  .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧵 લેડીઝ જોબ વર્ક</h1>
+  <span id="livePill" class="pill online">● તૈયાર</span>
+</header>
+
+<div class="container">
+
+  <!-- TAB 1: RETURNS (બાંધા રિટર્ન) -->
+  <div id="tab-returns" class="tab active">
+    <div class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+        <h2 style="margin:0;">બાંધા / બોરા રિટર્ન એન્ટ્રી</h2>
+        <span id="pendingSyncBadge" class="badge badge-amber" style="display:none;">ઓફલાઈન ક્યુ: 0</span>
+      </div>
+      <div class="grid-2" style="margin-bottom:8px;">
+        <div>
+          <label>તારીખ</label>
+          <input type="date" id="retDate">
+        </div>
+        <div>
+          <label>બહેનનું નામ</label>
+          <select id="retWorker"></select>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:8px;">
+        <div>
+          <label>બાંધા (નંગ)</label>
+          <input type="number" id="retBandha" placeholder="0" min="0" step="1">
+        </div>
+        <div>
+          <label>વજન (કિલો)</label>
+          <input type="number" id="retWeight" placeholder="0.00" min="0" step="0.01">
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <label>મજૂરી દર (₹/બાંધા અથવા કિલો)</label>
+          <input type="number" id="retRate" placeholder="0" min="0" step="0.5">
+        </div>
+        <div>
+          <label>નોંધ (વૈકલ્પિક)</label>
+          <input type="text" id="retNote" placeholder="દા.ત. બોરા-2">
+        </div>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="addReturnEntry()">+ રિટર્ન સેવ કરો & સેલ્સમાં લિંક કરો</button>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+        <h2 style="margin:0;">રિટર્ન લિસ્ટ (Date-wise)</h2>
+        <button class="btn btn-outline btn-sm" onclick="clearDateFilter()">બધી તારીખ</button>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <label>તારીખથી ફિલ્ટર</label>
+          <input type="date" id="filterDate" onchange="renderReturns()">
+        </div>
+        <div>
+          <label>બહેનથી ફિલ્ટર</label>
+          <select id="filterWorker" onchange="renderReturns()"></select>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:12px;">
+        <div class="stat-box">
+          <div class="lbl">કુલ બાંધા</div>
+          <div class="val" id="sumBandha">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">કુલ વજન (કિલો)</div>
+          <div class="val" id="sumWeight">0.00</div>
+        </div>
+      </div>
+      <div id="returnsList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: WORKERS & SALARY -->
+  <div id="tab-workers" class="tab">
+    <div class="card">
+      <h2>નવું નામ ઉમેરો</h2>
+      <div class="grid-2" style="margin-bottom:8px;">
+        <div>
+          <label>બહેનનું નામ</label>
+          <input type="text" id="newWorkerName" placeholder="દા.ત. ગીતાબેન">
+        </div>
+        <div>
+          <label>મોબાઈલ નં. (WhatsApp)</label>
+          <input type="tel" id="newWorkerPhone" placeholder="10 આંકડાનો નંબર">
+        </div>
+      </div>
+      <button class="btn btn-success btn-block" onclick="addWorker()">+ બહેનનું નામ ઉમેરો</button>
+    </div>
+
+    <div class="card">
+      <h2>બહેનોનો હિસાબ & WhatsApp સ્લિપ</h2>
+      <div id="workersList"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: SETTINGS & JSON BACKUP -->
+  <div id="tab-settings" class="tab">
+    <div class="card">
+      <h2>JSON બેકઅપ / Import</h2>
+      <p style="font-size:13px; color:var(--muted); margin-top:0;">
+        તમારી જૂની એપમાંથી ડાઉનલોડ કરેલી JSON ફાઈલ અહીં Import કરો — એમાંથી ફક્ત લેડીઝ અને રિટર્નનો ડેટા આપમેળે આવી જશે.
+      </p>
+      <div class="row" style="margin-bottom:10px;">
+        <input type="file" id="jsonFileInput" accept=".json,application/json" onchange="importJsonFile(event)">
+      </div>
+      <button class="btn btn-primary btn-block" onclick="exportJsonBackup()">⬇️ આ એપનો JSON બેકઅપ ડાઉનલોડ કરો</button>
+    </div>
+
+    <div class="card">
+      <h2>Firebase Live Link (ઓટો-રિટર્ન સિંક)</h2>
+      <label>Firebase Database URL</label>
+      <input type="text" id="fbUrl" placeholder="https://hisab2026-e422e-default-rtdb.firebaseio.com" style="margin-bottom:8px;">
+      <label>કંપની કોડ / પાથ</label>
+      <input type="text" id="fbCode" placeholder="દા.ત. main_shop" style="margin-bottom:10px;">
+      <div class="grid-2">
+        <button class="btn btn-success" onclick="saveFirebaseConfig()">સેવ કરો</button>
+        <button class="btn btn-outline" onclick="syncSharedEvents()">🔄 સિંક ચેક કરો</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="nav">
+  <button class="active" onclick="switchTab('returns', this)"><span class="ico">📦</span>રિટર્ન</button>
+  <button onclick="switchTab('workers', this)"><span class="ico">👩</span>બહેનો</button>
+  <button onclick="switchTab('settings', this)"><span class="ico">⚙️</span>ડેટા/સિંક</button>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const STORAGE_KEY = 'ladies_hisab_v1_data';
+const QUEUE_KEY = 'ladies_hisab_v1_queue';
+const CFG_KEY = 'ladies_hisab_v1_cfg';
+
+let state = loadState();
+let cfg = loadCfg();
+
+function todayIso() {
+  const d = new Date();
+  return d.toISOString().slice(0, 10);
+}
+function uid() {
+  return 'ret_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+}
+function fmtRs(n) {
+  return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return { workers: [], returns: [] };
+}
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+function loadCfg() {
+  try {
+    const raw = localStorage.getItem(CFG_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return {
+    fbUrl: 'https://hisab2026-e422e-default-rtdb.firebaseio.com',
+    fbCode: 'hisab_v2'
+  };
+}
+function saveCfg() {
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+}
+function loadQueue() {
+  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch (e) { return []; }
+}
+function saveQueue(q) {
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+  updateQueueBadge();
+}
+function updateQueueBadge() {
+  const q = loadQueue();
+  const b = document.getElementById('pendingSyncBadge');
+  if (q.length > 0) {
+    b.style.display = 'inline-block';
+    b.textContent = 'ઓફલાઈન ક્યુ: ' + q.length;
+  } else {
+    b.style.display = 'none';
+  }
+}
+function setPill(status, text) {
+  const p = document.getElementById('livePill');
+  p.className = 'pill ' + status;
+  p.textContent = text;
+}
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2600);
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav button').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  if (btn) btn.classList.add('active');
+  if (name === 'returns') renderReturns();
+  if (name === 'workers') renderWorkers();
+}
+
+function populateWorkerSelects() {
+  const sel1 = document.getElementById('retWorker');
+  const sel2 = document.getElementById('filterWorker');
+  const opts = state.workers.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+  sel1.innerHTML = state.workers.length ? opts : '<option value="">પહેલાં બહેનનું નામ ઉમેરો</option>';
+  sel2.innerHTML = '<option value="">બધી બહેનો</option>' + opts;
+}
+
+function addWorker() {
+  const name = document.getElementById('newWorkerName').value.trim();
+  const phone = document.getElementById('newWorkerPhone').value.trim();
+  if (!name) return showToast('કૃપા કરીને નામ લખો');
+  state.workers.push({ id: 'w_' + Date.now(), name, phone });
+  saveState();
+  document.getElementById('newWorkerName').value = '';
+  document.getElementById('newWorkerPhone').value = '';
+  populateWorkerSelects();
+  renderWorkers();
+  showToast('✅ ' + name + ' ઉમેરાઈ ગયા');
+}
+
+function addReturnEntry() {
+  const date = document.getElementById('retDate').value || todayIso();
+  const workerId = document.getElementById('retWorker').value;
+  const bandha = Number(document.getElementById('retBandha').value || 0);
+  const weight = Number(document.getElementById('retWeight').value || 0);
+  const rate = Number(document.getElementById('retRate').value || 0);
+  const note = document.getElementById('retNote').value.trim();
+
+  if (!workerId) return showToast('પહેલાં બહેનનું નામ પસંદ કરો');
+  if (bandha <= 0 && weight <= 0) return showToast('બાંધા અથવા વજન લખો');
+
+  const worker = state.workers.find(w => w.id === workerId) || { name: 'અજ્ઞાત' };
+  const amount = Math.round((bandha * rate) * 100) / 100;
+  const entry = {
+    id: uid(),
+    date,
+    workerId,
+    workerName: worker.name,
+    bandha,
+    weight,
+    rate,
+    amount,
+    note,
+    createdAt: new Date().toISOString()
+  };
+
+  state.returns.unshift(entry);
+  saveState();
+
+  // Push to sharedStockEvents queue for sales.html
+  const q = loadQueue();
+  q.push({ type: 'upsert', payload: entry });
+  saveQueue(q);
+  syncSharedEvents();
+
+  document.getElementById('retBandha').value = '';
+  document.getElementById('retWeight').value = '';
+  document.getElementById('retNote').value = '';
+  renderReturns();
+  showToast('✅ રિટર્ન સેવ થઈ ગયું');
+}
+
+function deleteReturn(id) {
+  if (!confirm('આ રિટર્ન એન્ટ્રી કાઢી નાખવી છે?')) return;
+  const idx = state.returns.findIndex(r => r.id === id);
+  if (idx === -1) return;
+  const removed = state.returns.splice(idx, 1)[0];
+  saveState();
+  const q = loadQueue();
+  q.push({ type: 'reverse', payload: { id: removed.id, status: 'reversed', updatedAt: new Date().toISOString() } });
+  saveQueue(q);
+  syncSharedEvents();
+  renderReturns();
+  showToast('🗑️ એન્ટ્રી રદ કરી');
+}
+
+function clearDateFilter() {
+  document.getElementById('filterDate').value = '';
+  document.getElementById('filterWorker').value = '';
+  renderReturns();
+}
+
+function renderReturns() {
+  populateWorkerSelects();
+  const fd = document.getElementById('filterDate').value;
+  const fw = document.getElementById('filterWorker').value;
+  const list = state.returns.filter(r => {
+    if (fd && r.date !== fd) return false;
+    if (fw && r.workerId !== fw) return false;
+    return true;
+  });
+
+  const sumB = list.reduce((s, r) => s + Number(r.bandha || 0), 0);
+  const sumW = list.reduce((s, r) => s + Number(r.weight || 0), 0);
+  document.getElementById('sumBandha').textContent = sumB;
+  document.getElementById('sumWeight').textContent = sumW.toFixed(2);
+
+  const el = document.getElementById('returnsList');
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">કોઈ રિટર્ન એન્ટ્રી મળી નથી.</div>';
+    return;
+  }
+  el.innerHTML = list.map(r => `
+    <div class="list-item">
+      <div>
+        <div style="font-weight:700; font-size:15px;">${r.workerName} <span class="badge">${r.date}</span></div>
+        <div class="meta">બાંધા: <b>${r.bandha}</b> | વજન: <b>${Number(r.weight).toFixed(2)} kg</b> ${r.amount ? '| ' + fmtRs(r.amount) : ''} ${r.note ? '| ' + r.note : ''}</div>
+      </div>
+      <button class="btn btn-danger btn-sm" onclick="deleteReturn('${r.id}')">ડીલીટ</button>
+    </div>
+  `).join('');
+}
+
+function renderWorkers() {
+  const el = document.getElementById('workersList');
+  if (!state.workers.length) {
+    el.innerHTML = '<div class="empty">હજુ કોઈ બહેનનું નામ ઉમેરાયું નથી.</div>';
+    return;
+  }
+  el.innerHTML = state.workers.map(w => {
+    const recs = state.returns.filter(r => r.workerId === w.id);
+    const totalB = recs.reduce((s, r) => s + Number(r.bandha || 0), 0);
+    const totalW = recs.reduce((s, r) => s + Number(r.weight || 0), 0);
+    const totalAmt = recs.reduce((s, r) => s + Number(r.amount || 0), 0);
+    return `
+      <div class="list-item" style="flex-direction:column; align-items:stretch;">
+        <div class="row" style="justify-content:space-between;">
+          <div>
+            <div style="font-weight:800; font-size:16px;">${w.name}</div>
+            <div class="meta">બાંધા: <b>${totalB}</b> | વજન: <b>${totalW.toFixed(2)} kg</b> | કુલ મજૂરી: <b>${fmtRs(totalAmt)}</b></div>
+          </div>
+          <button class="btn btn-success btn-sm" onclick="shareWhatsAppSlip('${w.id}')">💬 WhatsApp સ્લિપ</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function shareWhatsAppSlip(workerId) {
+  const w = state.workers.find(x => x.id === workerId);
+  if (!w) return;
+  const recs = state.returns.filter(r => r.workerId === workerId);
+  const totalB = recs.reduce((s, r) => s + Number(r.bandha || 0), 0);
+  const totalW = recs.reduce((s, r) => s + Number(r.weight || 0), 0);
+  const totalAmt = recs.reduce((s, r) => s + Number(r.amount || 0), 0);
+  const msg = `*લેડીઝ જોબ વર્ક સ્લિપ*\nનામ: ${w.name}\nકુલ બાંધા: ${totalB}\nકુલ વજન: ${totalW.toFixed(2)} kg\nકુલ મજૂરી: ${fmtRs(totalAmt)}\nતારીખ: ${todayIso()}`;
+  const phone = (w.phone || '').replace(/\D/g, '');
+  const url = phone ? `https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(url, '_blank');
+}
+
+function saveFirebaseConfig() {
+  cfg.fbUrl = document.getElementById('fbUrl').value.trim().replace(/\/+$/, '');
+  cfg.fbCode = document.getElementById('fbCode').value.trim() || 'hisab_v2';
+  saveCfg();
+  showToast('✅ Firebase સેટિંગ સેવ થયા');
+  syncSharedEvents();
+}
+
+async function syncSharedEvents() {
+  const q = loadQueue();
+  if (!q.length) {
+    setPill('online', '● સિંક OK');
+    return;
+  }
+  if (!navigator.onLine) {
+    setPill('offline', '● ઓફલાઈન');
+    return;
+  }
+  const base = (cfg.fbUrl || '').replace(/\/+$/, '');
+  if (!base) return;
+  try {
+    const remaining = [];
+    for (const item of q) {
+      const id = item.payload.id;
+      const endpoint = `${base}/sharedStockEvents/${cfg.fbCode}/${id}.json`;
+      const res = await fetch(endpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item.payload)
+      });
+      if (!res.ok) remaining.push(item);
+    }
+    saveQueue(remaining);
+    if (remaining.length === 0) {
+      setPill('online', '● સિંક OK');
+    } else {
+      setPill('offline', '● બાકી: ' + remaining.length);
+    }
+  } catch (e) {
+    setPill('offline', '● ઓફલાઈન');
+  }
+}
+
+function importJsonFile(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = JSON.parse(e.target.result);
+      let importedW = 0, importedR = 0;
+
+      // Support legacy keys cleanly
+      const rawWorkers = data.salaryWorkers || data.workers || data.ladiesWorkers || [];
+      if (Array.isArray(rawWorkers)) {
+        rawWorkers.forEach(w => {
+          const id = w.id || w.workerId || ('w_' + Math.random().toString(36).slice(2,8));
+          const name = w.name || w.workerName || '';
+          if (name && !state.workers.some(x => x.id === id || x.name === name)) {
+            state.workers.push({ id, name, phone: w.phone || w.mobile || '' });
+            importedW++;
+          }
+        });
+      }
+
+      const rawReturns = data.ladiesReturns || data.returnedBandha || data.returns || [];
+      if (Array.isArray(rawReturns)) {
+        rawReturns.forEach(r => {
+          const id = r.id || ('ret_' + Math.random().toString(36).slice(2,9));
+          if (!state.returns.some(x => x.id === id)) {
+            state.returns.push({
+              id,
+              date: r.date || todayIso(),
+              workerId: r.workerId || '',
+              workerName: r.workerName || r.name || 'અજ્ઞાત',
+              bandha: Number(r.bandha || r.qty || 0),
+              weight: Number(r.weight || 0),
+              rate: Number(r.rate || 0),
+              amount: Number(r.amount || 0),
+              note: r.note || '',
+              createdAt: r.createdAt || new Date().toISOString()
+            });
+            importedR++;
+          }
+        });
+      }
+
+      saveState();
+      populateWorkerSelects();
+      renderReturns();
+      renderWorkers();
+      showToast(`✅ ઇમ્પોર્ટ થયું: ${importedW} બહેનો, ${importedR} રિટર્ન`);
+    } catch (err) {
+      showToast('❌ JSON ફાઈલ વાંચવામાં ભૂલ');
+    }
+  };
+  reader.readAsText(file);
+  ev.target.value = '';
+}
+
+function exportJsonBackup() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ladies_hisab_backup_${todayIso()}.json`;
+  a.click();
+  showToast('⬇️ બેકઅપ ડાઉનલોડ થયો');
+}
+
+// Init
+document.getElementById('retDate').value = todayIso();
+document.getElementById('fbUrl').value = cfg.fbUrl;
+document.getElementById('fbCode').value = cfg.fbCode;
+populateWorkerSelects();
+renderReturns();
+updateQueueBadge();
+window.addEventListener('online', syncSharedEvents);
+syncSharedEvents();
+</script>
+</body>
+</html>
