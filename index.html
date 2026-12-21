@@ -1915,6 +1915,59 @@
     }
 
 
+
+    // v123: Sales Cash Holder dropdown (Admin default + Admin Pocket/Wallet only; no Partner/Staff extra options)
+    function getSalesCashRoutingOptions() {
+      const admLbl = appLang === 'en' ? 'Admin (Direct Cash)' : appLang === 'hi' ? 'एडमिन (डायरेक्ट कैश)' : 'એડમિન (ડાયરેક્ટ કેશ)';
+      const pktLbl = appLang === 'en' ? 'Admin Pocket / Wallet' : appLang === 'hi' ? 'एडमिन पॉकेट / वॉलेट' : 'એડમિન પોકેટ / વોલેટ';
+      return [
+        { id: 'admin', label: admLbl },
+        { id: 'admin_pocket', label: pktLbl }
+      ];
+    }
+
+    function renderSalesCashHolderSelectHtml(selectId = 'salesCashHolderSel', selectedVal = 'admin') {
+      const opts = getSalesCashRoutingOptions();
+      const sel = (selectedVal === 'admin_pocket') ? 'admin_pocket' : 'admin';
+      return `
+        <select id="${selectId}" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold text-slate-900">
+          ${opts.map(o => `<option value="${o.id}" ${o.id === sel ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+        </select>
+      `;
+    }
+
+    // Consolidated sales entry normalizer so both 'Sales Entry' and 'Sell Goods to Party' share:
+    // - Source: Godown vs Loaded Pocket
+    // - Multi-item total (saved items + draft item + bandha total, no missing/double count)
+    // - Cash routing: Admin (default) / Admin Pocket
+    // - Bank account + transfer mode
+    // - Offline-first save
+    function normalizeSalesPayload(rawPayload = {}) {
+      const calc = typeof computeConsolidatedSalesTotal === 'function'
+        ? computeConsolidatedSalesTotal(true)
+        : { bandhaAmt: 0, savedTotal: 0, draftTotal: 0, grandTotal: 0 };
+
+      const sourceMode = (rawPayload.sourceMode === 'pocket') ? 'pocket' : 'godown';
+      const pocketKey = sourceMode === 'pocket' ? normalizeCode(rawPayload.pocketKey || 'ADMIN_SELF') : '';
+      const paymentMode = ['cash', 'bank', 'credit'].includes(rawPayload.paymentMode) ? rawPayload.paymentMode : 'cash';
+      const cashHolderId = (rawPayload.cashHolderId === 'admin_pocket') ? 'admin_pocket' : 'admin';
+
+      const savedList = Array.isArray(window._salesMultiItems) ? window._salesMultiItems.slice() : [];
+      const draft = (typeof getCurrentDraftMultiItem === 'function') ? getCurrentDraftMultiItem() : null;
+      const multiItems = draft ? savedList.concat([draft]) : savedList;
+
+      const amount = Number(rawPayload.amount) > 0 ? Number(rawPayload.amount) : calc.grandTotal;
+      return {
+        ...rawPayload,
+        sourceMode,
+        pocketKey,
+        paymentMode,
+        cashHolderId,
+        multiItems,
+        amount
+      };
+    }
+
     // v122: Consolidated Sales Multi-Item Total (No missing/double count), Source Mode, Routing & Pocket Raw Deduction
     if (!Array.isArray(window._salesMultiItems)) window._salesMultiItems = [];
 
