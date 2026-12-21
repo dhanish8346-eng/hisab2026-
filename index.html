@@ -7786,7 +7786,7 @@ function openReadyStockRatesModal() {
         partyId: pp.id,
         purchasePartyId: pp.id,
         partyName: pp.name,
-        itemName: purBillCart.length === 1 ? purBillCart[0].itemName : `${purBillCart.length} આઈટમ બિલ`,
+        itemName: purBillCart.length === 1 ? purBillCart[0].itemName : purBillCart.map(r => r.itemName).filter(Boolean).join(', '),
         qty: purBillCart.reduce((s, r) => s + (Number(r.qty) || 0), 0),
         amount: totalAmt,
         paymentMode: payMode,
@@ -9759,7 +9759,15 @@ function getWorkerBlockReason(workerId) {
     }
 
     function getAllSalesPocketsList() {
-      return (db.staffUsers || [])
+      const adminSum = getStaffSalesPocketSummary(ADMIN_POCKET_ID);
+      const adminEntry = {
+        staffId: ADMIN_POCKET_ID,
+        name: appLang === 'en' ? 'Admin (My Pocket)' : appLang === 'hi' ? 'एडमिन (मेरा पॉकेट)' : 'એડમિન (મારું પોકેટ)',
+        phone: '',
+        isAdminPocket: true,
+        ...adminSum
+      };
+      const staffEntries = (db.staffUsers || [])
         .filter(u => u.status === 'approved' && (u.canSalesOnly === true || u.canFullAccount === true || u.canAccount === true || getStaffSalesPocketSummary(u.id).collectedIn > 0))
         .map(u => {
           const sum = getStaffSalesPocketSummary(u.id);
@@ -9770,6 +9778,7 @@ function getWorkerBlockReason(workerId) {
             ...sum
           };
         });
+      return [adminEntry, ...staffEntries];
     }
 
     function openAddPartnerModal(reopenPartyId, reopenRouteId, isSaleModal) {
@@ -13964,7 +13973,7 @@ function splitBandhaPackets(rawPackets) {
               dir: 'out',
               amount: amt,
               title: dispName(e.partyName || 'પરચેઝ'),
-              sub: `🛒 ${getProduct(e.product).short}${e.note ? ' • ' + dispName(e.note) : ''}`,
+              sub: `🛒 ${escapeHtml(dispName(e.itemName || e.purchaseItemName || getProduct(e.product).short))}${e.note ? ' • ' + dispName(e.note) : ''}`,
               tag: '🛒 Purchase (Cash)'
             });
           } else if (e.kind === 'admin_adj' && e.adjTarget === 'cash') {
@@ -15354,7 +15363,8 @@ function splitBandhaPackets(rawPackets) {
                     <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-1.5 flex-wrap">
                         ${kindBadge}
-                        ${(e.kind === 'sales' || e.kind === 'purchase') ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${prodObj.badgeBg}">${prodObj.short}</span>` : ''}
+                        ${e.kind === 'sales' ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg ${prodObj.badgeBg}">${prodObj.short}</span>` : ''}
+                        ${e.kind === 'purchase' ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-900 border border-slate-300">📦 ${escapeHtml(dispName(e.itemName || e.purchaseItemName || prodObj.short))}</span>` : ''}
                         ${salePaidTickBadge}
                         ${e.isOldDueCollection ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300">🕒 ${appLang === 'en' ? 'Old Due In' : appLang === 'hi' ? 'पुराना बाकी जमा' : 'જૂના પૈસા જમા'}</span>` : ''}
                         ${e.kind === 'cash' ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950">🤝 ${escapeHtml(getHolderDisplayName(e.holderId))}</span>` : ''}
