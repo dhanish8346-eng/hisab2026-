@@ -908,33 +908,113 @@ function renderAll() {
   renderBalanceSheet(t, pDueSum, sDueSum, totCur);
 }
 
+function readLadiesColorPending() {
+  let ldb = null;
+  try { ldb = JSON.parse(localStorage.getItem(LADIES_DATA_KEY) || 'null'); } catch (e) {}
+  const res = { green: 0, red: 0, redeagle: 0, blue: 0, totalWage: 0, vijayPocketB: 0, vijayRet2x: 0 };
+  if (!ldb || !Array.isArray(ldb.workers) || !Array.isArray(ldb.transactions)) return res;
+  const byW = {};
+  ldb.transactions.forEach(t => {
+    const p = (t.product === 'eagle' ? 'redeagle' : (t.product || 'redeagle'));
+    const b = Number(t.bandha || 0);
+    const r = Number(t.rate || (ldb.rates && ldb.rates[p]) || 125);
+    if (!byW[t.workerId]) byW[t.workerId] = { p: { green:0, red:0, redeagle:0, blue:0 }, work: 0, paid: 0 };
+    if (t.type === 'give') {
+      byW[t.workerId].p[p] = (byW[t.workerId].p[p] || 0) + b;
+      byW[t.workerId].work += Number(t.wageAmount != null ? t.wageAmount : (b * r));
+      if (t.fromStaffPocket) res.vijayPocketB -= b;
+    } else if (t.type === 'return') {
+      byW[t.workerId].p[p] = (byW[t.workerId].p[p] || 0) - b;
+      byW[t.workerId].paid += Number(t.paidAmount || 0);
+      if (t.collectedByStaffId === 'stf_9624529384') res.vijayRet2x += b;
+    } else if (t.type === 'pay') {
+      byW[t.workerId].paid += Number(t.paidAmount || 0);
+    } else if (t.type === 'staff_bora_in') {
+      res.vijayPocketB += b;
+    } else if (t.type === 'staff_ret_settle') {
+      res.vijayRet2x -= b;
+    }
+  });
+  Object.values(byW).forEach(w => {
+    ['green','red','redeagle','blue'].forEach(k => {
+      res[k] += Math.max(0, w.p[k] || 0);
+    });
+    res.totalWage += Math.max(0, w.work - w.paid);
+  });
+  res.vijayPocketB = Math.max(0, Math.round(res.vijayPocketB * 100) / 100);
+  res.vijayRet2x = Math.max(0, Math.round(res.vijayRet2x * 100) / 100);
+  return res;
+}
+
 function renderBalanceSheet(t, pDueSum, sDueSum, totCur) {
-  const assets = [
+  const sr = sdb.salesRates || { green: 1250, red: 1240, redeagle: 1950, blue: 1240 };
+  const lPend = readLadiesColorPending();
+
+  const godownMap = {};
+  let godownVal = 0;
+  ['green','red','redeagle','blue'].forEach(k => {
+    const cur = Math.max(0, (t.retStock[k] || 0) + (t.purchaseStock[k] || 0) - (t.salesStock[k] || 0));
+    godownMap[k] = cur;
+    godownVal += cur * Number(sr[k] || 0);
+  });
+
+  let ladies2xVal = 0;
+  ['green','red','redeagle','blue'].forEach(k => {
+    ladies2xVal += (lPend[k] || 0) * 2 * Number(sr[k] || 0);
+  });
+
+  const drawings = Array.isArray(sdb.partnerDrawings) ? sdb.partnerDrawings : [];
+  const drawingsTotal = drawings.reduce((s, d) => s + Number(d.amount || 0), 0);
+
+  const totAssets = godownVal + ladies2xVal + t.rmValue + t.cash + t.bank + t.pocketTotal + sDueSum;
+  const totLiab = pDueSum + (lPend.totalWage || t.bridge.ladiesDueWage || 0);
+  const netPos = totAssets - totLiab;
+
+  document.getElementById('bsTotalAssets').textContent = fmtRs(totAssets);
+  document.getElementById('bsTotalLiab').textContent = '-' + fmtRs(totLiab);
+  document.getElementById('bsNetWorth').textContent = fmtRs(netPos);
+
+  const assetRows = [
+    { lbl: '🏭 ગોડાઉન / રેડી માલ સ્ટોક વેલ્યુ', val: godownVal },
+    { lbl: '👩 લેડીઝ પાસે માલ વેલ્યુ (રિટર્ન 2x ગણતરી)', val: ladies2xVal },
+    { lbl: '📦 રો-મટીરીયલ સ્ટોક કિંમત', val: t.rmValue },
     { lbl: '💵 રોકડ (Cash — લેડીઝ મજૂરી બાદ)', val: t.cash },
     { lbl: '🏦 બેંક બેલેન્સ', val: t.bank },
     { lbl: '👜 સેલ્સ સ્ટાફ પોકેટ', val: t.pocketTotal },
     { lbl: '📈 સેલ્સ ઉધારી (લેવાના બાકી)', val: sDueSum },
-    { lbl: '📦 રો-મટીરીયલ સ્ટોક કિંમત', val: t.rmValue },
-    { lbl: '🧵 લેડીઝ પાસે બાકી બોરા / બાંધા', val: t.bridge.ladiesPendingB, unit: ' બાંધા' },
-    { lbl: '🧺 વિજય ભાઈ પોકેટ (આપવાના / પરત 2x)', val: t.bridge.vijayPocketB, unit: ' બાંધા' }
+    { lbl: '🧺 વિજય ભાઈ પોકેટ (આપવાના / પરત 2x)', val: `${lPend.vijayPocketB} / ${lPend.vijayRet2x} બાંધા`, raw: true }
   ];
-  const liab = [
+
+  const liabRows = [
     { lbl: '🛒 પરચેઝ પાર્ટીઓ (ચૂકવવાના બાકી)', val: pDueSum },
-    { lbl: '👩 લેડીઝ બાકી મજૂરી', val: t.bridge.ladiesDueWage }
+    { lbl: '👩 લેડીઝ બાકી મજૂરી', val: lPend.totalWage || t.bridge.ladiesDueWage || 0 }
   ];
-  const totA = assets.reduce((s, x) => s + (x.unit ? 0 : Number(x.val || 0)), 0);
-  const totL = liab.reduce((s, x) => s + Number(x.val || 0), 0);
 
-  document.getElementById('bsTotalAssets').textContent = fmtRs(totA);
-  document.getElementById('bsTotalLiab').textContent = fmtRs(totL);
-  document.getElementById('bsNetWorth').textContent = fmtRs(totA - totL);
+  const drawHtml = drawings.length
+    ? `<div style="margin-top:8px; padding:10px; border-radius:14px; background:#fff1f2; border:1px solid #fda4af;">
+        <div style="font-weight:900; color:#9f1239; margin-bottom:6px;">🤝 પાર્ટનર ઉપાડ (અલગ ખાતું): ${fmtRs(drawingsTotal)}</div>
+        ${drawings.map(d => `<div style="display:flex; justify-content:space-between; font-size:13px; padding:3px 0;"><span>${d.partnerName || d.name || 'પાર્ટનર'}</span><b>${fmtRs(d.amount)}</b></div>`).join('')}
+       </div>`
+    : '';
 
-  document.getElementById('bsAssetsList').innerHTML = assets.map(a =>
-    `<div class="rm-row"><b>${a.lbl}</b><b>${a.unit ? (a.val + a.unit) : fmtRs(a.val)}</b></div>`
-  ).join('');
-  document.getElementById('bsLiabList').innerHTML = liab.map(l =>
-    `<div class="rm-row"><b>${l.lbl}</b><b style="color:#be123c;">${fmtRs(l.val)}</b></div>`
-  ).join('');
+  const breakdownHtml = `
+    <div style="margin-top:10px; padding:10px; border-radius:14px; background:#f8fafc; border:1px solid #cbd5e1;">
+      <div style="font-weight:900; margin-bottom:6px;">🎨 4 કલર સ્ટોક & લેડીઝ 2x વિગત</div>
+      ${['green','red','redeagle','blue'].map(k => `
+        <div style="display:flex; justify-content:space-between; font-size:12px; padding:4px 0; border-bottom:1px solid #e2e8f0;">
+          <span><b>${k}</b> (@${fmtRs(sr[k])}) — ગોડાઉન: <b>${godownMap[k]}</b> | લેડીઝ: <b>${lPend[k]}</b> (2x=${lPend[k]*2})</span>
+          <b>${fmtRs(godownMap[k]*(sr[k]||0) + lPend[k]*2*(sr[k]||0))}</b>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  document.getElementById('bsAssetsList').innerHTML =
+    assetRows.map(a => `<div class="rm-row"><b>${a.lbl}</b><b>${a.raw ? a.val : fmtRs(a.val)}</b></div>`).join('')
+    + drawHtml + breakdownHtml;
+
+  document.getElementById('bsLiabList').innerHTML =
+    liabRows.map(l => `<div class="rm-row"><b>${l.lbl}</b><b style="color:#be123c;">-${fmtRs(l.val)}</b></div>`).join('');
 }
 
 function refreshBridgeAndRender() {
