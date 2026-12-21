@@ -12241,9 +12241,12 @@ function getRawMaterialStockSummary() {
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('notePh')}</label>
         <div class="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-2.5 mb-2.5 space-y-2">
-          <div class="text-[11px] font-extrabold text-indigo-950">🧶 આ જ બિલમાં રો-મટીરીયલ પણ વેચવું છે? (વૈકલ્પિક)</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[11px] font-extrabold text-indigo-950">🧶 આ જ બિલમાં રો-મટીરીયલ પણ વેચવું છે? (મલ્ટી-આઈટમ)</div>
+            <button type="button" onclick="addPartySaleRawItemRow()" class="text-[10px] font-extrabold bg-indigo-600 text-white px-2.5 py-1 rounded-lg shadow">+ આઈટમ ઉમેરો</button>
+          </div>
           <div class="grid grid-cols-3 gap-1.5">
-            <select id="partySaleRawItemSel" onchange="recalcPartySaleTotal(false)" class="col-span-3 py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
+            <select id="partySaleRawItemSel" onchange="onPartySaleRawItemChange()" class="col-span-3 py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-[11px] font-extrabold">
               <option value="">— રો-મટીરીયલ પસંદ કરો —</option>
               ${rawItemsList.map(rm => `<option value="${rm.id}" data-rate="${Number(rm.rate ?? rm.lastRate) || 0}">${escapeHtml(dispName(rm.name))} (${escapeHtml(rm.unit || '')})</option>`).join('')}
             </select>
@@ -12251,6 +12254,7 @@ function getRawMaterialStockSummary() {
             <input id="partySaleRawRateInp" type="number" step="0.01" inputmode="decimal" oninput="recalcPartySaleTotal(false)" placeholder="રેટ ₹" class="py-1.5 px-2 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold" />
             <input id="partySaleRawAmtInp" type="number" step="0.01" readonly placeholder="₹ 0" class="py-1.5 px-2 rounded-xl border border-indigo-200 bg-indigo-100/60 text-xs font-extrabold text-indigo-950" />
           </div>
+          <div id="partySaleRawCartList" class="space-y-1.5 pt-1"></div>
         </div>
         <input id="partySaleNoteInp" type="text" placeholder="..." class="w-full py-2 px-3 rounded-xl border border-slate-300 text-xs font-semibold mb-3" />
 
@@ -12258,6 +12262,88 @@ function getRawMaterialStockSummary() {
           ${t('saveBtn')}
         </button>
       `);
+    }
+
+
+    let partySaleRawCart = [];
+    function onPartySaleRawItemChange() {
+      const sel = document.getElementById('partySaleRawItemSel');
+      const rateInp = document.getElementById('partySaleRawRateInp');
+      if (sel && rateInp) {
+        const opt = sel.options[sel.selectedIndex];
+        const r = opt ? Number(opt.dataset.rate || 0) : 0;
+        if (r > 0) rateInp.value = String(r);
+      }
+      recalcPartySaleTotal(false);
+    }
+    function renderPartySaleRawCart() {
+      const box = document.getElementById('partySaleRawCartList');
+      if (!box) return;
+      if (!partySaleRawCart.length) {
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = partySaleRawCart.map((it, idx) => `
+        <div class="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-indigo-200 text-[11px]">
+          <span class="font-extrabold text-slate-800">🧶 ${escapeHtml(dispName(it.itemName))} • ${fmtNum(it.qty)} ${escapeHtml(it.unit || '')} × ₹${fmtNum(it.rate)} = ₹${fmtNum(it.amount)}</span>
+          <button type="button" onclick="removePartySaleRawItem(${idx})" class="text-rose-600 font-extrabold px-1.5">✕</button>
+        </div>
+      `).join('');
+    }
+    function addPartySaleRawItemRow() {
+      const sel = document.getElementById('partySaleRawItemSel');
+      const qty = Number(document.getElementById('partySaleRawQtyInp')?.value) || 0;
+      const rate = Number(document.getElementById('partySaleRawRateInp')?.value) || 0;
+      if (!sel || !sel.value || qty <= 0) return showToast('રો-મટીરીયલ અને જથ્થો લખો');
+      const rm = (db.purchaseItems || []).find(x => x.id === sel.value);
+      const amt = Math.round(qty * rate * 100) / 100;
+      partySaleRawCart.push({
+        itemId: sel.value,
+        itemName: rm ? rm.name : sel.options[sel.selectedIndex].text,
+        unit: rm ? (rm.unit || '') : '',
+        qty,
+        rate,
+        amount: amt
+      });
+      sel.value = '';
+      if (document.getElementById('partySaleRawQtyInp')) document.getElementById('partySaleRawQtyInp').value = '';
+      if (document.getElementById('partySaleRawRateInp')) document.getElementById('partySaleRawRateInp').value = '';
+      renderPartySaleRawCart();
+      recalcPartySaleTotal(false);
+    }
+    function removePartySaleRawItem(idx) {
+      partySaleRawCart.splice(idx, 1);
+      renderPartySaleRawCart();
+      recalcPartySaleTotal(false);
+    }
+    async function submitStaffSellingRawLoad(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const sel = document.getElementById('ssbRawItemSel');
+      const qty = Number(document.getElementById('ssbRawQtyInp')?.value) || 0;
+      if (!sel || !sel.value || qty <= 0) return showToast('રો-મટીરીયલ અને જથ્થો લખો');
+      const rm = (db.purchaseItems || []).find(x => x.id === sel.value);
+      const nowTs = Date.now();
+      if (!db.accounts || !Array.isArray(db.accounts.entries)) db.accounts = { entries: [] };
+      db.accounts.entries.push({
+        id: 'acc_' + nowTs + '_spr',
+        kind: 'sales_pocket_in',
+        staffId: staffId,
+        partyName: (db.staffUsers.find(u => u.id === staffId)?.name) || 'એડમિન',
+        purchaseItemId: sel.value,
+        itemName: rm ? rm.name : '',
+        qty: qty,
+        bandha: 0,
+        amount: 0,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: 'પોકેટ રો-મટીરીયલ લોડ: ' + (rm ? rm.name : '') + ' (' + fmtNum(qty) + ')',
+        createdAt: nowTs,
+        createdBy: session.name || '👑 એડમિન'
+      });
+      await cloudAutoPush();
+      openStaffSellingBandhaModal(staffId);
+      renderCurrentView();
+      showToast('✅ પોકેટમાં રો-મટીરીયલ લોડ થયું');
     }
 
     async function submitPartySale(partyId, routeId) {
@@ -12864,6 +12950,21 @@ function getRawMaterialStockSummary() {
             <button type="button" onclick="submitStaffSellingBandhaIn('${targetId}')" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow">
               ✅ સેલિંગ બાંધા જમા કરો
             </button>
+          <div class="mt-3 pt-3 border-t border-indigo-200 space-y-2">
+            <div class="text-xs font-extrabold text-indigo-950">🧶 પોકેટમાં રો-મટીરીયલ પણ લોડ કરો (વૈકલ્પિક)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="ssbRawItemSel" class="py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+                <option value="">— રો-મટીરીયલ પસંદ કરો —</option>
+                ${(db.purchaseItems || []).map(rm => `<option value="${rm.id}">${escapeHtml(dispName(rm.name))} (${escapeHtml(rm.unit || '')})</option>`).join('')}
+              </select>
+              <input id="ssbRawQtyInp" type="number" step="0.001" inputmode="decimal" placeholder="જથ્થો (Qty)"
+                class="py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold" />
+            </div>
+            <button type="button" onclick="submitStaffSellingRawLoad('${targetId}')" class="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow">
+              ✅ પોકેટમાં રો-મટીરીયલ જમા કરો
+            </button>
+          </div>
+
           </div>
         ` : ''}
 
