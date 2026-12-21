@@ -1914,22 +1914,73 @@
       return Math.round(total * 1000) / 1000;
     }
 
-    function recalcSalesModalTotal(items, forceOverwrite) {
+
+    // v122: Consolidated Sales Multi-Item Total (No missing/double count), Source Mode, Routing & Pocket Raw Deduction
+    if (!Array.isArray(window._salesMultiItems)) window._salesMultiItems = [];
+
+    function getCurrentDraftMultiItem() {
+      const sel = document.getElementById('salesRawItemSel');
+      const qty = Number(document.getElementById('salesRawQtyInp')?.value) || 0;
+      const rate = Number(document.getElementById('salesRawRateInp')?.value) || 0;
+      if (!sel || !sel.value || qty <= 0) return null;
+      const name = sel.options[sel.selectedIndex]?.text || sel.value;
+      const total = Math.round(qty * rate * 100) / 100;
+      return { itemId: sel.value, name, qty, rate, total };
+    }
+
+    function computeConsolidatedSalesTotal(includeDraft) {
       const bandha = Number(document.getElementById('salesBandhaInp')?.value) || 0;
       const rate = Number(document.getElementById('salesRateInp')?.value) || 0;
       const bandhaAmt = Math.round(bandha * rate * 100) / 100;
-      const list = Array.isArray(items) ? items : (window._salesMultiItems || []);
-      const itemsTotal = Math.round(list.reduce((s, it) => s + (Number(it.total) || ((Number(it.qty) || 0) * (Number(it.rate) || 0))), 0) * 100) / 100;
-      const grandTotal = Math.round((bandhaAmt + itemsTotal) * 100) / 100;
+
+      const savedList = Array.isArray(window._salesMultiItems) ? window._salesMultiItems : [];
+      const savedTotal = Math.round(savedList.reduce((s, it) => s + (Number(it.total) || ((Number(it.qty) || 0) * (Number(it.rate) || 0))), 0) * 100) / 100;
+
+      const draft = includeDraft ? getCurrentDraftMultiItem() : null;
+      const draftTotal = draft ? (Number(draft.total) || 0) : 0;
+
+      const grandTotal = Math.round((bandhaAmt + savedTotal + draftTotal) * 100) / 100;
+      return { bandhaAmt, savedTotal, draftTotal, grandTotal, savedCount: savedList.length };
+    }
+
+    function addSalesMultiItemToList() {
+      const draft = getCurrentDraftMultiItem();
+      if (!draft) {
+        if (typeof showToast === 'function') showToast('રો-મટીરીયલ અને જથ્થો લખો');
+        return;
+      }
+      window._salesMultiItems.push({
+        id: 'mi_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        ...draft
+      });
+      const qInp = document.getElementById('salesRawQtyInp');
+      const rInp = document.getElementById('salesRawRateInp');
+      if (qInp) qInp.value = '';
+      if (rInp) rInp.value = '';
+      recalcSalesModalTotal(window._salesMultiItems, true);
+      if (typeof renderSalesMultiItemsList === 'function') renderSalesMultiItemsList();
+    }
+
+    function removeSalesMultiItem(id) {
+      window._salesMultiItems = (window._salesMultiItems || []).filter(it => it.id !== id);
+      recalcSalesModalTotal(window._salesMultiItems, true);
+      if (typeof renderSalesMultiItemsList === 'function') renderSalesMultiItemsList();
+    }
+
+    function recalcSalesModalTotal(items, forceOverwrite) {
+      if (Array.isArray(items)) window._salesMultiItems = items;
+      const calc = computeConsolidatedSalesTotal(true);
 
       const prev = document.getElementById('salesGrandTotalPreview');
-      if (prev) prev.textContent = `${fmtRs(bandhaAmt)} + ${fmtRs(itemsTotal)} = ${fmtRs(grandTotal)}`;
+      if (prev) {
+        prev.textContent = `${fmtRs(calc.bandhaAmt)} + ${fmtRs(calc.savedTotal + calc.draftTotal)} = ${fmtRs(calc.grandTotal)}`;
+      }
 
       const amtInp = document.getElementById('salesAmountInp');
       if (amtInp && (forceOverwrite || amtInp.dataset.userEdited !== 'true')) {
-        amtInp.value = grandTotal > 0 ? String(grandTotal) : '';
+        amtInp.value = calc.grandTotal > 0 ? String(calc.grandTotal) : '';
       }
-      return { bandhaAmt, itemsTotal, grandTotal };
+      return calc;
     }
 
     function onSalesModeChange() {
