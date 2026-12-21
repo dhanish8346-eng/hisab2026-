@@ -12188,11 +12188,10 @@ function getRawMaterialStockSummary() {
         <div class="mb-2.5">
           <div class="flex items-center justify-between mb-1">
             <label class="text-[11px] font-extrabold text-amber-950">🤝 ${appLang === 'en' ? 'Cash With Whom?' : appLang === 'hi' ? 'कैश किसके पास आया?' : 'કેશ કોની પાસે આવી?'}</label>
-            <button type="button" onclick="openAddPartnerModal('${partyId || ''}', '${routeId || ''}', ${isSaleModal ? 'true' : 'false'})"
-              class="text-[10px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-lg">+ ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}</button>
-          </div>
+            </div>
           <select id="${prefix}CashHolderSel" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-amber-50/30 text-xs font-extrabold">
-            ${cashHolders.map(h => `<option value="${h.id}">${escapeHtml(h.name)}</option>`).join('')}
+            <option value="admin" selected>${appLang === 'en' ? 'Admin (Direct Cash)' : appLang === 'hi' ? 'एडमिन (डायरेक्ट कैश)' : 'એડમિન (ડાયરેક્ટ કેશ)'}</option>
+            <option value="admin_pocket">${appLang === 'en' ? 'Admin Pocket / Wallet' : appLang === 'hi' ? 'एडमिन पॉकेट / वॉलेट' : 'એડમિન પોકેટ / વોલેટ'}</option>
           </select>
         </div>
 
@@ -12275,6 +12274,14 @@ function getRawMaterialStockSummary() {
       showToast(`🎁 ${fmtNum(db.routeFreePerBandha[routeId])} / ${t('bandha')}`);
     }
 
+    
+    // v124: Direct UI & Multi-Item Total patch for Party Sale & Sales Entry
+    function getPartySaleDraftAmount() {
+      const qty = Number(document.getElementById('partySaleRawQtyInp')?.value) || 0;
+      const rate = Number(document.getElementById('partySaleRawRateInp')?.value) || 0;
+      return qty > 0 ? Math.round(qty * rate * 100) / 100 : 0;
+    }
+    
     function recalcPartySaleTotal(prodChanged, routeId) {
       const prodSel = document.getElementById('partySaleProdSel');
       const bandhaInp = document.getElementById('partySaleBandhaInp');
@@ -15333,10 +15340,6 @@ function splitBandhaPackets(rawPackets) {
                   class="text-[10px] font-extrabold bg-amber-400/25 hover:bg-amber-400/35 text-amber-200 px-2 py-1 rounded-xl border border-amber-300/40">
                   🔄 ${appLang === 'en' ? 'Transfer' : appLang === 'hi' ? 'ट्रांसफर' : 'ટ્રાન્સફર'}
                 </button>
-                <button type="button" onclick="openAddPartnerModal('', '', false)"
-                  class="text-[10px] font-extrabold bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 px-2 py-1 rounded-xl border border-emerald-400/30">
-                  + ${appLang === 'en' ? 'Partner' : appLang === 'hi' ? 'पार्टनर' : 'પાર્ટનર'}
-                </button>
                 <button type="button" onclick="openAddBankAccountModal('', '', false)"
                   class="text-[10px] font-extrabold bg-white/15 hover:bg-white/25 text-white px-2 py-1 rounded-xl border border-white/25">
                   + ${appLang === 'en' ? 'Bank' : appLang === 'hi' ? 'बैंक' : 'બેંક'}
@@ -16295,6 +16298,62 @@ function splitBandhaPackets(rawPackets) {
 <body>
   <div class="no-pr"><button type="button" class="pr-btn" onclick="window.print()">🖨️ પ્રિન્ટ / PDF</button></div>
   ${slipHtml}
+<script>
+    // v124: Ensure Sales Entry modal also shows Admin / Admin Pocket + Bank Account & Transfer Mode
+    (function() {
+      if (window._v124ModalObserverInstalled) return;
+      window._v124ModalObserverInstalled = true;
+      const backdrop = document.getElementById('modalBackdrop');
+      if (!backdrop) return;
+      const obs = new MutationObserver(() => {
+        const box = document.getElementById('modalBox');
+        if (!box) return;
+        const modeSel = box.querySelector('select');
+        const hasSalesEntryTitle = /Sales Entry/i.test(box.innerText || '');
+        if (!hasSalesEntryTitle) return;
+
+        // Add Cash Holder (Admin / Admin Pocket) & Bank selector if missing in Sales Entry
+        if (!box.querySelector('#salesEntryCashHolderSel')) {
+          const amtInp = box.querySelector('#salesAmountInp') || Array.from(box.querySelectorAll('input[type="number"]')).pop();
+          const modeSelect = Array.from(box.querySelectorAll('select')).find(s => /Cash/i.test(s.innerText || ''));
+          if (modeSelect && modeSelect.parentElement) {
+            const wrap = document.createElement('div');
+            wrap.className = 'mt-2 mb-2.5 space-y-2 bg-amber-50/70 border border-amber-200 rounded-2xl p-2.5';
+            const banks = (Array.isArray(db.bankAccounts) && db.bankAccounts.length > 0)
+              ? db.bankAccounts
+              : [{ id: 'bnk_company', name: 'Company Bank' }];
+            wrap.innerHTML = `
+              <div>
+                <label class="block text-[11px] font-extrabold text-amber-950 mb-1">🤝 Cash With Whom? (કેશ કોની પાસે)</label>
+                <select id="salesEntryCashHolderSel" class="w-full py-2 px-2.5 rounded-xl border border-amber-300 bg-white text-xs font-extrabold">
+                  <option value="admin" selected>એડમિન (ડાયરેક્ટ કેશ)</option>
+                  <option value="admin_pocket">એડમિન પોકેટ / વોલેટ</option>
+                </select>
+              </div>
+              <div id="salesEntryBankBox" class="${(modeSelect.value || '').toLowerCase().includes('bank') ? '' : 'hidden'} space-y-1.5">
+                <label class="block text-[11px] font-extrabold text-indigo-950">🏦 Bank Account</label>
+                <select id="salesEntryBankSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+                  ${banks.map(b => `<option value="${escapeHtml(b.id)}">${escapeHtml(dispName(b.name))}</option>`).join('')}
+                </select>
+                <select id="salesEntryTransferSel" class="w-full py-2 px-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-extrabold">
+                  <option value="gpay">Google Pay</option>
+                  <option value="upi">UPI</option>
+                  <option value="neft_rtgs">NEFT / RTGS</option>
+                  <option value="cheque">Cheque</option>
+                </select>
+              </div>
+            `;
+            modeSelect.parentElement.insertBefore(wrap, modeSelect.nextSibling);
+            modeSelect.addEventListener('change', () => {
+              const bBox = box.querySelector('#salesEntryBankBox');
+              if (bBox) bBox.classList.toggle('hidden', !(modeSelect.value || '').toLowerCase().includes('bank'));
+            });
+          }
+        }
+      });
+      obs.observe(backdrop, { childList: true, subtree: true });
+    })();
+</script>
 </body>
 </html>`;
       const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8;' });
