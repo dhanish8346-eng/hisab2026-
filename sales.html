@@ -477,7 +477,10 @@
           <h2>⚖️ બેલેન્સ શીટ (સેલ્સ + લેડીઝ લિંક)</h2>
           <p>કેશ, બેંક, સેલ્સ પોકેટ, રો-મટીરીયલ, લેડીઝ બોરા & વિજય ભાઈ પોકેટ</p>
         </div>
-        <button class="m-btn green" onclick="refreshBridgeAndRender()">🔄 લિંક રિફ્રેશ</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="m-btn amber" onclick="openOpeningStockModal()">📦 ઓપનિંગ સ્ટોક</button>
+          <button class="m-btn green" onclick="refreshBridgeAndRender()">🔄 લિંક રિફ્રેશ</button>
+        </div>
       </div>
       <div class="grid-2" style="margin-bottom:10px;">
         <div class="kpi-card">
@@ -584,6 +587,72 @@
     <div class="grid-2">
       <button class="btn btn-outline" onclick="closeModal('transferModal')">રદ કરો</button>
       <button class="btn btn-amber" onclick="saveTransfer()">ટ્રાન્સફર કરો</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- STAFF PERMISSION & STATUS MODAL -->
+<div class="modal-bg" id="staffModal">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 id="stfModalTitle" style="margin:0; font-size:17px;">સ્ટાફ સેટિંગ્સ</h3>
+      <button class="btn btn-sm btn-outline" onclick="closeModal('staffModal')">✕</button>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label style="font-size:12px; font-weight:700;">સ્ટેટસ (Active / Inactive)</label>
+      <select id="stfActive">
+        <option value="true">✅ એક્ટિવ (Active)</option>
+        <option value="false">⛔ ડીએક્ટિવ (Inactive)</option>
+      </select>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label style="font-size:12px; font-weight:700;">રોલ / એક્સેસ (Role / Access)</label>
+      <select id="stfRole">
+        <option value="sales">🛒 સેલ્સ સ્ટાફ (Sales)</option>
+        <option value="readonly">👁️ રીડ ઓન્લી (Read Only)</option>
+        <option value="partner">🤝 પાર્ટનર (Partner Full Access)</option>
+        <option value="staff">👤 સ્ટાફ (Standard)</option>
+      </select>
+    </div>
+    <div style="margin-bottom:12px; padding:10px; border-radius:12px; background:#f8fafc; border:1px solid #cbd5e1;">
+      <label style="display:flex; align-items:center; gap:8px; font-weight:800; font-size:13px; cursor:pointer;">
+        <input type="checkbox" id="stfSalesEnabled" style="width:auto;">
+        📦 સેલ્સ પોકેટ ચાલુ (મેઈન ડેશબોર્ડ ઉપર બતાવો)
+      </label>
+    </div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('staffModal')">રદ કરો</button>
+      <button class="btn btn-green" onclick="saveStaffSettings()">સેવ કરો</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- OPENING STOCK MODAL -->
+<div class="modal-bg" id="openingStockModal">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="margin:0; font-size:17px;">📦 ઓપનિંગ સ્ટોક (ગોડાઉન & રો-મટીરીયલ)</h3>
+      <button class="btn btn-sm btn-outline" onclick="closeModal('openingStockModal')">✕</button>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div><label style="font-size:12px; font-weight:700;">1. Green (બાંધા)</label><input type="number" id="opGreen" step="0.01"></div>
+      <div><label style="font-size:12px; font-weight:700;">2. Red (બાંધા)</label><input type="number" id="opRed" step="0.01"></div>
+      <div><label style="font-size:12px; font-weight:700;">3. Red+Eagle (બાંધા)</label><input type="number" id="opEagle" step="0.01"></div>
+      <div><label style="font-size:12px; font-weight:700;">4. Blue (બાંધા)</label><input type="number" id="opBlue" step="0.01"></div>
+    </div>
+    <div style="margin-bottom:8px;">
+      <label style="font-size:12px; font-weight:700;">રો-મટીરીયલ સ્ટોક કુલ કિંમત (₹)</label>
+      <input type="number" id="opRmValue" step="1">
+    </div>
+    <div class="grid-2" style="margin-bottom:10px;">
+      <div><label style="font-size:12px; font-weight:700;">ઓપનિંગ કેશ (₹)</label><input type="number" id="opCash" step="1"></div>
+      <div><label style="font-size:12px; font-weight:700;">ઓપનિંગ બેંક (₹)</label><input type="number" id="opBank" step="1"></div>
+    </div>
+    <div class="grid-2">
+      <button class="btn btn-outline" onclick="closeModal('openingStockModal')">રદ કરો</button>
+      <button class="btn btn-green" onclick="saveOpeningStock()">સેવ કરો</button>
     </div>
   </div>
 </div>
@@ -713,7 +782,7 @@ function readLadiesBridge() {
 function computeTotals() {
   const entries = (sdb.accounts && sdb.accounts.entries) || [];
   const bridge = readLadiesBridge();
-  let cash = 0, bank = 0, sales = 0, purchase = 0, expense = 0, income = 0;
+  let cash = Number(sdb.openingCash || 0), bank = Number(sdb.openingBank || 0), sales = 0, purchase = 0, expense = 0, income = 0;
   let adjAddB = 0, adjAddRs = 0, adjSubB = 0, adjSubRs = 0;
   const pocketMap = {};
   (sdb.staffUsers || []).forEach(s => { pocketMap[s.id] = { rs: 0, bandha: 0, packets: 0 }; });
@@ -801,6 +870,9 @@ function computeTotals() {
   (sdb.purchaseItems || []).forEach(it => {
     rmValue += Math.max(0, rmStock[it.id] || 0) * Number(it.rate || 0);
   });
+  if (sdb.openingRmValue != null && Number(sdb.openingRmValue) > 0 && rmValue === 0) {
+    rmValue = Number(sdb.openingRmValue);
+  }
 
   return {
     cash, bank, pocketTotal, totalBalance: cash + bank + pocketTotal,
@@ -826,8 +898,12 @@ function renderAll() {
   document.getElementById('kpiExpense').textContent = fmtRs(t.expense);
   document.getElementById('kpiIncome').textContent = fmtRs(t.income);
 
-  const staffs = [{ id: 'admin', name: 'એડમિન (મારું પોકેટ)' }, ...(sdb.staffUsers || [])];
-  document.getElementById('pocketStaffList').innerHTML = staffs.map(s => {
+  const allStaffs = [{ id: 'admin', name: 'એડમિન (મારું પોકેટ)', active: true, salesEnabled: true, role: 'admin' }, ...(sdb.staffUsers || [])];
+  const visiblePocketStaffs = allStaffs.filter(s => {
+    if (s.id === 'admin') return true;
+    return (s.active !== false) && (s.salesEnabled === true) && (s.role !== 'readonly');
+  });
+  document.getElementById('pocketStaffList').innerHTML = visiblePocketStaffs.map(s => {
     const pk = t.pocketMap[s.id] || { rs: 0, bandha: 0, packets: 0 };
     return `
       <div class="pocket-row">
@@ -952,8 +1028,10 @@ function renderBalanceSheet(t, pDueSum, sDueSum, totCur) {
 
   const godownMap = {};
   let godownVal = 0;
+  const opB = sdb.openingBandhaStock || { green: 0, red: 0, redeagle: 0, blue: 0 };
   ['green','red','redeagle','blue'].forEach(k => {
-    const cur = Math.max(0, (t.retStock[k] || 0) + (t.purchaseStock[k] || 0) - (t.salesStock[k] || 0));
+    const base = Math.max(0, (t.retStock[k] || 0) + (t.purchaseStock[k] || 0) - (t.salesStock[k] || 0));
+    const cur = base > 0 ? base : Number(opB[k] || 0);
     godownMap[k] = cur;
     godownVal += cur * Number(sr[k] || 0);
   });
@@ -1126,14 +1204,89 @@ function renderVouchers() {
   }).join('') || '<div class="empty">કોઈ વાઉચર નથી.</div>';
 }
 
+let editingStaffId = null;
+
 function renderStaffAndRates() {
   const sr = sdb.salesRates || {};
   document.getElementById('salesRatesBox').innerHTML = ['green','red','redeagle','blue'].map(k =>
     `<div class="rm-row"><b>${k}</b><b>${fmtRs(sr[k] || 0)}</b></div>`
   ).join('');
-  document.getElementById('staffList').innerHTML = (sdb.staffUsers || []).map(s =>
-    `<div class="rm-row"><b>🧑 ${s.name}</b><span class="badge b-ok">${s.role || 'staff'}</span></div>`
-  ).join('') || '<div class="empty">કોઈ સ્ટાફ નથી.</div>';
+
+  const staffs = sdb.staffUsers || [];
+  document.getElementById('staffList').innerHTML = staffs.map((s, idx) => {
+    const isActive = s.active !== false;
+    const isSales = s.salesEnabled !== false && s.role !== 'readonly';
+    const roleLabel = s.role === 'partner' ? '🤝 પાર્ટનર (Full Access)' : (s.role === 'readonly' ? '👁️ રીડ ઓન્લી' : '🛒 સેલ્સ / સ્ટાફ');
+    return `
+      <div class="rm-row" style="flex-direction:column; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:6px;">
+          <div style="cursor:pointer;" onclick="openStaffModal('${s.id}')">
+            <b>🧑 ${s.name}</b>
+            <span class="badge ${isActive ? 'b-ok' : 'due'}" style="margin-left:6px;">${isActive ? 'એક્ટિવ' : 'ડીએક્ટિવ'}</span>
+            <span class="badge b-prod" style="margin-left:4px;">${roleLabel}</span>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="openStaffModal('${s.id}')">⚙️ સેટિંગ્સ</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; width:100%;">
+          <button class="btn btn-sm ${isActive ? 'btn-outline' : 'btn-green'}" onclick="toggleStaffActive('${s.id}')">${isActive ? '⛔ ડીએક્ટિવ કરો' : '✅ એક્ટિવ કરો'}</button>
+          <button class="btn btn-sm ${isSales ? 'btn-amber' : 'btn-green'}" onclick="toggleStaffSales('${s.id}')">${isSales ? '🔒 સેલ્સ બંધ કરો' : '📦 સેલ્સ ચાલુ કરો'}</button>
+          <button class="btn btn-sm btn-outline" onclick="setStaffRoleQuick('${s.id}','readonly')">👁️ રીડ ઓન્લી</button>
+          <button class="btn btn-sm btn-blue" onclick="setStaffRoleQuick('${s.id}','partner')">🤝 પાર્ટનર Full</button>
+        </div>
+      </div>
+    `;
+  }).join('') || '<div class="empty">કોઈ સ્ટાફ નથી.</div>';
+}
+
+function openStaffModal(staffId) {
+  const s = (sdb.staffUsers || []).find(x => x.id === staffId);
+  if (!s) return;
+  editingStaffId = staffId;
+  document.getElementById('stfModalTitle').textContent = `⚙️ ${s.name} — સેટિંગ્સ`;
+  document.getElementById('stfActive').value = String(s.active !== false);
+  document.getElementById('stfRole').value = s.role || 'sales';
+  document.getElementById('stfSalesEnabled').checked = (s.salesEnabled !== false && s.role !== 'readonly');
+  document.getElementById('staffModal').classList.add('open');
+}
+
+function saveStaffSettings() {
+  const s = (sdb.staffUsers || []).find(x => x.id === editingStaffId);
+  if (!s) return;
+  s.active = document.getElementById('stfActive').value === 'true';
+  s.role = document.getElementById('stfRole').value;
+  s.salesEnabled = document.getElementById('stfSalesEnabled').checked;
+  if (s.role === 'readonly') s.salesEnabled = false;
+  saveSalesDb();
+  closeModal('staffModal');
+  renderAll();
+  showToast(`✅ ${s.name} ના સેટિંગ્સ સેવ થયા`);
+}
+
+function toggleStaffActive(staffId) {
+  const s = (sdb.staffUsers || []).find(x => x.id === staffId);
+  if (!s) return;
+  s.active = !(s.active !== false);
+  saveSalesDb(); renderAll();
+  showToast(`${s.name}: ${s.active ? 'એક્ટિવ' : 'ડીએક્ટિવ'}`);
+}
+
+function toggleStaffSales(staffId) {
+  const s = (sdb.staffUsers || []).find(x => x.id === staffId);
+  if (!s) return;
+  const cur = (s.salesEnabled !== false && s.role !== 'readonly');
+  s.salesEnabled = !cur;
+  if (s.salesEnabled && s.role === 'readonly') s.role = 'sales';
+  saveSalesDb(); renderAll();
+  showToast(`${s.name}: સેલ્સ ${s.salesEnabled ? 'ચાલુ' : 'બંધ'}`);
+}
+
+function setStaffRoleQuick(staffId, role) {
+  const s = (sdb.staffUsers || []).find(x => x.id === staffId);
+  if (!s) return;
+  s.role = role;
+  s.salesEnabled = (role !== 'readonly');
+  saveSalesDb(); renderAll();
+  showToast(`${s.name}: ${role === 'partner' ? 'પાર્ટનર Full Access' : 'રીડ ઓન્લી'}`);
 }
 
 function openEntryModal(kind, partyId = '') {
@@ -1255,9 +1408,23 @@ function importJson(ev) {
   r.onload = e => {
     try {
       const d = JSON.parse(e.target.result);
-      ['companyCode','activeProduct','rates','salesRates','routeFreePerBandha','staffUsers','salesRoutes','salesParties','purchaseParties','purchaseItems','partners','bankAccounts','deletedEntryIds','salaryWorkers','salaryPocketEntries','partnerDrawings'].forEach(k => {
+      ['companyCode','activeProduct','rates','salesRates','routeFreePerBandha','staffUsers','salesRoutes','salesParties','purchaseParties','purchaseItems','partners','bankAccounts','deletedEntryIds','salaryWorkers','salaryPocketEntries','partnerDrawings','openingCash','openingBank','openingBandhaStock','openingRmValue'].forEach(k => {
         if (d[k] !== undefined) sdb[k] = d[k];
       });
+      if (Array.isArray(sdb.staffUsers)) {
+        const entries = (d.accounts && d.accounts.entries) || [];
+        const activePocketIds = new Set();
+        entries.forEach(e => {
+          if ((e.kind === 'sales' && e.paymentMode === 'pocket') || e.kind === 'sales_pocket_in') {
+            if (e.staffId) activePocketIds.add(e.staffId);
+          }
+        });
+        sdb.staffUsers = sdb.staffUsers.map(s => ({
+          ...s,
+          active: s.active !== false,
+          salesEnabled: typeof s.salesEnabled === 'boolean' ? s.salesEnabled : (s.role === 'sales' && activePocketIds.has(s.id))
+        }));
+      }
       if (d.accounts && Array.isArray(d.accounts.entries)) sdb.accounts = { entries: d.accounts.entries };
       saveSalesDb(); renderAll();
       showToast(`✅ લોડ થયું: ${(sdb.salesParties||[]).length} પાર્ટી, ${((sdb.accounts||{}).entries||[]).length} વાઉચર`);
@@ -1296,6 +1463,34 @@ async function syncReturnsNow() {
     }
     chip.textContent = '● લાઈવ સિંક ચાલુ';
   } catch (e) { chip.textContent = '● સિંક બાકી'; }
+}
+
+
+function openOpeningStockModal() {
+  const opB = sdb.openingBandhaStock || { green: 0, red: 0, redeagle: 0, blue: 0 };
+  document.getElementById('opGreen').value = opB.green || 0;
+  document.getElementById('opRed').value = opB.red || 0;
+  document.getElementById('opEagle').value = opB.redeagle || 0;
+  document.getElementById('opBlue').value = opB.blue || 0;
+  document.getElementById('opRmValue').value = sdb.openingRmValue || 0;
+  document.getElementById('opCash').value = sdb.openingCash || 0;
+  document.getElementById('opBank').value = sdb.openingBank || 0;
+  document.getElementById('openingStockModal').classList.add('open');
+}
+function saveOpeningStock() {
+  sdb.openingBandhaStock = {
+    green: Number(document.getElementById('opGreen').value || 0),
+    red: Number(document.getElementById('opRed').value || 0),
+    redeagle: Number(document.getElementById('opEagle').value || 0),
+    blue: Number(document.getElementById('opBlue').value || 0)
+  };
+  sdb.openingRmValue = Number(document.getElementById('opRmValue').value || 0);
+  sdb.openingCash = Number(document.getElementById('opCash').value || 0);
+  sdb.openingBank = Number(document.getElementById('opBank').value || 0);
+  saveSalesDb();
+  closeModal('openingStockModal');
+  renderAll();
+  showToast('✅ ઓપનિંગ સ્ટોક સેવ થયો');
 }
 
 document.getElementById('routeDate').value = todayIso();
