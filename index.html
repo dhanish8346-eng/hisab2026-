@@ -3226,13 +3226,25 @@ function resolvePayerForCurrentSession(selectId) {
         </select>
 
         <div class="bg-slate-950 text-white rounded-2xl p-3 mb-3 text-xs space-y-2">
-          <div onclick="openStaffBoraDetailModal('${selStaffId}', 'given')" class="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition">
-            <span class="text-slate-200 font-bold">📤 ${appLang === 'en' ? 'Give Pocket Bal (Tap for Ladies):' : appLang === 'hi' ? 'देने का पॉकेट शेष (लिस्ट देखें):' : 'આપેલ માલ પોકેટ બાકી (કોને દીધા →):'}</span>
-            <span class="text-sm font-extrabold ${sum.balBandha >= 0 ? 'text-amber-300' : 'text-rose-300'}">${fmtNum(sum.balBandha)} ${t('bandha')} (${fmtNum(sum.balWeight)} kg)</span>
+          <div onclick="openStaffBoraDetailModal('${selStaffId}', 'given')" class="flex items-center justify-between gap-2 bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition">
+            <div class="min-w-0">
+              <div class="text-slate-200 font-bold">📤 ${appLang === 'en' ? 'Give Pocket Bal (Tap for Ladies):' : appLang === 'hi' ? 'देने का पॉकेट शेष (लिस्ट देखें):' : 'આપેલ માલ પોકેટ બાકી (કોને દીધા →):'}</div>
+              ${sum.balWeight < 0 ? `<div class="text-[9px] font-bold text-amber-300/90 mt-0.5">${appLang === 'en' ? 'Weight mismatch (settle without kg). Focus on Bandha.' : appLang === 'hi' ? 'वजन में अंतर (kg बिना सेटल हुआ) — बांधा देखें।' : 'અગાઉ kg વગર સેટલ કરવાથી વજન માઈનસ છે — બાંધા જ સાચા છે.'}</div>` : ''}
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-extrabold ${sum.balBandha >= 0 ? 'text-amber-300' : 'text-rose-300'}">${fmtNum(sum.balBandha)} ${t('bandha')}</div>
+              ${sum.balWeight !== 0 ? `<div class="text-[10px] font-bold ${sum.balWeight < 0 ? 'text-rose-300/80' : 'text-slate-300'}">${fmtNum(sum.balWeight)} kg</div>` : ''}
+            </div>
           </div>
-          <div onclick="openStaffBoraDetailModal('${selStaffId}', 'returned')" class="flex items-center justify-between bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition border-t border-white/15">
-            <span class="text-emerald-300 font-bold">📥 ${appLang === 'en' ? 'Return Pocket 2x (Tap for Ladies):' : appLang === 'hi' ? 'रिटर्न पॉकेट 2x (लिस्ट देखें):' : 'રિટર્ન પોકેટ 2x (કોના લીધા →):'}</span>
-            <span class="text-base font-extrabold text-emerald-300">${fmtNum(Math.max(0, sum.retBalBandha))} ${t('bandha')} (${fmtNum(sum.retBalWeight)} kg)</span>
+          <div onclick="openStaffBoraDetailModal('${selStaffId}', 'returned')" class="flex items-center justify-between gap-2 bg-white/5 hover:bg-white/10 rounded-xl px-2.5 py-2 cursor-pointer transition border-t border-white/15">
+            <div class="min-w-0">
+              <div class="text-emerald-300 font-bold">📥 ${appLang === 'en' ? 'Return Pocket 2x (Tap for Ladies):' : appLang === 'hi' ? 'रिटर्न पॉकेट 2x (लिस्ट देखें):' : 'રિટર્ન પોકેટ 2x (કોના લીધા →):'}</div>
+              <div class="text-[9px] font-bold text-emerald-200/80 mt-0.5">${appLang === 'en' ? `${fmtNum(Math.max(0, sum.retBalBandha))} = ${fmtNum(Math.max(0, sum.retBalBandha) / 2)} given bora (2x)` : appLang === 'hi' ? `${fmtNum(Math.max(0, sum.retBalBandha))} बांधा = ${fmtNum(Math.max(0, sum.retBalBandha) / 2)} दिए बोरे (2x)` : `${fmtNum(Math.max(0, sum.retBalBandha))} બાંધા = ${fmtNum(Math.max(0, sum.retBalBandha) / 2)} બોરાનું રિટર્ન (2x)`}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-base font-extrabold text-emerald-300">${fmtNum(Math.max(0, sum.retBalBandha))} ${t('bandha')}</div>
+              ${sum.retBalWeight > 0 ? `<div class="text-[10px] font-bold text-emerald-200/80">${fmtNum(sum.retBalWeight)} kg</div>` : ''}
+            </div>
           </div>
           <div class="flex flex-wrap gap-1 pt-1 border-t border-white/10">
             ${PRODUCTS.map(p => {
@@ -3317,11 +3329,22 @@ function resolvePayerForCurrentSession(selectId) {
       showToast(`✅ +${fmtNum(bandha)} ${t('bandha')}`);
     }
 
+    function onStaffRetSettleProdChange(staffId) {
+      const pid = document.getElementById('sbRetSettleProdSel')?.value || 'green';
+      const pb = getStaffBoraPocketSummary(staffId, pid) || {};
+      const bInp = document.getElementById('sbRetSettleBandhaInp');
+      const wInp = document.getElementById('sbRetSettleWeightInp');
+      if (bInp) bInp.value = (pb.retBalBandha > 0) ? pb.retBalBandha : '';
+      if (wInp) wInp.value = (pb.retBalWeight > 0) ? pb.retBalWeight : '';
+    }
+
     function openStaffReturnSettleModal(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = (db.staffUsers || []).find(u => u.id === staffId);
       if (!stf) return;
       const sum = getStaffBoraPocketSummary(staffId);
+      const defaultRetProd = (PRODUCTS.find(p => (sum.byProd[p.id]?.retBalBandha || 0) > 0) || PRODUCTS[0]).id;
+      const defPb = sum.byProd[defaultRetProd] || {};
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
@@ -3333,22 +3356,22 @@ function resolvePayerForCurrentSession(selectId) {
         </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('selectProductLbl')}</label>
-        <select id="sbRetSettleProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+        <select id="sbRetSettleProdSel" onchange="onStaffRetSettleProdChange('${staffId}')" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
           ${PRODUCTS.map(p => {
             const pb = sum.byProd[p.id];
-            return `<option value="${p.id}">${getProdFullName(p)} (${appLang === 'en' ? 'Pocket:' : appLang === 'hi' ? 'पॉकेट:' : 'પોકેટ:'} ${fmtNum(Math.max(0, pb.retBalBandha))} ${t('bandha')})</option>`;
+            return `<option value="${p.id}" ${p.id === defaultRetProd ? 'selected' : ''}>${getProdFullName(p)} (${appLang === 'en' ? 'Pocket:' : appLang === 'hi' ? 'पॉकेट:' : 'પોકેટ:'} ${fmtNum(Math.max(0, pb.retBalBandha))} ${t('bandha')})</option>`;
           }).join('')}
         </select>
 
         <div class="grid grid-cols-2 gap-2 mb-2.5">
           <div>
             <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('bandhaCountOpt')} *</label>
-            <input id="sbRetSettleBandhaInp" type="number" inputmode="numeric" value="${sum.retBalBandha > 0 ? sum.retBalBandha : ''}" placeholder="0"
+            <input id="sbRetSettleBandhaInp" type="number" inputmode="numeric" value="${defPb.retBalBandha > 0 ? defPb.retBalBandha : ''}" placeholder="0"
               class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
           </div>
           <div>
             <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('weightKgReq')}</label>
-            <input id="sbRetSettleWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0"
+            <input id="sbRetSettleWeightInp" type="number" step="0.001" inputmode="decimal" value="${defPb.retBalWeight > 0 ? defPb.retBalWeight : ''}" placeholder="0"
               class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
           </div>
         </div>
@@ -3402,6 +3425,8 @@ function resolvePayerForCurrentSession(selectId) {
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
       showToast("✅");
+    }
+
     async function clearStaffReturnPocketGhost(staffId) {
       if (!session || session.role !== 'admin') return;
       const stf = (db.staffUsers || []).find(u => u.id === staffId);
@@ -3420,6 +3445,7 @@ function resolvePayerForCurrentSession(selectId) {
             staffName: stf.name,
             staffPhone: stf.phone || '',
             type: 'staff_ret_settle',
+            skipMainStock: true,
             product: p.id,
             bandha: rb,
             weight: rw,
@@ -3439,8 +3465,57 @@ function resolvePayerForCurrentSession(selectId) {
       await cloudAutoPush();
       openStaffBoraPocketModal(staffId);
       renderCurrentView();
-      showToast('✅ 2x Pocket Reset to 0');
+      showToast('✅ 2x પોકેટ ઝીરો થઈ ગયું');
     }
+
+    function onStaffBoraSettleProdChange(staffId) {
+      const pid = document.getElementById('sbSettleProdSel')?.value || 'green';
+      const pb = getStaffBoraPocketSummary(staffId, pid) || {};
+      const bInp = document.getElementById('sbSettleBandhaInp');
+      const wInp = document.getElementById('sbSettleWeightInp');
+      if (bInp) bInp.value = (pb.balBandha > 0) ? pb.balBandha : '';
+      if (wInp) wInp.value = (pb.balWeight > 0) ? pb.balWeight : '';
+    }
+
+    async function clearStaffGivenPocketGhost(staffId) {
+      if (!session || session.role !== 'admin') return;
+      const stf = (db.staffUsers || []).find(u => u.id === staffId);
+      if (!stf) return;
+      const sum = getStaffBoraPocketSummary(staffId);
+      const nowTs = Date.now();
+      let addedAny = false;
+      PRODUCTS.forEach(p => {
+        const gb = Math.round((Number(sum.byProd[p.id]?.balBandha) || 0) * 1000) / 1000;
+        const gw = Math.round((Number(sum.byProd[p.id]?.balWeight) || 0) * 1000) / 1000;
+        if (gb !== 0 || gw !== 0) {
+          db.transactions.push({
+            id: 'tx_' + nowTs + '_gclr_' + p.id + '_' + Math.random().toString(36).slice(2, 5),
+            workerId: null,
+            staffId: stf.id,
+            staffName: stf.name,
+            staffPhone: stf.phone || '',
+            type: 'staff_bora_settle',
+            settleMode: 'clear_pocket_only',
+            product: p.id,
+            bandha: gb,
+            weight: gw,
+            rate: 0,
+            wageAmount: 0,
+            paidAmount: 0,
+            date: getTodayISO(),
+            time: getNowTime24(),
+            note: 'આપેલ પોકેટ ઝીરો (બાંધા + વજન ક્લિયર)',
+            createdAt: nowTs,
+            createdBy: session.name || '👑 એડમિન'
+          });
+          addedAny = true;
+        }
+      });
+      if (!addedAny) return showToast('0');
+      await cloudAutoPush();
+      openStaffBoraPocketModal(staffId);
+      renderCurrentView();
+      showToast('✅ આપેલ પોકેટ ઝીરો થઈ ગયું');
     }
 
     function openStaffBoraSettleModal(staffId) {
@@ -3448,6 +3523,8 @@ function resolvePayerForCurrentSession(selectId) {
       const stf = (db.staffUsers || []).find(u => u.id === staffId);
       if (!stf) return;
       const sum = getStaffBoraPocketSummary(staffId);
+      const defaultGiveProd = (PRODUCTS.find(p => (sum.byProd[p.id]?.balBandha || 0) !== 0) || PRODUCTS[0]).id;
+      const defPb = sum.byProd[defaultGiveProd] || {};
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
@@ -3459,10 +3536,10 @@ function resolvePayerForCurrentSession(selectId) {
         </div>
 
         <label class="block text-xs font-bold text-slate-700 mb-1">${t('selectProductLbl')}</label>
-        <select id="sbSettleProdSel" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
+        <select id="sbSettleProdSel" onchange="onStaffBoraSettleProdChange('${staffId}')" class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold mb-2.5">
           ${PRODUCTS.map(p => {
             const pb = sum.byProd[p.id];
-            return `<option value="${p.id}">${getProdFullName(p)} (${t('pending')}: ${fmtNum(pb.balBandha)} ${t('bandha')})</option>`;
+            return `<option value="${p.id}" ${p.id === defaultGiveProd ? 'selected' : ''}>${getProdFullName(p)} (${t('pending')}: ${fmtNum(pb.balBandha)} ${t('bandha')})</option>`;
           }).join('')}
         </select>
 
@@ -3475,12 +3552,12 @@ function resolvePayerForCurrentSession(selectId) {
         <div class="grid grid-cols-2 gap-2 mb-2.5">
           <div>
             <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('bandhaCountOpt')} *</label>
-            <input id="sbSettleBandhaInp" type="number" inputmode="numeric" value="${sum.balBandha > 0 ? sum.balBandha : ''}" placeholder="20"
+            <input id="sbSettleBandhaInp" type="number" inputmode="numeric" value="${defPb.balBandha > 0 ? defPb.balBandha : ''}" placeholder="20"
               class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
           </div>
           <div>
             <label class="block text-[11px] font-bold text-slate-700 mb-1">${t('weightKgReq')}</label>
-            <input id="sbSettleWeightInp" type="number" step="0.001" inputmode="decimal" placeholder="0"
+            <input id="sbSettleWeightInp" type="number" step="0.001" inputmode="decimal" value="${defPb.balWeight > 0 ? defPb.balWeight : ''}" placeholder="0"
               class="w-full py-2 px-2.5 rounded-xl border border-slate-300 text-xs font-extrabold" />
           </div>
         </div>
@@ -3491,6 +3568,10 @@ function resolvePayerForCurrentSession(selectId) {
         <button type="button" onclick="submitStaffBoraSettle('${staffId}')"
           class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow">
           ✅ ${appLang === 'en' ? 'Save Settlement' : appLang === 'hi' ? 'सेटलमेंट सेव करें' : 'સેટલમેન્ટ સેવ કરો'}
+        </button>
+        <button type="button" onclick="clearStaffGivenPocketGhost('${staffId}')"
+          class="mt-2 w-full py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 text-xs font-extrabold">
+          🧹 ${appLang === 'en' ? 'Reset Give Pocket to 0 (Bandha + Weight)' : appLang === 'hi' ? 'देने का पॉकेट 0 करें (बांधा + वजन)' : 'ફક્ત અટકેલું આપેલ પોકેટ ઝીરો કરો (બાંધા + વજન)'}
         </button>
       `);
     }
@@ -3812,8 +3893,10 @@ function resolvePayerForCurrentSession(selectId) {
         } else if (tx.type === 'return') {
           const deductW = Math.round((w + sh) * 1000) / 1000;
           byProd[pid].bandha -= b;
-          byProd[pid].shortageWeight = Math.round((byProd[pid].shortageWeight + sh) * 1000) / 1000;
-          totalShortageWeight = Math.round((totalShortageWeight + sh) * 1000) / 1000;
+          if (!tx.skipShortageReport) {
+            byProd[pid].shortageWeight = Math.round((byProd[pid].shortageWeight + sh) * 1000) / 1000;
+            totalShortageWeight = Math.round((totalShortageWeight + sh) * 1000) / 1000;
+          }
           byProd[pid].earned += wage;
           byProd[pid].paid += paid;
           totalEarned += wage;
@@ -4488,6 +4571,9 @@ function resolvePayerForCurrentSession(selectId) {
       const activeSoc = selectedSocietyFilter || 'ALL';
       const mode = filterMode || 'both'; // 'both' | 'date' | 'society'
 
+      const useDateFilter = (mode === 'both' || mode === 'date') && activeDate !== 'ALL';
+      const useSocFilter = (mode === 'both' || mode === 'society') && activeSoc !== 'ALL';
+
       const dateTotalsMap = {};
       const socTotalsMap = {};
       const workerRecords = [];
@@ -4536,9 +4622,6 @@ function resolvePayerForCurrentSession(selectId) {
           }
           if (lb > 0 || lw > 0) {
             pendingLots.push({ date: lot.date, bandha: lb, weight: lw });
-            if (lot.date && lb > 0) {
-              dateTotalsMap[lot.date] = (dateTotalsMap[lot.date] || 0) + lb;
-            }
           }
         });
 
@@ -4546,11 +4629,24 @@ function resolvePayerForCurrentSession(selectId) {
         const socId = w.societyId || 'no_soc';
         const socName = soc ? soc.name : (appLang === 'en' ? 'Other' : appLang === 'hi' ? 'अन्य' : 'અન્ય');
 
-        if (pb > 0) {
+        // Date dropdown totals respect the active Society filter
+        if (!useSocFilter || socId === activeSoc) {
+          pendingLots.forEach(lot => {
+            if (lot.date && lot.bandha > 0) {
+              dateTotalsMap[lot.date] = (dateTotalsMap[lot.date] || 0) + lot.bandha;
+            }
+          });
+        }
+
+        // Society dropdown totals respect the active Date filter
+        const socBandhaCount = useDateFilter
+          ? pendingLots.filter(x => x.date === activeDate).reduce((acc, x) => acc + x.bandha, 0)
+          : pb;
+        if (socBandhaCount > 0) {
           socTotalsMap[socId] = {
             id: socId,
             name: socName,
-            bandha: (socTotalsMap[socId]?.bandha || 0) + pb
+            bandha: (socTotalsMap[socId]?.bandha || 0) + socBandhaCount
           };
         }
 
@@ -4565,9 +4661,6 @@ function resolvePayerForCurrentSession(selectId) {
         });
       });
 
-      const useDateFilter = (mode === 'both' || mode === 'date') && activeDate !== 'ALL';
-      const useSocFilter = (mode === 'both' || mode === 'society') && activeSoc !== 'ALL';
-
       const list = [];
       let sumBandha = 0;
       let sumWeight = 0;
@@ -4581,12 +4674,13 @@ function resolvePayerForCurrentSession(selectId) {
           sumBandha += rec.pb;
           sumWeight = Math.round((sumWeight + rec.pw) * 1000) / 1000;
           sumWage = Math.round((sumWage + estWage) * 100) / 100;
-          list.push({
+            list.push({
             workerId: rec.workerId,
             name: rec.name,
             societyName: rec.societyName,
             bandha: rec.pb,
             weight: rec.pw,
+            liveBandha: rec.pb,
             wage: estWage,
             dates: [...new Set(rec.pendingLots.map(x => x.date).filter(Boolean))]
           });
@@ -4605,6 +4699,7 @@ function resolvePayerForCurrentSession(selectId) {
               societyName: rec.societyName,
               bandha: dB,
               weight: dW,
+              liveBandha: rec.pb,
               wage: estWage,
               dates: [activeDate]
             });
@@ -4615,10 +4710,21 @@ function resolvePayerForCurrentSession(selectId) {
       const availableDates = Object.keys(dateTotalsMap)
         .filter(dt => (dateTotalsMap[dt] || 0) > 0)
         .sort((a, b) => String(b).localeCompare(String(a)));
+      if (useDateFilter && !availableDates.includes(activeDate)) {
+        availableDates.unshift(activeDate);
+      }
 
       const availableSocs = Object.values(socTotalsMap)
         .filter(s => (s.bandha || 0) > 0)
         .sort((a, b) => b.bandha - a.bandha);
+      if (useSocFilter && !availableSocs.some(s => s.id === activeSoc)) {
+        const missingSoc = db.societies.find(s => s.id === activeSoc);
+        availableSocs.unshift({
+          id: activeSoc,
+          name: missingSoc ? missingSoc.name : (appLang === 'en' ? 'Other' : appLang === 'hi' ? 'अन्य' : 'અન્ય'),
+          bandha: 0
+        });
+      }
 
       list.sort((a, b) => b.bandha - a.bandha || b.weight - a.weight);
 
@@ -4632,9 +4738,14 @@ function resolvePayerForCurrentSession(selectId) {
         return 'none';
       };
 
-      const escPid = pid.replace(/'/g, "\'");
-      const escDt = activeDate.replace(/'/g, "\'");
-      const escSoc = activeSoc.replace(/'/g, "\'");
+      const escPid = pid.replace(/'/g, "\\'");
+      const escDt = activeDate.replace(/'/g, "\\'");
+      const escSoc = activeSoc.replace(/'/g, "\\'");
+      const activeSocObj = useSocFilter ? db.societies.find(s => s.id === activeSoc) : null;
+      const activeSocLabel = activeSocObj ? dispName(activeSocObj.name) : '';
+      const isAdminUser = Boolean(session && session.role === 'admin');
+      const zeroBandhaRows = list.filter(it => (Number(it.bandha) || 0) === 0 && (Number(it.liveBandha) || 0) <= 0 && (Number(it.weight) || 0) > 0);
+      const zeroWtSum = Math.round(zeroBandhaRows.reduce((s, it) => s + (Number(it.weight) || 0), 0) * 1000) / 1000;
 
       openModal(`
         <div class="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-2.5">
@@ -4655,7 +4766,7 @@ function resolvePayerForCurrentSession(selectId) {
               <input id="ppDateChk" type="checkbox" ${dateChecked ? 'checked' : ''}
                 onchange="openProductPendingModal('${escPid}', '${escDt}', '${escSoc}', (this.checked && document.getElementById('ppSocChk').checked) ? 'both' : (this.checked ? 'date' : (document.getElementById('ppSocChk').checked ? 'society' : 'none')))"
                 class="w-3.5 h-3.5 accent-blue-600 rounded" />
-              <span>📅 ${appLang === 'en' ? 'Date-wise' : appLang === 'hi' ? 'तारीख वाइज़' : 'તારીખ વાઈઝ'}</span>
+              <span>📅 ${appLang === 'en' ? 'Date-wise' : appLang === 'hi' ? 'तारीख वाइज़' : 'તારીખ વાઈઝ'}${activeSocLabel ? ` <span class="text-[10px] font-bold text-indigo-700">(${escapeHtml(activeSocLabel)})</span>` : ''}</span>
             </label>
             <button type="button" onclick="openProductPendingModal('${escPid}', 'ALL', '${escSoc}', '${nextMode(true, socChecked)}')"
               class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${activeDate === 'ALL' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'}">
@@ -4666,7 +4777,7 @@ function resolvePayerForCurrentSession(selectId) {
             class="w-full px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-slate-300 bg-white text-slate-800">
             <option value="ALL" ${activeDate === 'ALL' ? 'selected' : ''}>📅 ${appLang === 'en' ? 'Select Date...' : appLang === 'hi' ? 'तारीख चुनें...' : 'તારીખ પસંદ કરો...'}</option>
             ${availableDates.map(dt => `
-              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(dateTotalsMap[dt])} ${t('bandha')})</option>
+              <option value="${escapeHtml(dt)}" ${activeDate === dt ? 'selected' : ''}>📅 ${formatDisplayDate(dt)} (${fmtNum(dateTotalsMap[dt] || 0)} ${t('bandha')})</option>
             `).join('')}
           </select>
         </div>
@@ -4678,7 +4789,7 @@ function resolvePayerForCurrentSession(selectId) {
               <input id="ppSocChk" type="checkbox" ${socChecked ? 'checked' : ''}
                 onchange="openProductPendingModal('${escPid}', '${escDt}', '${escSoc}', (document.getElementById('ppDateChk').checked && this.checked) ? 'both' : (this.checked ? 'society' : (document.getElementById('ppDateChk').checked ? 'date' : 'none')))"
                 class="w-3.5 h-3.5 accent-indigo-600 rounded" />
-              <span>🏘️ ${appLang === 'en' ? 'Society-wise' : appLang === 'hi' ? 'सोसायटी वाइज़' : 'સોસાયટી વાઈઝ'}</span>
+              <span>🏘️ ${appLang === 'en' ? 'Society-wise' : appLang === 'hi' ? 'सोसायटी वाइज़' : 'સોસાયટી વાઈઝ'}${useDateFilter ? ` <span class="text-[10px] font-bold text-blue-700">(${formatDisplayDate(activeDate)})</span>` : ''}</span>
             </label>
             <button type="button" onclick="openProductPendingModal('${escPid}', '${escDt}', 'ALL', '${nextMode(dateChecked, true)}')"
               class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${activeSoc === 'ALL' ? 'bg-indigo-700 text-white border-indigo-800' : 'bg-white text-indigo-900 border-indigo-300'}">
@@ -4709,15 +4820,30 @@ function resolvePayerForCurrentSession(selectId) {
           </div>
         </div>
 
+        ${isAdminUser && zeroBandhaRows.length > 0 ? `
+          <button type="button" onclick="clearZeroBandhaWeightsForProduct('${escPid}', '${escDt}', '${escSoc}', '${mode}')"
+            class="w-full mb-2.5 px-3 py-2 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[11px] font-extrabold active:scale-[0.99] transition flex items-center justify-center gap-1.5">
+            <span>🧹</span>
+            <span>${appLang === 'en'
+              ? `Zero all leftover weights where Bandha = 0 (${zeroBandhaRows.length} workers • ${fmtNum(zeroWtSum)} kg)`
+              : appLang === 'hi'
+              ? `बांधा 0 होने पर बाकी वजन जीरो करें (${zeroBandhaRows.length} कारीगर • ${fmtNum(zeroWtSum)} kg)`
+              : `બાંધા 0 હોય તેવું બધું વજન ઝીરો કરો (${zeroBandhaRows.length} બહેન • ${fmtNum(zeroWtSum)} kg)`}</span>
+          </button>
+        ` : ''}
+
         ${list.length === 0 ? `
           <div class="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs font-bold text-slate-500">
             ${t('noPendingForProd')}
           </div>
         ` : `
           <div class="space-y-2 max-h-[46vh] overflow-y-auto pr-0.5">
-            ${list.map((item, idx) => `
-              <div onclick="closeModal(); openWorkerProfile('${item.workerId}');"
-                class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-blue-50/70 active:scale-[0.99] cursor-pointer transition">
+            ${list.map((item, idx) => {
+              const isZeroLeftover = (Number(item.bandha) || 0) === 0 && (Number(item.liveBandha) || 0) <= 0 && (Number(item.weight) || 0) > 0;
+              const escWid = String(item.workerId || '').replace(/'/g, "\\'");
+              return `
+              <div onclick="closeModal(); openWorkerProfile('${escWid}');"
+                class="flex items-center justify-between gap-2 p-3 rounded-2xl border ${isZeroLeftover ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70' : 'border-slate-200 bg-slate-50 hover:bg-blue-50/70'} active:scale-[0.99] cursor-pointer transition">
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold text-slate-900 truncate">
                     ${idx + 1}. 👩 ${escapeHtml(dispName(item.name))}
@@ -4726,12 +4852,20 @@ function resolvePayerForCurrentSession(selectId) {
                     🏘️ ${escapeHtml(dispName(item.societyName))}${item.dates && item.dates.length > 0 ? ' • 📅 ' + item.dates.map(d => formatDisplayDate(d)).join(', ') : ''}
                   </div>
                 </div>
-                <div class="text-right shrink-0">
-                  <div class="text-sm font-extrabold ${p.numCol}">${fmtNum(item.bandha)} ${t('bandha')}</div>
-                  <div class="text-[11px] font-bold text-slate-600">${fmtNum(item.weight)} kg • ${fmtRs(item.wage)}</div>
+                <div class="flex items-center gap-2 shrink-0">
+                  ${isAdminUser && isZeroLeftover ? `
+                    <button type="button" onclick="event.stopPropagation(); clearSingleWorkerZeroBandhaWeight('${escWid}', '${escPid}', '${escDt}', '${escSoc}', '${mode}')"
+                      class="px-2 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-extrabold shadow-sm active:scale-95 transition whitespace-nowrap">
+                      🧹 0 kg
+                    </button>
+                  ` : ''}
+                  <div class="text-right shrink-0">
+                    <div class="text-sm font-extrabold ${p.numCol}">${fmtNum(item.bandha)} ${t('bandha')}</div>
+                    <div class="text-[11px] font-bold ${isZeroLeftover ? 'text-amber-800' : 'text-slate-600'}">${fmtNum(item.weight)} kg • ${fmtRs(item.wage)}</div>
+                  </div>
                 </div>
-              </div>
-            `).join('')}
+              </div>`;
+            }).join('')}
           </div>
         `}
 
@@ -4739,6 +4873,102 @@ function resolvePayerForCurrentSession(selectId) {
           ${t('closeBtn')}
         </button>
       `);
+    }
+
+    async function clearSingleWorkerZeroBandhaWeight(workerId, pid, activeDate, activeSoc, mode) {
+      if (!session || session.role !== 'admin') {
+        showToast('❌ માત્ર એડમિન જ સુધારી શકે છે');
+        return;
+      }
+      const w = (db.workers || []).find(x => x.id === workerId);
+      if (!w) return;
+      const ws = getWorkerSummary(workerId);
+      const bp = ws.byProd && ws.byProd[pid];
+      if (!bp || (Number(bp.bandha) || 0) > 0) {
+        showToast('⚠️ આ બહેનના બાંધા હજુ બાકી છે');
+        return;
+      }
+      const leftoverKg = Math.round(Math.max(0, Number(bp.weight) || 0) * 1000) / 1000;
+      if (leftoverKg <= 0) {
+        openProductPendingModal(pid, activeDate, activeSoc, mode);
+        return;
+      }
+      const nowTs = Date.now();
+      db.transactions.push({
+        id: 'tx_' + nowTs + '_wclr_' + Math.random().toString(36).slice(2, 6),
+        workerId: workerId,
+        type: 'return',
+        product: pid,
+        bandha: 0,
+        weight: 0,
+        shortageWeight: leftoverKg,
+        rate: 0,
+        wageAmount: 0,
+        paidAmount: 0,
+        skipMainStock: true,
+        skipShortageReport: true,
+        date: getTodayISO(),
+        time: getNowTime24(),
+        note: 'બાંધા 0 • બાકી વજન ઝીરો (વજન ભૂલ સુધારો)',
+        createdAt: nowTs,
+        createdBy: (session && session.name) || '👑 એડમિન'
+      });
+      await cloudAutoPush();
+      renderCurrentView();
+      openProductPendingModal(pid, activeDate, activeSoc, mode);
+      showToast(`✅ ${dispName(w.name)}: ${fmtNum(leftoverKg)} kg → 0 kg`);
+    }
+
+    async function clearZeroBandhaWeightsForProduct(pid, activeDate, activeSoc, mode) {
+      if (!session || session.role !== 'admin') {
+        showToast('❌ માત્ર એડમિન જ સુધારી શકે છે');
+        return;
+      }
+      const useSocFilter = (mode === 'both' || mode === 'society') && activeSoc && activeSoc !== 'ALL';
+      const nowTs = Date.now();
+      let clearedCount = 0;
+      let clearedKg = 0;
+
+      (db.workers || []).forEach(w => {
+        const socId = w.societyId || 'no_soc';
+        if (useSocFilter && socId !== activeSoc) return;
+        const ws = getWorkerSummary(w.id);
+        const bp = ws.byProd && ws.byProd[pid];
+        if (!bp || (Number(bp.bandha) || 0) > 0) return;
+        const leftoverKg = Math.round(Math.max(0, Number(bp.weight) || 0) * 1000) / 1000;
+        if (leftoverKg <= 0) return;
+
+        db.transactions.push({
+          id: 'tx_' + (nowTs + clearedCount) + '_wclr_' + Math.random().toString(36).slice(2, 6),
+          workerId: w.id,
+          type: 'return',
+          product: pid,
+          bandha: 0,
+          weight: 0,
+          shortageWeight: leftoverKg,
+          rate: 0,
+          wageAmount: 0,
+          paidAmount: 0,
+          skipMainStock: true,
+          skipShortageReport: true,
+          date: getTodayISO(),
+          time: getNowTime24(),
+          note: 'બાંધા 0 • બાકી વજન ઝીરો (વજન ભૂલ સુધારો)',
+          createdAt: nowTs + clearedCount,
+          createdBy: (session && session.name) || '👑 એડમિન'
+        });
+        clearedCount += 1;
+        clearedKg = Math.round((clearedKg + leftoverKg) * 1000) / 1000;
+      });
+
+      if (clearedCount === 0) {
+        showToast('⚠️ ઝીરો કરવા જેવું બાકી વજન મળ્યું નથી');
+        return;
+      }
+      await cloudAutoPush();
+      renderCurrentView();
+      openProductPendingModal(pid, activeDate, activeSoc, mode);
+      showToast(`✅ ${clearedCount} બહેનનું ${fmtNum(clearedKg)} kg વજન ઝીરો થઈ ગયું`);
     }
 
     function switchMainTab(tab) {
@@ -5197,7 +5427,7 @@ ${adminBoraPocketBoxHtml}
         const pid = byProduct[tx.product] ? tx.product : 'green';
         const b = Number(tx.bandha) || 0;
         const w = Number(tx.weight) || 0;
-        const sh = Number(tx.shortageWeight) || 0;
+        const sh = tx.skipShortageReport ? 0 : (Number(tx.shortageWeight) || 0);
         const wage = Number(tx.wageAmount) || 0;
         const paid = Number(tx.paidAmount) || 0;
         const staffName = (tx.createdBy || '👑 એડમિન').trim();
@@ -7158,7 +7388,9 @@ function openReadyStockRatesModal() {
               <div class="flex items-center justify-between font-bold flex-wrap gap-1">
                 <span>
                   ${t('bandha')}: <b class="text-sm text-slate-950">${fmtNum(tx.bandha)}</b> | kg: <b class="text-sm text-slate-950">${fmtNum(tx.weight)} kg</b>
-                  ${Number(tx.shortageWeight) > 0 ? ` | <span class="text-rose-700 font-extrabold">${t('shortageTag')} ${fmtNum(tx.shortageWeight)} kg</span>` : ''}
+                  ${Number(tx.shortageWeight) > 0 ? (tx.skipShortageReport
+                    ? ` | <span class="text-amber-700 font-extrabold">🧹 ${appLang === 'en' ? 'Wt. Fix:' : appLang === 'hi' ? 'वजन सुधार:' : 'વજન સુધારો:'} ${fmtNum(tx.shortageWeight)} kg</span>`
+                    : ` | <span class="text-rose-700 font-extrabold">${t('shortageTag')} ${fmtNum(tx.shortageWeight)} kg</span>`) : ''}
                 </span>
                 ${wageAmt > 0 ? `<span class="text-indigo-800 font-extrabold">${t('thWage')}: ${fmtRs(wageAmt)} (@₹${tx.rate})</span>` : ''}
               </div>
@@ -14809,6 +15041,7 @@ function splitBandhaPackets(rawPackets) {
           byProd[pid].returnedBandha += b;
           byProd[pid].returnedWeight = Math.round((byProd[pid].returnedWeight + w) * 1000) / 1000;
         } else if (tx.type === 'staff_ret_settle') {
+          if (tx.skipMainStock) return;
           const pid = byProd[tx.product] ? tx.product : 'green';
           const b = Number(tx.bandha) || 0;
           const w = Number(tx.weight) || 0;
