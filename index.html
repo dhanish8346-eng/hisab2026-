@@ -6543,7 +6543,34 @@ ${adminBoraPocketBoxHtml}
 
       const ladiesWageDue = Number(gJob.totalDueWage) || 0;
 
-      const totalAssets = Math.round((readyStockValue + ladiesStockValue + staffRetPocketValue + rawStockValue + cashBalance + bankBalance + receivableDue) * 100) / 100;
+      // Staff/Admin Wage Cash Pocket balance (cash already moved out of main Cash/Bank into pocket, not yet paid to ladies)
+      const staffCashPocketRows = [];
+      let staffCashPocketTotal = 0;
+      const admCashPs = getStaffPocketSummary(ADMIN_POCKET_ID);
+      if ((Number(admCashPs.balance) || 0) > 0) {
+        const bal = Math.round(Number(admCashPs.balance) * 100) / 100;
+        staffCashPocketTotal = Math.round((staffCashPocketTotal + bal) * 100) / 100;
+        staffCashPocketRows.push({
+          id: ADMIN_POCKET_ID,
+          name: appLang === 'en' ? 'Admin Pocket' : appLang === 'hi' ? 'एडमिन पॉकेट' : 'એડમિન પોકેટ',
+          balance: bal
+        });
+      }
+      activeStaff.forEach(u => {
+        const ps = getStaffPocketSummary(u.id);
+        if ((Number(ps.balance) || 0) > 0) {
+          const bal = Math.round(Number(ps.balance) * 100) / 100;
+          staffCashPocketTotal = Math.round((staffCashPocketTotal + bal) * 100) / 100;
+          staffCashPocketRows.push({
+            id: u.id,
+            name: u.name,
+            balance: bal
+          });
+        }
+      });
+      const netLadiesWageDue = Math.max(0, Math.round((ladiesWageDue - staffCashPocketTotal) * 100) / 100);
+
+      const totalAssets = Math.round((readyStockValue + ladiesStockValue + staffRetPocketValue + rawStockValue + cashBalance + bankBalance + staffCashPocketTotal + receivableDue) * 100) / 100;
       const totalLiabilities = Math.round((payableDue + ladiesWageDue) * 100) / 100;
       const netPosition = Math.round((totalAssets - totalLiabilities) * 100) / 100;
 
@@ -6624,11 +6651,14 @@ ${adminBoraPocketBoxHtml}
         totalStockValue,
         cashBalance,
         bankBalance,
+        staffCashPocketTotal,
+        staffCashPocketRows,
         receivableDue,
         recList,
         payableDue,
         purDueRows,
         ladiesWageDue,
+        netLadiesWageDue,
         totalAssets,
         totalLiabilities,
         netPosition
@@ -6779,6 +6809,20 @@ ${adminBoraPocketBoxHtml}
               <span class="font-bold text-slate-700">🏦 ${appLang === 'en' ? 'Bank Balance' : appLang === 'hi' ? 'बैंक बैलेंस' : 'બેંક બેલેન્સ'}</span>
               <span class="font-extrabold text-slate-900">${fmtRs(bs.bankBalance)}</span>
             </div>
+            ${(bs.staffCashPocketTotal || 0) > 0 ? `
+              <div class="bg-sky-50/90 border border-sky-200 rounded-xl px-2.5 py-1.5 space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-sky-900">💼 ${appLang === 'en' ? 'Staff Pocket Cash (For Wages)' : appLang === 'hi' ? 'स्टाफ पॉकेट कैश (मज़दूरी हेतु)' : 'સ્ટાફ પોકેટ કેશ (મજૂરી માટે હાથમાં)'}</span>
+                  <span class="font-extrabold text-sky-700">+${fmtRs(bs.staffCashPocketTotal)}</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${(bs.staffCashPocketRows || []).map(pk => {
+                    const escPkId = String(pk.id || '').replace(/'/g, "\\'");
+                    return `<button type="button" onclick="closeModal(); openGiveStaffPocketModal('${escPkId}');" class="bg-white hover:bg-sky-100 border border-sky-200 rounded-lg px-2 py-0.5 text-[10px] font-bold text-slate-800 cursor-pointer">${escapeHtml(dispName(pk.name))}: <b class="text-sky-700">${fmtRs(pk.balance)}</b> →</button>`;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
             <div class="flex items-center justify-between">
               <span class="font-bold text-emerald-800">📈 ${appLang === 'en' ? 'Receivable Due (To Receive)' : appLang === 'hi' ? 'लेने बाकी उधारी' : 'ઉધાર લેવાના બાકી (લેણા)'}</span>
               <span class="font-extrabold text-emerald-700">+${fmtRs(bs.receivableDue)}</span>
@@ -6787,9 +6831,17 @@ ${adminBoraPocketBoxHtml}
               <span class="font-bold text-rose-800">🛒 ${appLang === 'en' ? 'Payable Due (Purchase)' : appLang === 'hi' ? 'देने बाकी (परचेज़)' : 'દેવાના બાકી (પરચેઝ પાર્ટી)'}</span>
               <span class="font-extrabold text-rose-700">-${fmtRs(bs.payableDue)}</span>
             </div>
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-amber-900">👩 ${appLang === 'en' ? 'Ladies Wage Due' : appLang === 'hi' ? 'लेडीज़ मज़दूरी बाकी' : 'લેડીઝ મજૂરી ચૂકવવાની બાકી'}</span>
-              <span class="font-extrabold text-amber-800">-${fmtRs(bs.ladiesWageDue)}</span>
+            <div class="space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-amber-900">👩 ${appLang === 'en' ? 'Ladies Wage Due' : appLang === 'hi' ? 'लेडीज़ मज़दूरी बाकी' : 'લેડીઝ મજૂરી ચૂકવવાની બાકી'}</span>
+                <span class="font-extrabold text-amber-800">-${fmtRs(bs.ladiesWageDue)}</span>
+              </div>
+              ${(bs.staffCashPocketTotal || 0) > 0 ? `
+                <div class="flex items-center justify-between text-[10px] font-bold text-amber-700 pl-4">
+                  <span>↳ ${appLang === 'en' ? `After pocket ${fmtRs(bs.staffCashPocketTotal)}, net remaining:` : appLang === 'hi' ? `पॉकेट ${fmtRs(bs.staffCashPocketTotal)} घटाकर नेट बाकी:` : `પોકેટ ${fmtRs(bs.staffCashPocketTotal)} બાદ કરતાં ચોખ્ખી બાકી:`}</span>
+                  <span class="font-extrabold text-amber-900">-${fmtRs(bs.netLadiesWageDue)}</span>
+                </div>
+              ` : ''}
             </div>
           </div>
         </div>
