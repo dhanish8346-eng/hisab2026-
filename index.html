@@ -2092,7 +2092,7 @@
         isPulling = false;
 
         if (changed) {
-          evaluateSessionAccess();
+          evaluateSessionAccess({ skipIfTyping: true });
         }
         return changed;
       } catch (e) {
@@ -2167,7 +2167,7 @@
         bcChannel.onmessage = (ev) => {
           if (ev.data && ev.data.type === 'SYNC_UPDATE' && session && normalizeCode(ev.data.code) === normalizeCode(session.companyCode)) {
             if (applyRemoteSnapshot(ev.data.db)) {
-              evaluateSessionAccess();
+              evaluateSessionAccess({ skipIfTyping: true });
             }
           }
         };
@@ -2177,7 +2177,7 @@
         const pCount = getPendingSyncCount();
         if (pCount > 0 && !isPushing && !isPulling) {
           cloudAutoPush().then(ok => {
-            if (ok) renderCurrentView();
+            if (ok && !isTypingInViewInput()) renderCurrentView();
           });
         } else {
           cloudAutoPull(false);
@@ -2279,7 +2279,21 @@
       evaluateSessionAccess();
     }
 
-    function evaluateSessionAccess() {
+    function isTypingInViewInput() {
+      const container = document.getElementById('viewContainer');
+      const ae = document.activeElement;
+      if (!container || !ae || !container.contains(ae)) return false;
+      const tag = (ae.tagName || '').toUpperCase();
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const tp = (ae.type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(tp);
+      }
+      return false;
+    }
+
+    function evaluateSessionAccess(opts) {
+      const skipRender = Boolean(opts && opts.skipIfTyping && isTypingInViewInput());
       applyStaticTranslations();
       const authSc = document.getElementById('authScreen');
       const pendSc = document.getElementById('pendingScreen');
@@ -2299,7 +2313,7 @@
       if (session.role === 'admin') {
         mainApp.classList.remove('hidden');
         configureRoleUI(true, '');
-        renderCurrentView();
+        if (!skipRender) renderCurrentView();
         return;
       }
 
@@ -2322,7 +2336,7 @@
 
       mainApp.classList.remove('hidden');
       configureRoleUI(false, staffRec.name);
-      renderCurrentView();
+      if (!skipRender) renderCurrentView();
     }
 
     function configureRoleUI(isAdmin, staffName) {
@@ -5009,14 +5023,7 @@ function resolvePayerForCurrentSession(selectId) {
       const activeP = getProduct(db.activeProduct);
       const isAdmin = session && session.role === 'admin';
 
-      const q = workerSearchQuery.trim().toLowerCase();
-      const filteredWorkers = db.workers.filter(w => {
-        const matchSoc = selectedSocietyFilter === 'all' || w.societyId === selectedSocietyFilter;
-        const rawName = (w.name || '').toLowerCase();
-        const trName = dispName(w.name || '').toLowerCase();
-        const matchName = !q || rawName.includes(q) || trName.includes(q) || (w.phone || '').includes(q);
-        return matchSoc && matchName;
-      });
+      const filteredWorkers = getFilteredDashboardWorkers();
 
       const staffPocketHtml = (!isAdmin && session && session.staffId) ? (() => {
         const ps = getStaffPocketSummary(session.staffId);
@@ -5275,8 +5282,15 @@ ${adminBoraPocketBoxHtml}
             </div>
           </div>
 
-          <input type="text" value="${escapeHtml(workerSearchQuery)}" oninput="workerSearchQuery=this.value; renderCurrentView();" placeholder="${escapeHtml(t('searchWorkerPh'))}"
-            class="w-full py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:outline-none focus:border-blue-500" />
+          <div class="relative">
+            <input id="workerSearchInp" type="search" autocomplete="off" autocorrect="off" spellcheck="false"
+              value="${escapeHtml(workerSearchQuery)}"
+              oninput="onWorkerSearchInput(this.value)"
+              placeholder="${escapeHtml(t('searchWorkerPh'))}"
+              class="w-full py-2 pl-3 pr-9 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:outline-none focus:border-blue-500" />
+            <button id="workerSearchClearBtn" type="button" onclick="clearWorkerSearch()"
+              class="${workerSearchQuery ? '' : 'hidden'} absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] font-extrabold flex items-center justify-center">✕</button>
+          </div>
 
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             <button type="button" onclick="selectedSocietyFilter='all'; renderCurrentView();" class="shrink-0 text-xs font-bold px-3 py-1.5 rounded-xl border ${selectedSocietyFilter === 'all' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-700 border-slate-200'}">
@@ -5293,66 +5307,109 @@ ${adminBoraPocketBoxHtml}
           </div>
         </div>
 
-        <div class="space-y-2.5">
-          ${filteredWorkers.length === 0 ? `
-            <div class="bg-white rounded-2xl p-6 text-center text-slate-500 text-xs border border-dashed border-slate-300">
-              ${t('noWorkersFound')}
-            </div>
-          ` : filteredWorkers.map(w => {
-            const ws = getWorkerSummary(w.id);
-            const soc = db.societies.find(s => s.id === w.societyId);
-            return `
-              <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
-                <div onclick="openWorkerProfile('${w.id}')" class="flex items-start justify-between gap-2 cursor-pointer">
-                  <div>
-                    <div class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                      <span>👩 ${escapeHtml(dispName(w.name))}</span>
-                      <span class="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-md">${t('openAccount')}</span>
-                    </div>
-                    <div class="text-[11px] text-slate-500 font-semibold mt-0.5">${soc ? escapeHtml(dispName(soc.name)) : t('societiesWord')}</div>
-                  </div>
-                  <div class="text-right">
-                    <div class="text-sm font-extrabold text-blue-700">${fmtNum(ws.totalBandha)} ${t('bandha')}</div>
-                    <div class="text-[11px] font-semibold text-slate-500">${fmtNum(ws.totalWeight)} kg</div>
-                  </div>
-                </div>
-
-                <div class="flex flex-wrap gap-1 mt-2">
-                  ${PRODUCTS.map(p => {
-                    const pb = ws.byProd[p.id].bandha;
-                    const pw = ws.byProd[p.id].weight;
-                    if (pb === 0 && pw === 0) return '';
-                    return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb)} (${fmtNum(pw)}kg)</span>`;
-                  }).join('')}
-                </div>
-
-                <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  ${ws.advanceCredit > 0 ? `
-                    <span class="font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">${t('advanceCredit')} ${fmtRs(ws.advanceCredit)}</span>
-                  ` : `
-                    <span class="font-extrabold ${ws.dueWage > 0 ? 'text-amber-700 bg-amber-50 border border-amber-200' : 'text-slate-600 bg-slate-100'} px-2 py-0.5 rounded-lg">
-                      ${t('dueWageLbl')} ${fmtRs(ws.dueWage)}
-                    </span>
-                  `}
-                  <span class="text-[11px] text-slate-400 font-semibold">${t('totalWorkLbl')} ${fmtRs(ws.totalEarned)}</span>
-                </div>
-
-                <div class="grid grid-cols-3 gap-1.5 mt-2.5">
-                  <button type="button" onclick="openGiveModal('${w.id}')" class="py-2 px-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm active:scale-95 transition">
-                    ${t('giveBtn')}
-                  </button>
-                  <button type="button" onclick="openReturnModal('${w.id}')" class="py-2 px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm active:scale-95 transition">
-                    ${t('returnBtn')}
-                  </button>
-                  <button type="button" onclick="openPayModal('${w.id}')" class="py-2 px-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-sm active:scale-95 transition">
-                    ${t('payBtn')}
-                  </button>
-                </div>
-              </div>
-            `;
-          }).join('')}
+        <div id="dashboardWorkerList" class="space-y-2.5">
+          ${buildWorkerCardsListHtml(filteredWorkers)}
         </div>
       `;
+    }
+
+    function getFilteredDashboardWorkers() {
+      const q = (workerSearchQuery || '').trim().toLowerCase();
+      return db.workers.filter(w => {
+        const matchSoc = selectedSocietyFilter === 'all' || w.societyId === selectedSocietyFilter;
+        const rawName = (w.name || '').toLowerCase();
+        const trName = dispName(w.name || '').toLowerCase();
+        const matchName = !q || rawName.includes(q) || trName.includes(q) || (w.phone || '').includes(q);
+        return matchSoc && matchName;
+      });
+    }
+
+    function buildWorkerCardsListHtml(filteredWorkers) {
+      if (!filteredWorkers || filteredWorkers.length === 0) {
+        return `
+          <div class="bg-white rounded-2xl p-6 text-center text-slate-500 text-xs border border-dashed border-slate-300">
+            ${t('noWorkersFound')}
+          </div>
+        `;
+      }
+      return filteredWorkers.map(w => {
+        const ws = getWorkerSummary(w.id);
+        const soc = db.societies.find(s => s.id === w.societyId);
+        return `
+          <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200">
+            <div onclick="openWorkerProfile('${w.id}')" class="flex items-start justify-between gap-2 cursor-pointer">
+              <div>
+                <div class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <span>👩 ${escapeHtml(dispName(w.name))}</span>
+                  <span class="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-md">${t('openAccount')}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 font-semibold mt-0.5">${soc ? escapeHtml(dispName(soc.name)) : t('societiesWord')}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-sm font-extrabold text-blue-700">${fmtNum(ws.totalBandha)} ${t('bandha')}</div>
+                <div class="text-[11px] font-semibold text-slate-500">${fmtNum(ws.totalWeight)} kg</div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-1 mt-2">
+              ${PRODUCTS.map(p => {
+                const pb = ws.byProd[p.id].bandha;
+                const pw = ws.byProd[p.id].weight;
+                if (pb === 0 && pw === 0) return '';
+                return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-lg border ${p.cardBg} ${p.textCol}">${p.short}: ${fmtNum(pb)} (${fmtNum(pw)}kg)</span>`;
+              }).join('')}
+            </div>
+
+            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+              ${ws.advanceCredit > 0 ? `
+                <span class="font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">${t('advanceCredit')} ${fmtRs(ws.advanceCredit)}</span>
+              ` : `
+                <span class="font-extrabold ${ws.dueWage > 0 ? 'text-amber-700 bg-amber-50 border border-amber-200' : 'text-slate-600 bg-slate-100'} px-2 py-0.5 rounded-lg">
+                  ${t('dueWageLbl')} ${fmtRs(ws.dueWage)}
+                </span>
+              `}
+              <span class="text-[11px] text-slate-400 font-semibold">${t('totalWorkLbl')} ${fmtRs(ws.totalEarned)}</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 mt-2.5">
+              <button type="button" onclick="openGiveModal('${w.id}')" class="py-2 px-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm active:scale-95 transition">
+                ${t('giveBtn')}
+              </button>
+              <button type="button" onclick="openReturnModal('${w.id}')" class="py-2 px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm active:scale-95 transition">
+                ${t('returnBtn')}
+              </button>
+              <button type="button" onclick="openPayModal('${w.id}')" class="py-2 px-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-sm active:scale-95 transition">
+                ${t('payBtn')}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function onWorkerSearchInput(val) {
+      workerSearchQuery = val || '';
+      const clearBtn = document.getElementById('workerSearchClearBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !workerSearchQuery);
+      const listEl = document.getElementById('dashboardWorkerList');
+      if (listEl) {
+        listEl.innerHTML = buildWorkerCardsListHtml(getFilteredDashboardWorkers());
+      }
+    }
+
+    function clearWorkerSearch() {
+      workerSearchQuery = '';
+      const inp = document.getElementById('workerSearchInp');
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+      const clearBtn = document.getElementById('workerSearchClearBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      const listEl = document.getElementById('dashboardWorkerList');
+      if (listEl) {
+        listEl.innerHTML = buildWorkerCardsListHtml(getFilteredDashboardWorkers());
+      }
     }
 
     function setReportPreset(preset) {
